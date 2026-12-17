@@ -234,7 +234,17 @@ func ExtractFiltered(r io.Reader, dest string, maxBytes int64, allow func(name s
 			if filepath.IsAbs(link) {
 				return fmt.Errorf("%s: absolute symlink target", hdr.Name)
 			}
-			resolved := filepath.Clean(filepath.Join(filepath.Dir(name), hdr.Linkname))
+			// Resolve against where the link really lands: its directory may itself be reached
+			// through an earlier link, so the name in the archive is not enough.
+			realParent, err := filepath.EvalSymlinks(filepath.Dir(target))
+			if err != nil {
+				return err
+			}
+			parent, err := filepath.Rel(realDest, realParent)
+			if err != nil {
+				return fmt.Errorf("%s: %w", hdr.Name, err)
+			}
+			resolved := filepath.Clean(filepath.Join(parent, link))
 			if resolved == ".." || strings.HasPrefix(filepath.ToSlash(resolved), "../") {
 				return fmt.Errorf("%s: symlink points outside", hdr.Name)
 			}

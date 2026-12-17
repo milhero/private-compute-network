@@ -98,6 +98,11 @@ func TestExtractRejectsEscapes(t *testing.T) {
 			{Name: "sub/../../x", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644},
 		},
 		"device": {{Name: "dev", Typeflag: tar.TypeChar, Mode: 0o644}},
+		"chained symlinks": {
+			{Name: "a/b", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: "a/b/up", Typeflag: tar.TypeSymlink, Linkname: "..", Mode: 0o777},
+			{Name: "a/b/up/x", Typeflag: tar.TypeSymlink, Linkname: "../..", Mode: 0o777},
+		},
 	}
 	for name, entries := range cases {
 		parent := t.TempDir()
