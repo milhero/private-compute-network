@@ -5,7 +5,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git build-essential python3 pkg-config \
-      unzip xz-utils zstd jq procps less tzdata \
+      unzip xz-utils zstd jq procps less tzdata mariadb-client \
  && rm -rf /var/lib/apt/lists/*
 
 # Jobs run with the agent's numeric uid, which has no passwd entry and does not own the image's

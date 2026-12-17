@@ -6,7 +6,7 @@ first time a job needs it.
 
 | Toolbox | Contents |
 |---|---|
-| `base` | Debian, bash, git, curl, build-essential, python3, jq, zstd |
+| `base` | Debian, bash, git, curl, build-essential, python3, jq, zstd, MariaDB client |
 | `node` | `base` plus the newest Node.js 22 and pnpm 9 |
 
 Build on a machine whose container engine has the target architecture, then publish:

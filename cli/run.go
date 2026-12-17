@@ -55,6 +55,8 @@ type runOptions struct {
 	QueueTimeout time.Duration
 	// Shards overrides the number of parts from the project file; Shard runs only that part.
 	Shards, Shard int
+	// Attach holds NAME=PATH pairs of files that travel with the snapshot as .pcn/attach/NAME.
+	Attach []string
 }
 
 func (a *App) runCmd() *cobra.Command {
@@ -80,6 +82,7 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().StringVar(&o.Device, "device", "", "run on this device only")
 	cmd.Flags().BoolVar(&o.Offload, "offload", false, "only run it on a device other than the server (tag vps); exit 125 if none can take it now (implies --no-fallback)")
 	cmd.Flags().DurationVar(&o.QueueTimeout, "queue-timeout", 0, "give up with exit 125 if no device started the job within this time (default 2m with --offload)")
+	cmd.Flags().StringArrayVar(&o.Attach, "attach", nil, "send a file from outside the project along, as NAME=PATH; the job finds it at .pcn/attach/NAME (repeatable)")
 	cmd.Flags().IntVar(&o.Shards, "shards", 0, "split the job into this many parts (overrides shards in .pcn.yml; 1 runs it whole)")
 	cmd.Flags().IntVar(&o.Shard, "shard", 0, "run only this part of a split job, e.g. to repeat a failed one")
 	cmd.Flags().BoolVar(&o.NoFallback, "no-fallback", false, "never run on this machine; exit 125 when the hub is unreachable (for scripts with their own fallback)")
@@ -114,7 +117,16 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	}
 	snapPath := f.Name()
 	defer os.Remove(snapPath)
-	info, err := snapshot.Create(p.Root, f, snapshot.DefaultMaxBytes)
+	var attach []snapshot.Attachment
+	for _, a := range o.Attach {
+		name, path, ok := strings.Cut(a, "=")
+		if !ok || name == "" || path == "" {
+			f.Close()
+			return nil, fmt.Errorf("--attach %q: use NAME=PATH", a)
+		}
+		attach = append(attach, snapshot.Attachment{Name: name, Path: path})
+	}
+	info, err := snapshot.CreateWith(p.Root, f, snapshot.DefaultMaxBytes, attach)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

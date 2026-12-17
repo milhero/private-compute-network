@@ -93,3 +93,7 @@ on another device, and pcn exits with 125 right away when none can take it, or a
 cannot be reached and reports it to the hub later.
 
 `--json` prints the finished job as JSON on stdout; the log then goes to stderr.
+
+`--attach NAME=PATH` sends a file from outside the project along with the snapshot; the job finds it
+at `.pcn/attach/NAME`. Deploy scripts use it for inputs they prepare on the spot, such as a schema
+dump of a test database, that do not belong in the repository.

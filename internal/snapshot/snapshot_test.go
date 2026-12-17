@@ -3,6 +3,7 @@ package snapshot
 import (
 	"archive/tar"
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -233,5 +234,35 @@ func TestExtractNeverCreatesDirsOutside(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outside, "new")); err == nil {
 		t.Fatal("created a directory outside")
+	}
+}
+
+func TestAttachmentsTravelWithTheSnapshot(t *testing.T) {
+	repo := t.TempDir()
+	run(t, repo, "git", "init", "-q")
+	write(t, filepath.Join(repo, "a.txt"), "a")
+	write(t, filepath.Join(repo, ".pcn", "attach", "schema.sql"), "from the tree")
+	outside := filepath.Join(t.TempDir(), "dump.sql")
+	write(t, outside, "dump")
+	link := filepath.Join(t.TempDir(), "link.sql")
+	os.Symlink(outside, link)
+
+	var buf bytes.Buffer
+	if _, err := CreateWith(repo, &buf, DefaultMaxBytes, []Attachment{{Name: "schema.sql", Path: link}}); err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	if err := Extract(&buf, dest, DefaultMaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(filepath.Join(dest, ".pcn", "attach", "schema.sql"))
+	b, _ := os.ReadFile(filepath.Join(dest, ".pcn", "attach", "schema.sql"))
+	if err != nil || !fi.Mode().IsRegular() || string(b) != "dump" {
+		t.Fatalf("attachment %v %q", err, b)
+	}
+	for _, bad := range []Attachment{{Name: "../x", Path: outside}, {Name: "x", Path: t.TempDir()}, {Name: "x", Path: "/does/not/exist"}} {
+		if _, err := CreateWith(repo, io.Discard, DefaultMaxBytes, []Attachment{bad}); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
 	}
 }

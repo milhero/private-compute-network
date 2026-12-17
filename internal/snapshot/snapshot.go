@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
@@ -41,8 +42,25 @@ func Root(dir string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// AttachDir is where attached files appear in a snapshot, relative to the project root.
+const AttachDir = ".pcn/attach"
+
+// Attachment is a file from outside the working tree that travels with a snapshot, such as a
+// schema dump a deploy script prepared. It appears as AttachDir/Name.
+type Attachment struct {
+	Name string
+	Path string
+}
+
+var attachName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+
 // Create writes the working tree of the repository at root to w.
 func Create(root string, w io.Writer, maxBytes int64) (Info, error) {
+	return CreateWith(root, w, maxBytes, nil)
+}
+
+// CreateWith is Create plus attached files.
+func CreateWith(root string, w io.Writer, maxBytes int64, attach []Attachment) (Info, error) {
 	info := Info{Root: root}
 	if out, err := git(root, "rev-parse", "HEAD"); err == nil {
 		info.Commit = strings.TrimSpace(string(out))
@@ -57,12 +75,35 @@ func Create(root string, w io.Writer, maxBytes int64) (Info, error) {
 	seen := map[string]bool{}
 	var names []string
 	for _, n := range strings.Split(string(list), "\x00") {
-		if n != "" && !seen[n] {
+		if n != "" && !seen[n] && !strings.HasPrefix(n, AttachDir+"/") {
 			seen[n] = true
 			names = append(names, n)
 		}
 	}
-	n, size, err := pack(root, names, w, maxBytes, false)
+	extra := map[string]string{}
+	for _, a := range attach {
+		if !attachName.MatchString(a.Name) {
+			return info, fmt.Errorf("attachment name %q: use letters, digits, dot, dash and underscore", a.Name)
+		}
+		path, err := filepath.EvalSymlinks(a.Path)
+		if err != nil {
+			return info, fmt.Errorf("attachment %s: %w", a.Name, err)
+		}
+		fi, err := os.Stat(path)
+		if err != nil {
+			return info, fmt.Errorf("attachment %s: %w", a.Name, err)
+		}
+		if !fi.Mode().IsRegular() {
+			return info, fmt.Errorf("attachment %s: %s is not a regular file", a.Name, a.Path)
+		}
+		name := AttachDir + "/" + a.Name
+		if _, dup := extra[name]; dup {
+			return info, fmt.Errorf("attachment %s given twice", a.Name)
+		}
+		extra[name] = path
+		names = append(names, name)
+	}
+	n, size, err := pack(root, names, w, maxBytes, false, extra)
 	info.Files, info.Bytes = n, size
 	return info, err
 }
@@ -110,11 +151,12 @@ func Pack(root string, paths []string, w io.Writer, maxBytes int64) (missing []s
 			return missing, err
 		}
 	}
-	_, _, err = pack(realRoot, names, w, maxBytes, true)
+	_, _, err = pack(realRoot, names, w, maxBytes, true, nil)
 	return missing, err
 }
 
-func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool) (files int, total int64, err error) {
+// pack writes names below root; a name in extra is read from the path it maps to instead.
+func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool, extra map[string]string) (files int, total int64, err error) {
 	zw, err := zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.SpeedDefault))
 	if err != nil {
 		return 0, 0, err
@@ -122,6 +164,9 @@ func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool)
 	tw := tar.NewWriter(zw)
 	for _, name := range names {
 		full := filepath.Join(root, filepath.FromSlash(name))
+		if p, ok := extra[name]; ok {
+			full = p
+		}
 		fi, err := os.Lstat(full)
 		if errors.Is(err, os.ErrNotExist) && !strict {
 			continue // tracked but deleted in the working tree
