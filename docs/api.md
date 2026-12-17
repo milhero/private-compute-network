@@ -35,6 +35,7 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | POST | `/v1/jobs` | client | `SubmitRequest` | `Job` |
 | POST | `/v1/jobs/{id}/cancel` | client | none | `Job` |
 | POST | `/v1/jobs/report-local` | client | `LocalReport` | `Job` |
+| POST | `/v1/estimate` | client, observer | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
 | POST | `/v1/devices/{name}/pause` | client, observer | `PauseRequest` | `Device` |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |
