@@ -1,6 +1,6 @@
 # API v1
 
-HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` requires a client certificate issued by the hub CA. Roles come from the certificate (`agent`, `client`, `observer`). Errors return a non-2xx status with `APIError {code, message}`.
+HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` requires a client certificate issued by the hub CA. Roles come from the certificate (`agent`, `client`, `observer`, `submit`). Errors return a non-2xx status with `APIError {code, message}`.
 
 Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), times are RFC 3339.
 
@@ -21,21 +21,24 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | GET | `/v1/devices` | any | `[]Device` |
 | GET | `/v1/jobs?state=&project=&limit=` | any | `[]Job` (newest first) |
 | GET | `/v1/jobs/{id}` | any | `Job` |
-| GET | `/v1/jobs/{id}/logs?offset=&follow=1` | any | `text/plain`, streamed while the job runs when `follow=1` |
-| GET | `/v1/blobs/{sha256}` | any | raw bytes |
+| GET | `/v1/jobs/{id}/logs?offset=&follow=1` | client, own jobs | `text/plain`, streamed while the job runs when `follow=1` |
+| GET | `/v1/blobs/{sha256}` | client; agent for its leases; submit for its jobs | raw bytes |
 | GET | `/v1/toolboxes` | any | `[]ToolboxRef` (current versions) |
 | GET | `/v1/audit?limit=` | client | `[]AuditEntry` |
 | GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`) |
+
+Clients see every job. Observers see every job without its command, environment and log. Agents and
+submitters without the client role see only jobs they submitted or that run on them.
 
 ## Control
 
 | Method | Path | Role | Body | Response |
 |---|---|---|---|---|
-| PUT | `/v1/blobs/{sha256}` | client, agent | raw bytes | `201` |
-| POST | `/v1/jobs` | client | `SubmitRequest` | `Job` |
-| POST | `/v1/jobs/{id}/cancel` | client | none | `Job` |
-| POST | `/v1/jobs/report-local` | client | `LocalReport` | `Job` |
-| POST | `/v1/estimate` | client, observer | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
+| PUT | `/v1/blobs/{sha256}` | client, agent, submit | raw bytes | `201` |
+| POST | `/v1/jobs` | client, submit | `SubmitRequest` | `Job` |
+| POST | `/v1/jobs/{id}/cancel` | client, submit (own jobs) | none | `Job` |
+| POST | `/v1/jobs/report-local` | client, submit | `LocalReport` | `Job` |
+| POST | `/v1/estimate` | client, observer, submit | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
 | POST | `/v1/devices/{name}/pause` | client, observer | `PauseRequest` | `Device` |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |

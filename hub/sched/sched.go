@@ -66,6 +66,8 @@ func ineligible(job store.JobRow, d api.Device, u Usage) string {
 		return "no agent"
 	case job.Pinned != "" && job.Pinned != d.Name:
 		return "pinned elsewhere"
+	case len(d.Projects) > 0 && !slices.Contains(d.Projects, spec.Project):
+		return "not for this project"
 	case slices.ContainsFunc(d.Tags, func(t string) bool { return slices.Contains(spec.AvoidTags, t) }):
 		return "avoided"
 	case !d.Online:

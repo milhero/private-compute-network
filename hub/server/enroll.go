@@ -29,13 +29,13 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes")
 		return
 	}
-	roles, err := s.Store.RedeemCode(req.Code, req.Name)
+	grant, err := s.Store.RedeemCode(req.Code, req.Name)
 	if err != nil {
 		_ = s.Store.Audit(req.Name, "enroll-denied", req.Name, r.RemoteAddr)
 		s.storeError(w, err)
 		return
 	}
-	s.issue(w, req.Name, roles, req.CSRPEM, "enroll")
+	s.issue(w, req.Name, grant.Roles, req.CSRPEM, "enroll", func() error { return s.Store.Enroll(req.Name, grant) })
 }
 
 func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
@@ -44,18 +44,23 @@ func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	s.issue(w, id.Name, id.Roles, req.CSRPEM, "renew")
+	// A renewal keeps the device's grant; the old certificate stays valid until it expires, so a
+	// lost answer does not lock the device out.
+	s.issue(w, id.Name, id.Roles, req.CSRPEM, "renew", nil)
 }
 
-func (s *Server) issue(w http.ResponseWriter, name string, roles []api.Role, csr, action string) {
+// issue signs a certificate. register, when set, records the device first (enrollment).
+func (s *Server) issue(w http.ResponseWriter, name string, roles []api.Role, csr, action string, register func() error) {
 	certPEM, serial, notAfter, err := s.CA.Issue([]byte(csr), name, roles, pki.ClientValidity)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
 		return
 	}
-	if err := s.Store.RegisterDevice(name, roles); err != nil {
-		s.storeError(w, err)
-		return
+	if register != nil {
+		if err := register(); err != nil {
+			s.storeError(w, err)
+			return
+		}
 	}
 	if err := s.Store.RecordCert(name, serial, notAfter); err != nil {
 		s.storeError(w, err)

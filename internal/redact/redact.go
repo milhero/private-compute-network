@@ -79,6 +79,28 @@ func forms(v string) []string {
 		url.QueryEscape(v),
 		url.PathEscape(v),
 	}
+	return append(out, base64Cores(b)...)
+}
+
+// base64Cores covers a secret base64-encoded inside a longer value, such as user:secret in an HTTP
+// Basic header. Its encoding then depends on how many bytes come before it, so for each of the three
+// offsets this returns the characters that depend on the secret alone.
+func base64Cores(b []byte) []string {
+	var out []string
+	for k := 0; k < 3; k++ {
+		in := append(make([]byte, k), b...)
+		full := len(in) / 3
+		first := 0
+		if k > 0 {
+			first = 1
+		}
+		if full-first < 3 {
+			continue // too short to be told apart from ordinary text
+		}
+		for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+			out = append(out, enc.EncodeToString(in)[first*4:full*4])
+		}
+	}
 	return out
 }
 

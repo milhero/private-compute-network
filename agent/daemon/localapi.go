@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -127,6 +128,12 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 // forward passes a request to the hub with the agent's certificate and streams the answer back.
 func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	// The route patterns matched the decoded path; an encoded slash, dot segment or question mark
+	// could make the hub see a different route than the one that was allowed.
+	if r.URL.RawPath != "" || strings.Contains(path, "..") || strings.ContainsAny(path, "?#%") {
+		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid path")
+		return
+	}
 	if r.URL.RawQuery != "" {
 		path += "?" + r.URL.RawQuery
 	}

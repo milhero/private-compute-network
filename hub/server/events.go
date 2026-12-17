@@ -51,6 +51,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	_ = rc.Flush()
+	id := identity(r)
 	ch, stop := s.Events.Subscribe()
 	defer stop()
 	ping := time.NewTicker(15 * time.Second)
@@ -64,6 +65,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case e := <-ch:
+			if e.Job != nil {
+				if !id.canSee(*e.Job) {
+					continue
+				}
+				v := id.view(*e.Job)
+				e.Job = &v
+			}
 			b, _ := json.Marshal(e)
 			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b); err != nil {
 				return

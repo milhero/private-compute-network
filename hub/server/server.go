@@ -56,8 +56,9 @@ func (s *Server) deviceChanged(name string) {
 // Handler returns the routed API.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	any := []api.Role{api.RoleAgent, api.RoleClient, api.RoleObserver}
+	any := []api.Role{api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleSubmit}
 	client := []api.Role{api.RoleClient}
+	submit := []api.Role{api.RoleClient, api.RoleSubmit}
 	agent := []api.Role{api.RoleAgent}
 
 	mux.HandleFunc("POST /v1/enroll", s.enroll)
@@ -67,13 +68,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/devices", s.auth(any, s.listDevices))
 	mux.Handle("POST /v1/devices/{name}/pause", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.pauseDevice))
 
-	mux.Handle("POST /v1/jobs", s.auth(client, s.submit))
+	mux.Handle("POST /v1/jobs", s.auth(submit, s.submit))
 	mux.Handle("GET /v1/jobs", s.auth(any, s.listJobs))
 	mux.Handle("GET /v1/jobs/{id}", s.auth(any, s.getJob))
 	mux.Handle("GET /v1/jobs/{id}/logs", s.auth(any, s.getLogs))
-	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth(client, s.cancelJob))
-	mux.Handle("POST /v1/jobs/report-local", s.auth(client, s.reportLocal))
-	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.estimate))
+	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth(submit, s.cancelJob))
+	mux.Handle("POST /v1/jobs/report-local", s.auth(submit, s.reportLocal))
+	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver, api.RoleSubmit}, s.estimate))
 
 	mux.Handle("POST /v1/agent/heartbeat", s.auth(agent, s.heartbeat))
 	mux.Handle("POST /v1/agent/lease", s.auth(agent, s.lease))
@@ -81,8 +82,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/jobs/{id}/logs", s.auth(agent, s.appendLogs))
 	mux.Handle("POST /v1/jobs/{id}/finish", s.auth(agent, s.finishJob))
 
-	mux.Handle("PUT /v1/blobs/{sha}", s.auth([]api.Role{api.RoleClient, api.RoleAgent}, s.putBlob))
-	mux.Handle("GET /v1/blobs/{sha}", s.auth([]api.Role{api.RoleClient, api.RoleAgent}, s.getBlob))
+	mux.Handle("PUT /v1/blobs/{sha}", s.auth([]api.Role{api.RoleClient, api.RoleAgent, api.RoleSubmit}, s.putBlob))
+	mux.Handle("GET /v1/blobs/{sha}", s.auth([]api.Role{api.RoleClient, api.RoleAgent, api.RoleSubmit}, s.getBlob))
 
 	mux.Handle("PUT /v1/secrets/{project}/{name}", s.auth(client, s.putSecret))
 	mux.Handle("GET /v1/toolboxes", s.auth(any, s.listToolboxes))

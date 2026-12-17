@@ -135,6 +135,7 @@ func main() {
 	}
 
 	var codeName, codeRoles string
+	var codeProjects, codeTags []string
 	var codeTTL time.Duration
 	codeCmd := &cobra.Command{
 		Use:   "code",
@@ -150,10 +151,21 @@ func main() {
 			var roles []api.Role
 			for _, r := range strings.Split(codeRoles, ",") {
 				switch api.Role(r) {
-				case api.RoleAgent, api.RoleClient, api.RoleObserver:
+				case api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleSubmit:
 					roles = append(roles, api.Role(r))
 				default:
 					return fmt.Errorf("unknown role %q", r)
+				}
+			}
+			if slices.Contains(roles, api.RoleSubmit) && len(codeProjects) == 0 {
+				return errors.New("the submit role needs --projects")
+			}
+			if slices.Contains(roles, api.RoleClient) && len(codeProjects) > 0 {
+				return errors.New("--projects limits a device, but the client role may do everything; use submit")
+			}
+			for _, p := range append(append([]string{}, codeProjects...), codeTags...) {
+				if !api.ValidName(p) {
+					return fmt.Errorf("invalid project or tag %q", p)
 				}
 			}
 			st, err := openStore(c)
@@ -161,11 +173,11 @@ func main() {
 				return err
 			}
 			defer st.Close()
-			code, err := st.CreateCode(codeName, roles, codeTTL)
+			code, err := st.CreateCode(codeName, store.Grant{Roles: roles, Projects: codeProjects, Tags: codeTags}, codeTTL)
 			if err != nil {
 				return err
 			}
-			_ = st.Audit("hub-admin", "code", codeName, codeRoles)
+			_ = st.Audit("hub-admin", "code", codeName, codeRoles+" projects "+strings.Join(codeProjects, ",")+" tags "+strings.Join(codeTags, ","))
 			caPEM, err := os.ReadFile(filepath.Join(c.path("ca"), "ca.crt"))
 			if err != nil {
 				return err
@@ -190,7 +202,9 @@ func main() {
 		},
 	}
 	codeCmd.Flags().StringVar(&codeName, "name", "", "device name")
-	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer")
+	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer, submit")
+	codeCmd.Flags().StringSliceVar(&codeProjects, "projects", nil, "limit the device to these projects: it submits and runs only their jobs and gets only their secrets")
+	codeCmd.Flags().StringSliceVar(&codeTags, "tags", nil, "tags the hub sets for the device; it cannot drop them (e.g. vps)")
 	codeCmd.Flags().DurationVar(&codeTTL, "ttl", 15*time.Minute, "validity")
 
 	revokeCmd := &cobra.Command{

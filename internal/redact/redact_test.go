@@ -70,3 +70,15 @@ func TestNoSecretsPassThrough(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestRedactsSecretInsideBasicAuth(t *testing.T) {
+	secret := "glpat-Zx81kQm2Rv7pT0aa"
+	r := New(map[string]string{"TOKEN": secret})
+	for _, prefix := range []string{"oauth2:", "x:", "ab:", ""} {
+		header := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(prefix+secret)) + "\n"
+		out := string(r.Bytes([]byte(header)))
+		if !strings.Contains(out, Replacement) {
+			t.Errorf("prefix %q not redacted: %s", prefix, out)
+		}
+	}
+}

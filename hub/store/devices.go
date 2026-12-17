@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,16 +18,24 @@ import (
 // OnlineAfter is how long a device counts as online after its last heartbeat.
 const OnlineAfter = 30 * time.Second
 
+// Grant is what a join code gives a device. Projects and Tags are fixed by the hub: a device with
+// projects is limited to them, and its tags cannot be dropped by what it reports.
+type Grant struct {
+	Roles    []api.Role
+	Projects []string
+	Tags     []string
+}
+
 // CreateCode creates a one-time join code. Only its hash is stored.
-func (s *Store) CreateCode(name string, roles []api.Role, ttl time.Duration) (string, error) {
+func (s *Store) CreateCode(name string, g Grant, ttl time.Duration) (string, error) {
 	b := make([]byte, 10)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	raw := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
 	code := raw[0:4] + "-" + raw[4:8] + "-" + raw[8:12] + "-" + raw[12:16]
-	_, err := s.db.Exec(`INSERT INTO codes(hash, name, roles, expires) VALUES(?,?,?,?)`,
-		hashCode(code), name, joinList(roles), ms(s.Now().Add(ttl)))
+	_, err := s.db.Exec(`INSERT INTO codes(hash, name, roles, projects, tags, expires) VALUES(?,?,?,?,?,?)`,
+		hashCode(code), name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), ms(s.Now().Add(ttl)))
 	return code, err
 }
 
@@ -36,41 +45,61 @@ func hashCode(code string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// RedeemCode consumes a join code for the device name it was created for and returns its roles.
-func (s *Store) RedeemCode(code, name string) ([]api.Role, error) {
+// RedeemCode consumes a join code for the device name it was created for and returns its grant.
+func (s *Store) RedeemCode(code, name string) (Grant, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return nil, err
+		return Grant{}, err
 	}
 	defer tx.Rollback()
-	var codeName, roles string
+	var codeName, roles, projects, tags string
 	var expires int64
 	var used bool
-	err = tx.QueryRow(`SELECT name, roles, expires, used FROM codes WHERE hash = ?`, hashCode(code)).Scan(&codeName, &roles, &expires, &used)
+	err = tx.QueryRow(`SELECT name, roles, projects, tags, expires, used FROM codes WHERE hash = ?`, hashCode(code)).
+		Scan(&codeName, &roles, &projects, &tags, &expires, &used)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrCodeInvalid
+		return Grant{}, ErrCodeInvalid
 	}
 	if err != nil {
-		return nil, err
+		return Grant{}, err
 	}
 	if used || ms(s.Now()) > expires || codeName != name {
-		return nil, ErrCodeInvalid
+		return Grant{}, ErrCodeInvalid
 	}
 	if _, err := tx.Exec(`UPDATE codes SET used = 1 WHERE hash = ?`, hashCode(code)); err != nil {
-		return nil, err
+		return Grant{}, err
 	}
 	// Remove long expired codes while we are here.
 	if _, err := tx.Exec(`DELETE FROM codes WHERE expires < ?`, ms(s.Now().Add(-24*time.Hour))); err != nil {
-		return nil, err
+		return Grant{}, err
 	}
-	return splitList[api.Role](roles), tx.Commit()
+	g := Grant{Roles: splitList[api.Role](roles), Projects: splitList[string](projects), Tags: splitList[string](tags)}
+	return g, tx.Commit()
 }
 
-// RegisterDevice creates or re-enables a device with the given roles.
+// RegisterDevice creates or re-enables a device with the given roles and no restrictions.
 func (s *Store) RegisterDevice(name string, roles []api.Role) error {
-	_, err := s.db.Exec(`INSERT INTO devices(name, roles, created) VALUES(?,?,?)
-		ON CONFLICT(name) DO UPDATE SET roles = excluded.roles, revoked = 0`, name, joinList(roles), ms(s.Now()))
-	return err
+	return s.Enroll(name, Grant{Roles: roles})
+}
+
+// Enroll creates or re-enables a device with a grant. Certificates issued to an earlier device of
+// the same name stop working, so a lost machine cannot keep renewing its own.
+func (s *Store) Enroll(name string, g Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO devices(name, roles, projects, fixed_tags, tags, created) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(name) DO UPDATE SET roles = excluded.roles, projects = excluded.projects,
+		fixed_tags = excluded.fixed_tags, tags = excluded.tags, revoked = 0`,
+		name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), joinList(g.Tags), ms(s.Now())); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // RecordCert remembers an issued certificate so it can be revoked.
@@ -103,9 +132,13 @@ func (s *Store) Revoke(name string) error {
 func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	limits, _ := json.Marshal(hb.Limits)
 	load, _ := json.Marshal(hb.Load)
-	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?, tags=?, isolated=?, blocked=?, limits=?, load=?, last_seen=?,
+	// Tags fixed at enrollment stay, whatever the device reports.
+	reported := strings.Join(hb.Tags, ",")
+	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?,
+		tags = CASE WHEN fixed_tags = '' THEN ? WHEN ? = '' THEN fixed_tags ELSE fixed_tags || ',' || ? END,
+		isolated=?, blocked=?, limits=?, load=?, last_seen=?,
 		score = CASE WHEN ? > 0 THEN ? ELSE score END WHERE name=?`,
-		hb.OS, hb.Arch, hb.Runtime, hb.Version, strings.Join(hb.Tags, ","), hb.Isolated, hb.Blocked, string(limits), string(load), ms(s.Now()),
+		hb.OS, hb.Arch, hb.Runtime, hb.Version, reported, reported, reported, hb.Isolated, hb.Blocked, string(limits), string(load), ms(s.Now()),
 		hb.Score, hb.Score, name)
 	return err
 }
@@ -140,7 +173,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 }
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
-	rows, err := s.db.Query(`SELECT name, roles, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen, score FROM devices `+where, args...)
+	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen, score FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -149,13 +182,14 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 	now := s.Now()
 	for rows.Next() {
 		var d api.Device
-		var roles, tags, paused, limits, load string
+		var roles, projects, tags, paused, limits, load string
 		var lastSeen int64
-		if err := rows.Scan(&d.Name, &roles, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen, &d.Score); err != nil {
+		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen, &d.Score); err != nil {
 			return nil, err
 		}
 		d.Roles = splitList[api.Role](roles)
-		d.Tags = splitList[string](tags)
+		d.Projects = splitList[string](projects)
+		d.Tags = slices.Compact(slices.Sorted(slices.Values(splitList[string](tags))))
 		d.Paused = api.PauseMode(paused)
 		_ = json.Unmarshal([]byte(limits), &d.Limits)
 		_ = json.Unmarshal([]byte(load), &d.Load)

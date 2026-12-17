@@ -57,7 +57,13 @@ func newEnv(t *testing.T) *env {
 // enroll joins a device and returns an HTTP client using its certificate.
 func (e *env) enroll(t *testing.T, name string, roles ...api.Role) *http.Client {
 	t.Helper()
-	code, err := e.srv.Store.CreateCode(name, roles, time.Minute)
+	return e.enrollGrant(t, name, store.Grant{Roles: roles})
+}
+
+// enrollGrant joins a device with projects or tags fixed by the hub.
+func (e *env) enrollGrant(t *testing.T, name string, g store.Grant) *http.Client {
+	t.Helper()
+	code, err := e.srv.Store.CreateCode(name, g, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +134,7 @@ func TestEnrollAndAuthorization(t *testing.T) {
 		t.Fatalf("no cert: %d", st)
 	}
 
-	code, _ := e.srv.Store.CreateCode("pc", []api.Role{api.RoleAgent}, time.Minute)
+	code, _ := e.srv.Store.CreateCode("pc", store.Grant{Roles: []api.Role{api.RoleAgent}}, time.Minute)
 	_, csr, _ := pki.NewKeyAndCSR("pc")
 	req := api.EnrollRequest{Code: code, Name: "pc", CSRPEM: string(csr)}
 	do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", req, nil)
@@ -261,3 +267,54 @@ func TestHeartbeatRequeuesJobsAgentLost(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestSubmitRoleAndObserverSeeOnlyWhatTheyMay(t *testing.T) {
+	e := newEnv(t)
+	pc := e.enroll(t, "pc", api.RoleClient, api.RoleAgent)
+	vps := e.enrollGrant(t, "vps-cli", store.Grant{Roles: []api.Role{api.RoleSubmit}, Projects: []string{"wp"}})
+	ha := e.enroll(t, "ha", api.RoleObserver)
+
+	own := uploadSnapshot(t, e, vps)
+	wp := spec()
+	wp.Project = "wp"
+	var mine api.Job
+	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: wp, SnapshotBlob: own}, &mine); st != 201 {
+		t.Fatalf("submit own project: %d", st)
+	}
+	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: own}, nil); st != 403 {
+		t.Fatalf("submit other project: %d", st)
+	}
+	other := spec()
+	other.Env = map[string]string{"MODE": "x"}
+	var theirs api.Job
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: other, SnapshotBlob: own}, &theirs); st != 201 {
+		t.Fatalf("client submit: %d", st)
+	}
+
+	var list []api.Job
+	if do(t, vps, "GET", e.ts.URL+"/v1/jobs", nil, &list); len(list) != 1 || list[0].ID != mine.ID {
+		t.Fatalf("submitter sees %v", list)
+	}
+	for _, path := range []string{"/v1/jobs/" + theirs.ID, "/v1/jobs/" + theirs.ID + "/logs"} {
+		if st := do(t, vps, "GET", e.ts.URL+path, nil, nil); st != 403 {
+			t.Fatalf("submitter reads %s: %d", path, st)
+		}
+	}
+	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs/"+theirs.ID+"/cancel", nil, nil); st != 403 {
+		t.Fatalf("submitter cancels another job: %d", st)
+	}
+	if st := do(t, vps, "PUT", e.ts.URL+"/v1/secrets/wp/TOKEN", []byte("x"), nil); st != 403 {
+		t.Fatalf("submitter writes a secret: %d", st)
+	}
+	if st := do(t, vps, "GET", e.ts.URL+"/v1/blobs/"+own, nil, nil); st != 200 {
+		t.Fatalf("submitter reads own snapshot: %d", st)
+	}
+
+	var seen api.Job
+	if st := do(t, ha, "GET", e.ts.URL+"/v1/jobs/"+theirs.ID, nil, &seen); st != 200 || seen.Spec.Run != "" || seen.Spec.Env != nil || seen.State == "" {
+		t.Fatalf("observer view: %d %+v", st, seen.Spec)
+	}
+	if st := do(t, ha, "GET", e.ts.URL+"/v1/jobs/"+theirs.ID+"/logs", nil, nil); st != 403 {
+		t.Fatalf("observer reads logs: %d", st)
+	}
+}

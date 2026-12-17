@@ -121,7 +121,9 @@ type JobFilter struct {
 	States  []api.JobState
 	Project string
 	Device  string
-	Limit   int
+	// Owner limits the list to jobs this device submitted or runs.
+	Owner string
+	Limit int
 }
 
 // Jobs lists jobs, newest first.
@@ -142,6 +144,10 @@ func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
 	if f.Device != "" {
 		where = append(where, "device = ?")
 		args = append(args, f.Device)
+	}
+	if f.Owner != "" {
+		where = append(where, "(submitted_by = ? OR device = ?)")
+		args = append(args, f.Owner, f.Owner)
 	}
 	q := ""
 	if len(where) > 0 {
@@ -475,4 +481,11 @@ func (s *Store) Transfers(device string, limit int) ([]api.Timings, error) {
 		}
 	}
 	return out, rows.Err()
+}
+
+// SubmitterHasBlob reports whether a blob is the snapshot or result of a job the device submitted.
+func (s *Store) SubmitterHasBlob(device, sha string) bool {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM jobs WHERE submitted_by = ? AND (snapshot_blob = ? OR result_blob = ?)`, device, sha, sha).Scan(&n)
+	return err == nil && n > 0
 }

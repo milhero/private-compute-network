@@ -140,6 +140,14 @@ func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
 		// Not published on the hub: the agent may have a local image for it, or fails the job itself.
 		tb = api.ToolboxRef{Name: j.Spec.Toolbox, Arch: dev.Arch}
 	}
+	if !projectAllowed(dev, j.Spec.Project) {
+		// The scheduler never assigns such a job; refuse anyway, so a bug there cannot leak secrets.
+		s.Log.Error("job assigned to a device limited to other projects", "job", j.ID, "device", j.Device)
+		if jj, err := s.Store.Unassign(j.ID); err == nil {
+			s.JobChanged(jj)
+		}
+		return api.Lease{}, false
+	}
 	secrets := map[string]string{}
 	if len(j.Spec.Secrets) > 0 {
 		secrets, err = s.Store.Secrets(j.Spec.Project, j.Spec.Secrets)

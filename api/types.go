@@ -15,8 +15,11 @@ const (
 	RoleAgent Role = "agent"
 	// RoleClient may submit, cancel and control everything.
 	RoleClient Role = "client"
-	// RoleObserver may read and pause or wake devices (Home Assistant).
+	// RoleObserver may read device and job state, without logs, and pause or wake devices (Home Assistant).
 	RoleObserver Role = "observer"
+	// RoleSubmit may submit jobs for the projects its device is enrolled for and read only those
+	// jobs. It is meant for a machine that faces the internet, such as a web server.
+	RoleSubmit Role = "submit"
 )
 
 // Kind groups jobs for forecasts and defaults.
@@ -155,8 +158,11 @@ type Load struct {
 
 // Device is a registered machine.
 type Device struct {
-	Name     string    `json:"name"`
-	Roles    []Role    `json:"roles"`
+	Name  string `json:"name"`
+	Roles []Role `json:"roles"`
+	// Projects, when set, limits the device to these projects: it runs and submits only their
+	// jobs and receives only their secrets. Set at enrollment, not by the device.
+	Projects []string  `json:"projects,omitempty"`
 	Tags     []string  `json:"tags,omitempty"`
 	OS       string    `json:"os,omitempty"`
 	Arch     string    `json:"arch,omitempty"`

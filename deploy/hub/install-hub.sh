@@ -63,10 +63,16 @@ $dry || [[ $EUID -eq 0 ]] || { echo "run as root (or with --dry-run)" >&2; exit 
 run() {
 	if $dry; then echo "would run: $*"; else "$@"; fi
 }
-put() { # put DEST MODE [OWNER]: writes stdin to DEST if it differs, returns 1 when unchanged
+put() { # put DEST MODE [OWNER [CHECK]]: writes stdin to DEST if it differs, returns 1 when unchanged.
+	# CHECK is a command run on the new content first; the file is not touched if it fails.
 	local tmp
 	tmp="$(mktemp)"
 	cat > "$tmp"
+	if [[ -n "${4:-}" ]] && ! $dry && ! $4 "$tmp"; then
+		rm -f "$tmp"
+		echo "refusing to write $1: check failed" >&2
+		exit 1
+	fi
 	if [[ -f "$1" ]] && cmp -s "$tmp" "$1"; then
 		rm -f "$tmp"
 		echo "unchanged: $1"
@@ -137,13 +143,13 @@ AllowedIPs = $vps_ip/32
 PersistentKeepalive = 25
 CONF
 	run systemctl enable wg-quick@pcn0.service
-	if $tunnel_changed; then run systemctl restart wg-quick@pcn0.service; fi
 else
 	echo "tunnel prepared; run again with --vps-pubkey"
 fi
 
 echo "== 3. firewall"
-if put /etc/nftables.conf 0644 <<NFT; then fw_changed=true; else fw_changed=false; fi
+nft_check() { nft -c -f "$1"; }
+if put /etc/nftables.conf 0644 "" nft_check <<NFT; then fw_changed=true; else fw_changed=false; fi
 #!/usr/sbin/nft -f
 # pcn hub. Reachable: the API from the home network and from the VPS through the tunnel, SSH from
 # the home network. The tunnel carries nothing else in either direction. No routing.
@@ -174,9 +180,16 @@ table inet filter {
 NFT
 run systemctl enable nftables.service
 if $fw_changed; then
-	if ! $dry; then nft -c -f /etc/nftables.conf; fi
 	run systemctl restart nftables.service
 fi
+# The tunnel comes up only once the firewall is loaded, also after a reboot.
+run install -d -m 0755 /etc/systemd/system/wg-quick@pcn0.service.d
+if put /etc/systemd/system/wg-quick@pcn0.service.d/pcn.conf 0644 <<'UNIT'; then run systemctl daemon-reload; fi
+[Unit]
+Requires=nftables.service
+After=nftables.service
+UNIT
+if ${tunnel_changed:-false}; then run systemctl restart wg-quick@pcn0.service; fi
 
 echo "== 4. updates"
 put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'APT' || true

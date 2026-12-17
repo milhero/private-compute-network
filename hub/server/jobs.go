@@ -22,6 +22,9 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
 		return
 	}
+	if !s.maySubmit(w, id, req.Spec.Project) {
+		return
+	}
 	if !s.Blobs.Has(req.SnapshotBlob) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "snapshot blob not uploaded")
 		return
@@ -49,9 +52,40 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, j)
 }
 
+// maySubmit checks that a caller without the client role submits only for its own projects.
+func (s *Server) maySubmit(w http.ResponseWriter, id Identity, project string) bool {
+	if id.full() {
+		return true
+	}
+	d, err := s.Store.Device(id.Name)
+	if err != nil || len(d.Projects) == 0 || !projectAllowed(d, project) {
+		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "this device may not submit jobs for project "+project)
+		return false
+	}
+	return true
+}
+
+// ownJob loads a job the caller may see in full; observers and strangers get 403.
+func (s *Server) ownJob(w http.ResponseWriter, r *http.Request) (api.Job, bool) {
+	j, err := s.Store.Job(r.PathValue("id"))
+	if err != nil {
+		s.storeError(w, err)
+		return j, false
+	}
+	if !identity(r).owns(j) {
+		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "not your job")
+		return j, false
+	}
+	return j, true
+}
+
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
 	q := r.URL.Query()
 	f := store.JobFilter{Project: q.Get("project"), Device: q.Get("device")}
+	if !id.full() && !id.Has(api.RoleObserver) {
+		f.Owner = id.Name
+	}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
 	for _, st := range strings.Split(q.Get("state"), ",") {
 		if st != "" {
@@ -63,19 +97,27 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	if jobs == nil {
-		jobs = []api.Job{}
+	out := make([]api.Job, 0, len(jobs))
+	for _, j := range jobs {
+		if id.canSee(j) {
+			out = append(out, id.view(j))
+		}
 	}
-	writeJSON(w, http.StatusOK, jobs)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
 	j, err := s.Store.Job(r.PathValue("id"))
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, j)
+	if !id.canSee(j) {
+		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "not your job")
+		return
+	}
+	writeJSON(w, http.StatusOK, id.view(j))
 }
 
 // getLogs returns the log from an offset; with follow=1 it keeps streaming until the job ends.
@@ -83,9 +125,8 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 	follow := r.URL.Query().Get("follow") == "1"
-	j, err := s.Store.Job(id)
-	if err != nil {
-		s.storeError(w, err)
+	j, ok := s.ownJob(w, r)
+	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -120,6 +161,9 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.ownJob(w, r); !ok {
+		return
+	}
 	j, err := s.Store.Cancel(r.PathValue("id"))
 	if err != nil {
 		s.storeError(w, err)
@@ -139,6 +183,9 @@ func (s *Server) reportLocal(w http.ResponseWriter, r *http.Request) {
 	rep.Spec.ApplyDefaults()
 	if err := rep.Spec.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
+		return
+	}
+	if !s.maySubmit(w, id, rep.Spec.Project) {
 		return
 	}
 	j, err := s.Store.RecordLocal(rep, id.Name)

@@ -25,6 +25,14 @@ ALTER TABLE devices ADD COLUMN score REAL NOT NULL DEFAULT 0;
 CREATE INDEX jobs_history ON jobs(project, name, finished);
 `
 
+// schemaV3 adds restrictions a join code can carry: projects and tags fixed by the hub.
+const schemaV3 = `
+ALTER TABLE codes ADD COLUMN projects TEXT NOT NULL DEFAULT '';
+ALTER TABLE codes ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN projects TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN fixed_tags TEXT NOT NULL DEFAULT '';
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -74,7 +82,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2}
+	migrations := []string{schemaV1, schemaV2, schemaV3}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

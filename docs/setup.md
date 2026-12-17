@@ -35,6 +35,12 @@ runuser -u pcn-hub -- pcn-hub code --name laptop --roles client,agent
 Each code works once and expires (`--ttl`, default 15 minutes). The output contains the finished
 `enroll` command including the CA fingerprint, which the device checks before it sends the code.
 
+Roles: `agent` runs jobs, `client` may do everything (your own computers), `observer` reads state
+without logs and may pause devices (Home Assistant), `submit` may only submit and follow its own jobs.
+`--projects` limits a device to some projects: it submits and runs only their jobs and receives only
+their secrets. `--tags` sets tags the device cannot drop from its own reports. Enrolling a name again
+ends the certificates issued to it before.
+
 ## 3. Server (Linux with Docker)
 
 ```sh
@@ -46,13 +52,24 @@ endpoint (only the hub's API is reachable through it) and lets the admin user up
 agent without a password. Run it again any time; it only changes what differs. `--dry-run` shows what
 it would do.
 
-Then enroll the agent and, for the command line on the server, a client:
+The server faces the internet, so it gets limited identities: the agent runs only jobs of the
+server's own projects, and the command line may submit only those. Make both codes on the hub:
+
+```sh
+runuser -u pcn-hub -- pcn-hub code --name vps --roles agent --projects web-shop --tags vps
+runuser -u pcn-hub -- pcn-hub code --name vps-cli --roles submit --projects web-shop
+```
+
+Then on the server:
 
 ```sh
 sudo -u pcn pcn-agent enroll --hub https://10.86.0.1:7443 --name vps --tag vps --code ... --ca sha256:...
 sudo systemctl start pcn-agent
 pcn enroll --hub https://10.86.0.1:7443 --name vps-cli --code ... --ca sha256:...
 ```
+
+Someone with root on the server can then use these identities, but reaches neither the jobs, logs and
+secrets of other projects nor the toolboxes, and cannot hide the `vps` tag that `--offload` avoids.
 
 Limits for jobs on this device live in `/etc/pcn/agent.yml` (`limits`, `cache_limit`).
 
@@ -62,6 +79,10 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 
 `deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
 firewall) without the tunnel. Enroll as above.
+
+GPU jobs (`resources.gpu: true`, with `limits.gpu: true` in agent.yml) need the NVIDIA Container
+Toolkit at version 1.17.8 or later: older versions can be attacked by the image of a job. Keep it up
+to date with the system updates.
 
 ## 5. Mac (Apple container)
 

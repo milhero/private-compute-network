@@ -42,3 +42,17 @@ func TestLocalAPIAuth(t *testing.T) {
 		t.Fatalf("%d %+v", w.Code, st)
 	}
 }
+
+func TestLocalAPIRefusesEncodedPaths(t *testing.T) {
+	ch, _ := cache.Open(filepath.Join(t.TempDir(), "c"), 5<<30)
+	a := &Agent{Cfg: config.Agent{Name: "mac"}, Cache: ch, Version: "v1"}
+	a.init()
+	h := a.localHandler("tok")
+	r := httptest.NewRequest("GET", "http://127.0.0.1:7444/v1/jobs/..%2Faudit%3F/logs", nil)
+	r.Header.Set("Authorization", "Bearer tok")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest && w.Code != http.StatusNotFound {
+		t.Fatalf("encoded path forwarded: %d", w.Code)
+	}
+}

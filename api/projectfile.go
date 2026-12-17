@@ -242,3 +242,6 @@ func ValidateRelPath(p string) error {
 	}
 	return nil
 }
+
+// ValidName reports whether s is a valid project, job, tag or service name.
+func ValidName(s string) bool { return namePattern.MatchString(s) }

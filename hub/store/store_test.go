@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,16 +36,16 @@ func submit(t *testing.T, s *Store) api.Job {
 
 func TestRedeemCodeOnce(t *testing.T) {
 	s, _ := openTest(t)
-	code, err := s.CreateCode("mac", []api.Role{api.RoleAgent, api.RoleClient}, 15*time.Minute)
+	code, err := s.CreateCode("mac", Grant{Roles: []api.Role{api.RoleAgent, api.RoleClient}}, 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RedeemCode(code, "pc"); !errors.Is(err, ErrCodeInvalid) {
 		t.Fatalf("code for mac redeemed as pc: %v", err)
 	}
-	roles, err := s.RedeemCode(code, "mac")
-	if err != nil || len(roles) != 2 {
-		t.Fatalf("redeem: %v %v", roles, err)
+	g, err := s.RedeemCode(code, "mac")
+	if err != nil || len(g.Roles) != 2 {
+		t.Fatalf("redeem: %v %v", g, err)
 	}
 	if _, err := s.RedeemCode(code, "mac"); !errors.Is(err, ErrCodeInvalid) {
 		t.Fatal("code redeemed twice")
@@ -53,7 +54,7 @@ func TestRedeemCodeOnce(t *testing.T) {
 
 func TestRedeemExpired(t *testing.T) {
 	s, _ := openTest(t)
-	code, _ := s.CreateCode("mac", []api.Role{api.RoleAgent}, time.Minute)
+	code, _ := s.CreateCode("mac", Grant{Roles: []api.Role{api.RoleAgent}}, time.Minute)
 	s.Now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 	if _, err := s.RedeemCode(code, "mac"); !errors.Is(err, ErrCodeInvalid) {
 		t.Fatal("expired code accepted")
@@ -257,5 +258,35 @@ func TestDevicesOnlineAndRunning(t *testing.T) {
 	d, _ = s.Device("pc")
 	if d.Online {
 		t.Fatal("device still online without heartbeat")
+	}
+}
+
+func TestGrantFixesProjectsAndTags(t *testing.T) {
+	s, _ := openTest(t)
+	code, _ := s.CreateCode("vps", Grant{Roles: []api.Role{api.RoleAgent}, Projects: []string{"wp"}, Tags: []string{"vps"}}, time.Minute)
+	g, err := s.RedeemCode(code, "vps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enroll("vps", g); err != nil {
+		t.Fatal(err)
+	}
+	s.RecordCert("vps", "old", time.Now().Add(time.Hour))
+	// The device reports other tags; the hub's stay.
+	s.ApplyHeartbeat("vps", api.Heartbeat{Tags: []string{"fast"}})
+	d, _ := s.Device("vps")
+	if !slices.Equal(d.Tags, []string{"fast", "vps"}) || !slices.Equal(d.Projects, []string{"wp"}) {
+		t.Fatalf("tags %v projects %v", d.Tags, d.Projects)
+	}
+	s.ApplyHeartbeat("vps", api.Heartbeat{})
+	if d, _ = s.Device("vps"); !slices.Equal(d.Tags, []string{"vps"}) {
+		t.Fatalf("tags %v", d.Tags)
+	}
+	// Enrolling the name again ends the earlier certificates.
+	if err := s.Enroll("vps", g); err != nil {
+		t.Fatal(err)
+	}
+	if !s.CertRevoked("old") {
+		t.Fatal("old certificate still valid after re-enrollment")
 	}
 }

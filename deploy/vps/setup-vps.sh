@@ -162,12 +162,23 @@ WG_PORT=$wg_port
 HUB_IP=$hub_ip
 CONF
 put /usr/local/sbin/pcn-update 0755 < "$here/../linux/pcn-update" || true
+# The staging folder belongs to $admin; never follow a link there while acting as root.
+if [[ -L "$staging" ]]; then
+	echo "$staging is a symbolic link; refusing to write into it as root" >&2
+	exit 1
+fi
 if [[ -f /etc/wireguard/pcn0.pub ]] && ! $dry; then
+	rm -f "$staging/vps-wg.pub"
 	install -m 0644 -o "$admin" -g "$admin" /etc/wireguard/pcn0.pub "$staging/vps-wg.pub"
+fi
+if ! id -nG "$admin" | tr ' ' '\n' | grep -qx docker; then
+	echo "note: $admin is not in the docker group. The rule below lets $admin install agent binaries," >&2
+	echo "      and the agent talks to Docker, so it gives $admin what the docker group would." >&2
 fi
 sudoers="$(mktemp)"
 cat > "$sudoers" <<SUDO
-# pcn: $admin may manage the agent. It is in the docker group already, so this grants nothing new.
+# pcn: $admin may update and restart the agent. The agent talks to Docker, so this is worth what
+# membership in the docker group is worth.
 $admin ALL=(pcn) NOPASSWD: /usr/local/bin/pcn-agent
 $admin ALL=(root) NOPASSWD: /usr/local/sbin/pcn-update, /usr/bin/systemctl restart pcn-agent, /usr/bin/systemctl start pcn-agent, /usr/bin/systemctl stop pcn-agent
 SUDO
@@ -181,8 +192,11 @@ if [[ -n "$hub_pub" ]]; then
 	if $dry; then
 		echo "would write $staging/hub-wg.pub and run pcn-update"
 	else
-		echo "$hub_pub" > "$staging/hub-wg.pub"
-		chown "$admin:" "$staging/hub-wg.pub"
+		tmp="$(mktemp)"
+		printf '%s\n' "$hub_pub" > "$tmp"
+		rm -f "$staging/hub-wg.pub"
+		install -m 0644 -o "$admin" -g "$admin" "$tmp" "$staging/hub-wg.pub"
+		rm -f "$tmp"
 		/usr/local/sbin/pcn-update
 	fi
 fi

@@ -77,7 +77,7 @@ func New(t testing.TB) *Hub {
 // identity uses hubURL, which may point at a proxy in front of the hub.
 func (h *Hub) Enroll(t testing.TB, dir, name, hubURL string, roles ...api.Role) config.Identity {
 	t.Helper()
-	code, err := h.Server.Store.CreateCode(name, roles, time.Minute)
+	code, err := h.Server.Store.CreateCode(name, store.Grant{Roles: roles}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

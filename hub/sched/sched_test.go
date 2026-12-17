@@ -192,3 +192,13 @@ func TestPassUsesHistory(t *testing.T) {
 		t.Fatalf("estimate %+v %v", est, err)
 	}
 }
+
+func TestLimitedDeviceRunsOnlyItsProjects(t *testing.T) {
+	vps := dev("vps", func(d *api.Device) { d.Projects = []string{"wp"} })
+	if r := ineligible(job(nil), vps, Usage{}); r != "not for this project" {
+		t.Fatalf("reason %q", r)
+	}
+	if r := ineligible(job(func(s *api.JobSpec) { s.Project = "wp" }), vps, Usage{}); r != "" {
+		t.Fatalf("own project refused: %q", r)
+	}
+}

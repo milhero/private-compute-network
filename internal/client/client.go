@@ -121,7 +121,9 @@ func newClient(hub string, cfg *tls.Config) (*Client, error) {
 		ForceAttemptHTTP2:     true,
 		ExpectContinueTimeout: time.Second,
 	}
-	return &Client{base: u, http: &http.Client{Transport: tr}}, nil
+	// The hub never redirects; following one would send the request somewhere it was not meant for.
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{base: u, http: &http.Client{Transport: tr, CheckRedirect: noRedirect}}, nil
 }
 
 // Enroll redeems a one-time code. The hub is trusted only if it presents the CA with fingerprint.

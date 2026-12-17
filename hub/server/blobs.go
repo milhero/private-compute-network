@@ -29,7 +29,7 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getBlob(w http.ResponseWriter, r *http.Request) {
 	id := identity(r)
 	sha := r.PathValue("sha")
-	if !id.Has(api.RoleClient) && !s.agentMayRead(id.Name, sha) {
+	if !id.Has(api.RoleClient) && !s.agentMayRead(id.Name, sha) && !s.submitterMayRead(id.Name, sha) {
 		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "blob not part of a lease")
 		return
 	}
@@ -44,6 +44,11 @@ func (s *Server) getBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = io.Copy(w, f)
+}
+
+// submitterMayRead lets a device fetch the snapshot and results of jobs it submitted.
+func (s *Server) submitterMayRead(device, sha string) bool {
+	return s.Store.SubmitterHasBlob(device, sha)
 }
 
 func (s *Server) agentMayRead(device, sha string) bool {
