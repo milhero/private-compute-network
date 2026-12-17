@@ -69,22 +69,37 @@ func Create(root string, w io.Writer, maxBytes int64) (Info, error) {
 
 // Pack writes the given paths below root (files or whole directories) to w. Paths that do not exist
 // are returned in missing; they are not an error, because a failing test run may not produce them.
+//
+// The tree below root may have been written by an untrusted job, so a declared path whose parent
+// resolves outside root (through a symlinked directory) is refused, and symlinks are stored as
+// links, never followed.
 func Pack(root string, paths []string, w io.Writer, maxBytes int64) (missing []string, err error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, p := range paths {
-		full := filepath.Join(root, filepath.FromSlash(p))
+		clean, err := cleanName(p)
+		if err != nil {
+			return missing, err
+		}
+		full := filepath.Join(realRoot, filepath.FromSlash(clean))
 		if _, err := os.Lstat(full); err != nil {
 			missing = append(missing, p)
 			continue
 		}
-		err := filepath.WalkDir(full, func(path string, d fs.DirEntry, err error) error {
+		if err := insideDir(realRoot, filepath.Dir(full)); err != nil {
+			return missing, fmt.Errorf("%s: %w", p, err)
+		}
+		err = filepath.WalkDir(full, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if d.IsDir() {
 				return nil
 			}
-			rel, err := filepath.Rel(root, path)
+			rel, err := filepath.Rel(realRoot, path)
 			if err != nil {
 				return err
 			}
@@ -95,7 +110,7 @@ func Pack(root string, paths []string, w io.Writer, maxBytes int64) (missing []s
 			return missing, err
 		}
 	}
-	_, _, err = pack(root, names, w, maxBytes, true)
+	_, _, err = pack(realRoot, names, w, maxBytes, true)
 	return missing, err
 }
 

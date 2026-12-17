@@ -156,3 +156,30 @@ func TestSizeLimit(t *testing.T) {
 		t.Fatal("size limit ignored when packing")
 	}
 }
+
+func TestPackRefusesSymlinkedParent(t *testing.T) {
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "agent.key"), []byte("secret"), 0o600)
+	root := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "reports")); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err := Pack(root, []string{"reports/agent.key"}, &buf, 1<<20); err == nil {
+		t.Fatal("followed a symlinked directory out of the job")
+	}
+	// The link itself may be returned, but only as a link.
+	buf.Reset()
+	if _, err := Pack(root, []string{"reports"}, &buf, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	if err := Extract(&buf, dest, 1<<20); err == nil {
+		if b, err := os.ReadFile(filepath.Join(dest, "reports", "agent.key")); err == nil && string(b) == "secret" {
+			t.Fatal("secret content leaked through link")
+		}
+	}
+	if _, err := Pack(root, []string{"../x"}, &buf, 1<<20); err == nil {
+		t.Fatal("accepted path leaving root")
+	}
+}
