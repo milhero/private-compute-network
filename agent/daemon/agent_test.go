@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,54 +26,6 @@ import (
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/testhub"
 )
-
-// proxy forwards TCP to the hub and can cut the line, like a device losing its network.
-type proxy struct {
-	ln    net.Listener
-	up    atomic.Bool
-	mu    sync.Mutex
-	conns []net.Conn
-}
-
-func newProxy(t *testing.T, target string) *proxy {
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	p := &proxy{ln: ln}
-	p.up.Store(true)
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			if !p.up.Load() {
-				c.Close()
-				continue
-			}
-			u, err := net.Dial("tcp", target)
-			if err != nil {
-				c.Close()
-				continue
-			}
-			p.mu.Lock()
-			p.conns = append(p.conns, c, u)
-			p.mu.Unlock()
-			go func() { io.Copy(u, c); u.Close() }()
-			go func() { io.Copy(c, u); c.Close() }()
-		}
-	}()
-	t.Cleanup(func() { ln.Close(); p.cut() })
-	return p
-}
-
-func (p *proxy) cut() {
-	p.up.Store(false)
-	p.mu.Lock()
-	for _, c := range p.conns {
-		c.Close()
-	}
-	p.conns = nil
-	p.mu.Unlock()
-}
 
 func startAgent(t *testing.T, id config.Identity, fake *runtime.Fake) (stop func()) {
 	t.Helper()
@@ -211,14 +161,14 @@ func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 		fmt.Fprintln(out, "a late")
 		return 0, nil
 	}
-	px := newProxy(t, strings.TrimPrefix(h.URL, "https://"))
-	startAgent(t, h.Enroll(t, t.TempDir(), "a", "https://"+px.ln.Addr().String(), api.RoleAgent), fakeA)
+	px := testhub.NewProxy(t, strings.TrimPrefix(h.URL, "https://"))
+	startAgent(t, h.Enroll(t, t.TempDir(), "a", px.URL(), api.RoleAgent), fakeA)
 
 	j := submit(t, cli, snapshotBlob(t, cli))
 	waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State == api.JobRunning && j.Device == "a" })
 
 	// Agent a loses the network; b comes up; time moves past the lease timeout.
-	px.cut()
+	px.Cut()
 	fakeB := runtime.NewFake()
 	fakeB.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
 		if !probeOK(s) {
@@ -236,7 +186,7 @@ func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 	}
 
 	// a comes back and finishes its stale attempt: the hub must keep b's result.
-	px.up.Store(true)
+	px.Restore()
 	close(release)
 	time.Sleep(2 * time.Second)
 	after, _ := cli.Job(context.Background(), j.ID)

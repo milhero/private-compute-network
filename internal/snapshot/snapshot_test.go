@@ -183,3 +183,50 @@ func TestPackRefusesSymlinkedParent(t *testing.T) {
 		t.Fatal("accepted path leaving root")
 	}
 }
+
+func TestExtractFilteredSkipsUndeclared(t *testing.T) {
+	var buf bytes.Buffer
+	zw, _ := zstd.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, n := range []string{"reports/junit.xml", ".git/hooks/pre-commit", "reportsx/evil"} {
+		tw.WriteHeader(&tar.Header{Name: n, Mode: 0o755, Size: 1, Typeflag: tar.TypeReg})
+		tw.Write([]byte("x"))
+	}
+	tw.WriteHeader(&tar.Header{Name: "reports/link", Linkname: "../.git", Typeflag: tar.TypeSymlink})
+	tw.Close()
+	zw.Close()
+	dest := t.TempDir()
+	allow := func(name string, typ byte) bool {
+		return typ != tar.TypeSymlink && (name == "reports" || len(name) > 8 && name[:8] == "reports/")
+	}
+	if err := ExtractFiltered(&buf, dest, 1<<20, allow); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{".git/hooks/pre-commit", "reportsx/evil", "reports/link"} {
+		if _, err := os.Lstat(filepath.Join(dest, n)); err == nil {
+			t.Errorf("%s extracted", n)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dest, "reports/junit.xml")); err != nil {
+		t.Fatal("declared output missing")
+	}
+}
+
+func TestExtractNeverCreatesDirsOutside(t *testing.T) {
+	outside := t.TempDir()
+	dest := t.TempDir()
+	os.Symlink(outside, filepath.Join(dest, "out"))
+	var buf bytes.Buffer
+	zw, _ := zstd.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	tw.WriteHeader(&tar.Header{Name: "out/new/dir/file", Mode: 0o644, Size: 1, Typeflag: tar.TypeReg})
+	tw.Write([]byte("x"))
+	tw.Close()
+	zw.Close()
+	if err := Extract(&buf, dest, 1<<20); err == nil {
+		t.Fatal("wrote through symlinked directory")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "new")); err == nil {
+		t.Fatal("created a directory outside")
+	}
+}

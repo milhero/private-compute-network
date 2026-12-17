@@ -177,6 +177,12 @@ func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool)
 // Extract unpacks an archive into dest. It rejects absolute paths, paths leaving dest, links that
 // point outside dest, writing through symlinks, and anything but files, directories and symlinks.
 func Extract(r io.Reader, dest string, maxBytes int64) error {
+	return ExtractFiltered(r, dest, maxBytes, nil)
+}
+
+// ExtractFiltered is Extract that skips every entry allow rejects. It is used where the archive
+// comes from another device and only some paths are expected, such as job outputs.
+func ExtractFiltered(r io.Reader, dest string, maxBytes int64, allow func(name string, typeflag byte) bool) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
@@ -203,11 +209,11 @@ func Extract(r io.Reader, dest string, maxBytes int64) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(realDest, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+		if allow != nil && !allow(name, hdr.Typeflag) {
+			continue
 		}
-		if err := insideDir(realDest, filepath.Dir(target)); err != nil {
+		target := filepath.Join(realDest, filepath.FromSlash(name))
+		if err := ensureDirInside(realDest, filepath.Dir(target)); err != nil {
 			return fmt.Errorf("%s: %w", hdr.Name, err)
 		}
 		switch hdr.Typeflag {
@@ -280,6 +286,29 @@ func cleanName(n string) (string, error) {
 		return "", fmt.Errorf("%q: path leaves the destination", n)
 	}
 	return c, nil
+}
+
+// ensureDirInside creates dir, but only after checking that its closest existing ancestor
+// resolves inside root, so no directory is ever created outside through a symlink.
+func ensureDirInside(root, dir string) error {
+	existing := dir
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			break
+		}
+		existing = parent
+	}
+	if err := insideDir(root, existing); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return insideDir(root, dir)
 }
 
 // insideDir checks that dir, after resolving symlinks, is root or below it.

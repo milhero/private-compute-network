@@ -1,0 +1,347 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/milhero/private-compute-network/agent/cache"
+	"github.com/milhero/private-compute-network/agent/daemon"
+	"github.com/milhero/private-compute-network/agent/runner"
+	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/paths"
+	"github.com/milhero/private-compute-network/internal/testhub"
+)
+
+const pcnYML = `version: 1
+project: demo
+jobs:
+  test:
+    run: npm test
+    network: none
+    timeout: 5m
+    outputs:
+      reports: [reports]
+`
+
+func gitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	os.WriteFile(filepath.Join(dir, ".pcn.yml"), []byte(pcnYML), 0o644)
+	os.WriteFile(filepath.Join(dir, "index.js"), []byte("test"), 0o644)
+	return dir
+}
+
+type testApp struct {
+	*App
+	out, err *bytes.Buffer
+	fake     *runtime.Fake
+}
+
+func newApp(t *testing.T, repo string) *testApp {
+	t.Helper()
+	home := t.TempDir()
+	fake := runtime.NewFake()
+	fake.Images["pcn-toolbox/base:local"] = true
+	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
+	a := &App{
+		Out: out, Err: errb, In: strings.NewReader(""), Dir: repo,
+		Paths:      paths.Paths{Config: filepath.Join(home, "config"), Data: filepath.Join(home, "data")},
+		HubGrace:   time.Second,
+		NewRuntime: func(netip.Prefix) runtime.Runtime { return fake },
+	}
+	return &testApp{App: a, out: out, err: errb, fake: fake}
+}
+
+// enroll gives the app a client identity that talks to hubURL.
+func (ta *testApp) enroll(t *testing.T, h *testhub.Hub, hubURL string) {
+	t.Helper()
+	id := h.Enroll(t, ta.Paths.Config, "laptop", hubURL, api.RoleClient)
+	if err := config.SaveClient(id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeReport(s runtime.RunSpec, body string) {
+	dir := filepath.Join(s.Mounts[0].Source, "reports")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "result.txt"), []byte(body), 0o644)
+}
+
+func closedPort(t *testing.T) string {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := ln.Addr().String()
+	ln.Close()
+	return "https://" + addr
+}
+
+func TestRunFallsBackWhenHubDown(t *testing.T) {
+	h := testhub.New(t)
+	repo := gitRepo(t)
+	app := newApp(t, repo)
+	app.enroll(t, h, closedPort(t))
+	app.fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		fmt.Fprintln(out, "ran here")
+		writeReport(s, "local ok")
+		return 0, nil
+	}
+	start := time.Now()
+	code := app.Execute(context.Background(), []string{"run", "test", "--wait"})
+	if code != 0 || time.Since(start) > 6*time.Second {
+		t.Fatalf("code %d after %s\n%s", code, time.Since(start), app.err)
+	}
+	if !strings.Contains(app.err.String(), "hub unreachable, running locally") || !strings.Contains(app.out.String(), "ran here") {
+		t.Fatalf("stdout %q stderr %q", app.out, app.err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, "reports", "result.txt")); string(b) != "local ok" {
+		t.Fatal("outputs not written back")
+	}
+	if entries, _ := os.ReadDir(app.spoolDir()); len(entries) != 1 {
+		t.Fatalf("spool has %d entries", len(entries))
+	}
+}
+
+func TestRunWithoutWaitDoesNotRunLocally(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, closedPort(t))
+	if code := app.Execute(context.Background(), []string{"run", "test"}); code != ExitPCNError || len(app.fake.Runs) != 0 {
+		t.Fatalf("code %d runs %d", code, len(app.fake.Runs))
+	}
+}
+
+func TestRunExitCode(t *testing.T) {
+	app := newApp(t, gitRepo(t))
+	app.fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) { return 3, nil }
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait", "--local"}); code != 3 {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	app.fake.RunFunc = runtime.SleepRun(time.Minute, 0)
+	os.WriteFile(filepath.Join(app.Dir, ".pcn.yml"), []byte(strings.Replace(pcnYML, "timeout: 5m", "timeout: 1s", 1)), 0o644)
+	if code := app.Execute(context.Background(), []string{"run", "test", "--local"}); code != ExitTimeout {
+		t.Fatalf("timeout code %d: %s", code, app.err)
+	}
+	if code := app.Execute(context.Background(), []string{"run", "nope", "--local"}); code != ExitPCNError {
+		t.Fatalf("unknown job code %d", code)
+	}
+}
+
+func TestWaitFallsBackAfterHubLoss(t *testing.T) {
+	h := testhub.New(t)
+	px := testhub.NewProxy(t, strings.TrimPrefix(h.URL, "https://"))
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, px.URL())
+	app.fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		fmt.Fprintln(out, "local after loss")
+		return 0, nil
+	}
+	done := make(chan int)
+	go func() { done <- app.Execute(context.Background(), []string{"run", "test", "--wait"}) }()
+
+	var remote api.Job
+	for i := 0; i < 100; i++ {
+		jobs, _ := h.Server.Store.Jobs(store.JobFilter{})
+		if len(jobs) == 1 {
+			remote = jobs[0]
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if remote.ID == "" {
+		t.Fatal("job never queued")
+	}
+	px.Cut()
+	select {
+	case code := <-done:
+		if code != 0 || !strings.Contains(app.err.String(), "running locally") {
+			t.Fatalf("code %d: %s", code, app.err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no local fallback")
+	}
+
+	// Back online: the next command reports the local run and cancels the queued remote job.
+	px.Restore()
+	if code := app.Execute(context.Background(), []string{"jobs"}); code != 0 {
+		t.Fatalf("jobs: %s", app.err)
+	}
+	j, _ := h.Server.Store.Job(remote.ID)
+	if j.State != api.JobCancelled {
+		t.Fatalf("remote job %s", j.State)
+	}
+	jobs, _ := h.Server.Store.Jobs(store.JobFilter{})
+	local := 0
+	for _, j := range jobs {
+		if j.Local && j.State == api.JobSucceeded {
+			local++
+		}
+	}
+	if local != 1 {
+		t.Fatalf("local runs recorded: %d", local)
+	}
+}
+
+func startAgent(t *testing.T, h *testhub.Hub, name string, fake *runtime.Fake) {
+	t.Helper()
+	id := h.Enroll(t, t.TempDir(), name, h.URL, api.RoleAgent)
+	cfg := config.AgentDefaults()
+	cfg.Hub, cfg.Name, cfg.LocalAPI = id.Hub, id.Name, "off"
+	cfg.Heartbeat = api.Duration(200 * time.Millisecond)
+	c, err := client.New(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := cache.Open(filepath.Join(t.TempDir(), "cache"), 1<<30)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	r := &runner.Runner{RT: fake, Cache: ch, JobsDir: filepath.Join(t.TempDir(), "jobs"), Log: log}
+	a := &daemon.Agent{Cfg: cfg, ID: id, Client: c, Runner: r, Cache: ch, Log: log, Version: "test", ConfigDir: id.Dir}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); a.Run(ctx) }()
+	t.Cleanup(func() { cancel(); wg.Wait() })
+}
+
+func TestRunRemoteWritesOutputs(t *testing.T) {
+	h := testhub.New(t)
+	agentRT := runtime.NewFake()
+	agentRT.Images["pcn-toolbox/base:local"] = true
+	agentRT.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if strings.HasPrefix(s.JobID, "probe-") {
+			return 0, nil
+		}
+		fmt.Fprintln(out, "remote output")
+		writeReport(s, "remote ok")
+		os.WriteFile(filepath.Join(s.Mounts[0].Source, "not-declared.txt"), []byte("x"), 0o644)
+		return 2, nil
+	}
+	startAgent(t, h, "box", agentRT)
+	repo := gitRepo(t)
+	app := newApp(t, repo)
+	app.enroll(t, h, h.URL)
+
+	code := app.Execute(context.Background(), []string{"run", "test", "--wait", "--json"})
+	if code != 2 {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	var j api.Job
+	if err := json.Unmarshal(app.out.Bytes(), &j); err != nil || j.Device != "box" || j.State != api.JobFailed {
+		t.Fatalf("json %v: %s", err, app.out)
+	}
+	if !strings.Contains(app.err.String(), "remote output") {
+		t.Fatalf("log not streamed to stderr in --json mode: %s", app.err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, "reports", "result.txt")); string(b) != "remote ok" {
+		t.Fatal("outputs not written back")
+	}
+	if _, err := os.Stat(filepath.Join(repo, "not-declared.txt")); err == nil {
+		t.Fatal("undeclared file written into the project")
+	}
+	if len(app.fake.Runs) != 0 {
+		t.Fatal("ran locally although the hub was up")
+	}
+}
+
+func TestJSONOutputs(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	if code := app.Execute(context.Background(), []string{"run", "test"}); code != 0 {
+		t.Fatalf("submit: %s", app.err)
+	}
+	app.out.Reset()
+	if code := app.Execute(context.Background(), []string{"jobs", "--json"}); code != 0 {
+		t.Fatal(app.err)
+	}
+	var jobs []api.Job
+	if err := json.Unmarshal(app.out.Bytes(), &jobs); err != nil || len(jobs) != 1 || jobs[0].State != api.JobQueued {
+		t.Fatalf("%v %s", err, app.out)
+	}
+	app.out.Reset()
+	if code := app.Execute(context.Background(), []string{"devices", "--json"}); code != 0 {
+		t.Fatal(app.err)
+	}
+	var devices []api.Device
+	if err := json.Unmarshal(app.out.Bytes(), &devices); err != nil || len(devices) == 0 {
+		t.Fatalf("%v %s", err, app.out)
+	}
+}
+
+func TestMCPTools(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	ctx := context.Background()
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := app.mcpServer().Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range tools.Tools {
+		names = append(names, tl.Name)
+	}
+	want := "pcn_cancel pcn_devices pcn_job pcn_jobs pcn_logs pcn_run"
+	got := strings.Join(sortStrings(names), " ")
+	if got != want {
+		t.Fatalf("tools %s", got)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "pcn_devices", Arguments: map[string]any{}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %+v", err, res)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(text, `"laptop"`) {
+		t.Fatalf("devices: %s", text)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "pcn_run", Arguments: map[string]any{"dir": app.Dir, "job": "test"}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if !strings.Contains(res.Content[0].(*mcp.TextContent).Text, `"queued"`) {
+		t.Fatalf("run: %s", res.Content[0].(*mcp.TextContent).Text)
+	}
+}
+
+func sortStrings(s []string) []string {
+	out := append([]string{}, s...)
+	for i := range out {
+		for j := i + 1; j < len(out); j++ {
+			if out[j] < out[i] {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out
+}
