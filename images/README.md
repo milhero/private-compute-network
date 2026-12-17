@@ -1,0 +1,24 @@
+# Toolboxes
+
+A toolbox is the container image a job runs in. Toolboxes are versioned, built here for amd64 and
+arm64, published to the hub, and kept on the devices: an agent loads the version the hub names the
+first time a job needs it.
+
+| Toolbox | Contents |
+|---|---|
+| `base` | Debian, bash, git, curl, build-essential, python3, jq, zstd |
+| `node` | `base` plus the newest Node.js 22 and pnpm 9 |
+
+Build on a machine whose container engine has the target architecture, then publish:
+
+```sh
+images/build.sh base 2026.12.17
+images/build.sh node 2026.12.17          # builds on base 2026.12.17
+pcn toolbox publish node 2026.12.17 amd64 images/dist/node-2026.12.17-amd64.tar.zst
+```
+
+`images/build.sh node --local` only tags `pcn-toolbox/node:local`, which `pcn run --local` prefers on
+this machine.
+
+Versions are dates (`YYYY.MM.DD`, a further `.N` for a second build on the same day). Node.js is taken
+from nodejs.org and checked against its published SHA-256 list.
