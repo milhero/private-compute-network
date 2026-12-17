@@ -8,6 +8,7 @@ first time a job needs it.
 |---|---|
 | `base` | Debian, bash, git, curl, build-essential, python3, jq, zstd, MariaDB client |
 | `node` | `base` plus the newest Node.js 22 and pnpm 9 |
+| `python` | `base` plus Python 3 (Debian, currently 3.13) with venv, pip and headers |
 
 Build on a machine whose container engine has the target architecture, then publish:
 

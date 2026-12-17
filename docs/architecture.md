@@ -94,7 +94,7 @@ Inside: `config` (device config, certificate), `cache` (bounded, LRU), `jobs` (o
 
 1. Core: hub, Linux agent, CLI, MCP, toolboxes `base` and `node`, tunnel, first real project.
 2. macOS agent (Apple container) and menu bar app.
-3. Learning forecast, `pcn estimate`, terminal UI, further projects, sharding.
+3. Learning forecast, `pcn estimate`, terminal UI, further projects, jobs split into parts.
 4. Home Assistant integration, wake-on-LAN and shutdown, game and GPU lock on the PC.
 5. Windows app, video jobs (NVENC), signed production artifacts, attack surface report.
 6. Hardening: failure tests, long-run cleanup checks, documentation.
