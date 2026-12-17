@@ -2,7 +2,10 @@
 // Every component (hub, agent, CLI, apps, Home Assistant) speaks this contract.
 package api
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Version is the API version prefix of every route.
 const Version = "v1"
@@ -110,10 +113,26 @@ type JobSpec struct {
 	Arch       []string           `json:"arch,omitempty" yaml:"arch"`
 	TargetArch string             `json:"target_arch" yaml:"target_arch"`
 	Cache      []string           `json:"cache,omitempty" yaml:"cache"`
+	// Shards splits the job into this many parts that run as separate jobs, on one device or
+	// several. Each part sees PCN_SHARD (1..Shards) and PCN_SHARDS.
+	Shards int `json:"shards,omitempty" yaml:"shards"`
+	// Shard is the part this job runs, 1..Shards. It is set by the submitter, not in the file.
+	Shard int `json:"shard,omitempty" yaml:"-"`
 	// AvoidTags keeps the job off devices with any of these tags. It is set by the submitter
 	// (pcn run --offload), not in the project file.
 	AvoidTags []string `json:"avoid_tags,omitempty" yaml:"-"`
 }
+
+// Label names the job for people: the job name, with the part for a sharded job ("api 2/4").
+func (s JobSpec) Label() string {
+	if s.Shards > 1 && s.Shard > 0 {
+		return fmt.Sprintf("%s %d/%d", s.Name, s.Shard, s.Shards)
+	}
+	return s.Name
+}
+
+// MaxShards is the most parts a job may be split into.
+const MaxShards = 64
 
 // Job is a submitted job and its current state.
 type Job struct {

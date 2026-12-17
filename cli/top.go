@@ -397,7 +397,7 @@ func jobLine(j api.Job, now time.Time) string {
 	case api.JobFailed, api.JobTimedOut, api.JobLost:
 		st = stBad
 	}
-	name := clip(j.Spec.Project+"/"+j.Spec.Name, 30)
+	name := clip(j.Spec.Project+"/"+j.Spec.Label(), 30)
 	line := fmt.Sprintf("%-12s %-30s %s %-10s", j.ID, name, st.Render(fmt.Sprintf("%-10s", j.State)), orDash(deviceLabel(j)))
 	switch {
 	case j.State == api.JobRunning && !j.Started.IsZero():

@@ -276,7 +276,7 @@ func decide(est api.Estimate, waited time.Duration) (string, time.Duration, bool
 
 // estimate builds the forecast for one job from the current state.
 func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active) (api.Estimate, error) {
-	history, err := s.Store.History(j.Spec.Project, j.Spec.Name, forecast.HistoryRuns)
+	history, err := s.Store.History(j.Spec.Project, j.Spec.Name, j.Spec.Shards, forecast.HistoryRuns)
 	if err != nil {
 		return api.Estimate{}, err
 	}

@@ -128,3 +128,27 @@ func TestServiceImageCannotBeAFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestShardsValidation(t *testing.T) {
+	base := JobSpec{Name: "j", Run: "true"}
+	base.ApplyDefaults()
+	for _, c := range []struct {
+		shards, shard int
+		ok            bool
+	}{{0, 0, true}, {4, 0, true}, {4, 4, true}, {4, 5, false}, {0, 1, false}, {MaxShards + 1, 1, false}, {-1, 0, false}} {
+		s := base
+		s.Shards, s.Shard = c.shards, c.shard
+		if err := s.Validate(); (err == nil) != c.ok {
+			t.Errorf("shards %d shard %d: %v", c.shards, c.shard, err)
+		}
+	}
+	one := base
+	one.Shards = 1
+	one.ApplyDefaults()
+	if one.Shards != 0 || one.Label() != "j" {
+		t.Fatalf("one part is the whole job: %+v", one)
+	}
+	if s := (JobSpec{Name: "api", Shards: 4, Shard: 2}); s.Label() != "api 2/4" {
+		t.Fatal(s.Label())
+	}
+}

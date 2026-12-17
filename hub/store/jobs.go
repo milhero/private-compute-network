@@ -436,10 +436,16 @@ type Run struct {
 
 // History returns the latest finished runs of a project's job, newest first. Cancelled runs and
 // local fallback runs are left out: they say nothing about how long the job takes on a device.
-func (s *Store) History(project, name string, limit int) ([]Run, error) {
+// Only runs split into the same number of parts count, since a part of four takes about a
+// quarter of the whole.
+func (s *Store) History(project, name string, shards, limit int) ([]Run, error) {
+	if shards <= 1 {
+		shards = 0
+	}
 	rows, err := s.db.Query(`SELECT device, state, timings, forecast, finished FROM jobs
 		WHERE project = ? AND name = ? AND local = 0 AND state IN ('succeeded','failed','timed_out') AND finished > 0
-		ORDER BY finished DESC LIMIT ?`, project, name, limit)
+		AND COALESCE(json_extract(spec, '$.shards'), 0) = ?
+		ORDER BY finished DESC LIMIT ?`, project, name, shards, limit)
 	if err != nil {
 		return nil, err
 	}

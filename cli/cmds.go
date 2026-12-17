@@ -87,7 +87,7 @@ func (a *App) jobsCmd() *cobra.Command {
 			tw := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(tw, "ID\tSTATE\tJOB\tDEVICE\tAGE\tTOOK\tEXIT")
 			for _, j := range jobs {
-				fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s\t%s\t%s\t%s\n", j.ID, j.State, j.Spec.Project, j.Spec.Name,
+				fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s\t%s\t%s\t%s\n", j.ID, j.State, j.Spec.Project, j.Spec.Label(),
 					orDash(deviceLabel(j)), age(j.Created), took(j), exit(j))
 			}
 			return tw.Flush()
@@ -120,7 +120,7 @@ func (a *App) jobCmd() *cobra.Command {
 			}
 			tw := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
 			fmt.Fprintf(tw, "id\t%s\nstate\t%s\njob\t%s/%s (%s)\ndevice\t%s\nattempt\t%d\nexit\t%s\ncommit\t%s\ncreated\t%s\ntook\t%s\n",
-				j.ID, j.State, j.Spec.Project, j.Spec.Name, j.Spec.Kind, orDash(deviceLabel(j)), j.Attempt, exit(j),
+				j.ID, j.State, j.Spec.Project, j.Spec.Label(), j.Spec.Kind, orDash(deviceLabel(j)), j.Attempt, exit(j),
 				commitLabel(j), j.Created.Local().Format(time.DateTime), took(j))
 			if j.Forecast > 0 {
 				fmt.Fprintf(tw, "forecast\t%s run time\n", short(j.Forecast.D()))

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -29,7 +30,10 @@ func (a *App) spool(e spoolEntry) error {
 	if err != nil {
 		return err
 	}
-	name := fmt.Sprintf("%d.json", time.Now().UnixNano())
+	// Parts that ran side by side can finish in the same instant; the suffix keeps them apart.
+	r := make([]byte, 3)
+	rand.Read(r)
+	name := fmt.Sprintf("%d-%x.json", time.Now().UnixNano(), r)
 	return pki.WriteFileAtomic(filepath.Join(a.spoolDir(), name), b, 0o600)
 }
 

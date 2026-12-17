@@ -71,6 +71,9 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 
 func printEstimate(w io.Writer, e api.Estimate) {
 	fmt.Fprintf(w, "%s/%s", e.Project, e.Job)
+	if e.Shards > 1 {
+		fmt.Fprintf(w, "  (one of %d parts)", e.Shards)
+	}
 	if e.Accuracy != nil {
 		fmt.Fprintf(w, "  (past forecasts off by %.0f %% in the middle, %d runs)", e.Accuracy.MedianError*100, e.Accuracy.Runs)
 	}

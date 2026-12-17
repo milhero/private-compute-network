@@ -68,7 +68,7 @@ type Input struct {
 
 // Estimate returns the forecast for every device, eligible ones first and fastest first.
 func Estimate(in Input) api.Estimate {
-	est := api.Estimate{Project: in.Spec.Project, Job: in.Spec.Name}
+	est := api.Estimate{Project: in.Spec.Project, Job: in.Spec.Name, Shards: in.Spec.Shards}
 	scores := map[string]float64{}
 	for _, d := range in.Devices {
 		scores[d.Name] = d.Score

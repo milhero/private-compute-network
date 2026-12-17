@@ -202,3 +202,25 @@ func TestLimitedDeviceRunsOnlyItsProjects(t *testing.T) {
 		t.Fatalf("own project refused: %q", r)
 	}
 }
+
+func TestHistoryCountsOnlyRunsSplitTheSameWay(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	whole := api.JobSpec{Project: "p", Name: "j", Run: "true"}
+	whole.ApplyDefaults()
+	part := whole
+	part.Shards, part.Shard = 4, 2
+	for _, sp := range []api.JobSpec{whole, part, part} {
+		j, _ := st.CreateJob(api.SubmitRequest{Spec: sp}, "vps")
+		a, _ := st.Assign(j.ID, "pc", 0)
+		st.Start(j.ID, "pc", a.LeaseGen)
+		st.Finish(j.ID, "pc", api.FinishReport{LeaseGen: a.LeaseGen, State: api.JobSucceeded})
+	}
+	if h, _ := st.History("p", "j", 0, 20); len(h) != 1 {
+		t.Fatalf("whole runs: %d", len(h))
+	}
+	if h, _ := st.History("p", "j", 4, 20); len(h) != 2 {
+		t.Fatalf("runs in four parts: %d", len(h))
+	}
+}

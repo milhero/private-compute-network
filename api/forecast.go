@@ -45,8 +45,10 @@ type Accuracy struct {
 
 // Estimate lists every device, best first.
 type Estimate struct {
-	Project  string           `json:"project"`
-	Job      string           `json:"job"`
+	Project string `json:"project"`
+	Job     string `json:"job"`
+	// Shards is set for a job split into parts; the estimate is then for one part.
+	Shards   int              `json:"shards,omitempty"`
 	Best     string           `json:"best,omitempty"`
 	Devices  []DeviceEstimate `json:"devices"`
 	Accuracy *Accuracy        `json:"accuracy,omitempty"`

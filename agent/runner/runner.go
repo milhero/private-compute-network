@@ -108,8 +108,13 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	dir := filepath.Join(r.JobsDir, job.ID)
 	work := filepath.Join(dir, "work")
 
-	logs := redact.New(j.Lease.Secrets).Writer(j.Logs)
-	status := func(format string, a ...any) { fmt.Fprintf(logs, "[pcn] "+format+"\n", a...) }
+	red := redact.New(j.Lease.Secrets).Writer(j.Logs)
+	logs := &lineTracker{w: red, close: red.Close}
+	status := func(format string, a ...any) {
+		// pcn's own lines start on a line of their own, also after output without a last newline.
+		logs.newline()
+		fmt.Fprintf(logs, "[pcn] "+format+"\n", a...)
+	}
 
 	defer func() {
 		if p := recover(); p != nil {
@@ -205,6 +210,10 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	env["PCN_PROJECT"] = spec.Project
 	env["PCN_JOB"] = spec.Name
 	env["PCN_ATTEMPT"] = fmt.Sprint(job.Attempt)
+	if spec.Shards > 1 {
+		env["PCN_SHARD"] = fmt.Sprint(spec.Shard)
+		env["PCN_SHARDS"] = fmt.Sprint(spec.Shards)
+	}
 	envFile := filepath.Join(dir, "env")
 	if err := writeEnvFile(envFile, env); err != nil {
 		return fail(err)
@@ -513,4 +522,32 @@ func (r *Runner) Sweep(ctx context.Context) error {
 		}
 	}
 	return err
+}
+
+// lineTracker remembers whether the log ends in the middle of a line.
+type lineTracker struct {
+	mu    sync.Mutex
+	w     io.Writer
+	close func() error
+	open  bool
+}
+
+func (l *lineTracker) Close() error { return l.close() }
+
+func (l *lineTracker) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(b) > 0 {
+		l.open = b[len(b)-1] != '\n'
+	}
+	return l.w.Write(b)
+}
+
+func (l *lineTracker) newline() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.open {
+		l.w.Write([]byte{'\n'})
+		l.open = false
+	}
 }

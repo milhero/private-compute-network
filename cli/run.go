@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -52,6 +53,8 @@ type runOptions struct {
 	// exit 125 when none can take it now or none started it within QueueTimeout.
 	Offload      bool
 	QueueTimeout time.Duration
+	// Shards overrides the number of parts from the project file; Shard runs only that part.
+	Shards, Shard int
 }
 
 func (a *App) runCmd() *cobra.Command {
@@ -77,30 +80,37 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().StringVar(&o.Device, "device", "", "run on this device only")
 	cmd.Flags().BoolVar(&o.Offload, "offload", false, "only run it on a device other than the server (tag vps); exit 125 if none can take it now (implies --no-fallback)")
 	cmd.Flags().DurationVar(&o.QueueTimeout, "queue-timeout", 0, "give up with exit 125 if no device started the job within this time (default 2m with --offload)")
+	cmd.Flags().IntVar(&o.Shards, "shards", 0, "split the job into this many parts (overrides shards in .pcn.yml; 1 runs it whole)")
+	cmd.Flags().IntVar(&o.Shard, "shard", 0, "run only this part of a split job, e.g. to repeat a failed one")
 	cmd.Flags().BoolVar(&o.NoFallback, "no-fallback", false, "never run on this machine; exit 125 when the hub is unreachable (for scripts with their own fallback)")
 	return cmd
 }
 
-// run executes `pcn run` and returns the final job (or the queued job without --wait).
-func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
+// run executes `pcn run` and returns the jobs it ran: one, or one per part of a split job. Without
+// --wait these are the queued jobs.
+func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	p, err := loadProject(a.Dir)
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	spec, err := p.File.Job(o.Job)
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
+	}
+	specs, err := partSpecs(spec, o.Shards, o.Shard)
+	if err != nil {
+		return nil, err
 	}
 	logOut := a.Out
 	if o.JSON {
 		logOut = a.Err
 	}
 	if err := os.MkdirAll(a.Paths.Data, 0o700); err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	f, err := os.CreateTemp(a.Paths.Data, "snapshot-*.tar.zst")
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	snapPath := f.Name()
 	defer os.Remove(snapPath)
@@ -109,88 +119,191 @@ func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
 		err = cerr
 	}
 	if err != nil {
-		return api.Job{}, fmt.Errorf("snapshot: %w", err)
+		return nil, fmt.Errorf("snapshot: %w", err)
 	}
 
 	if o.Local {
-		return a.runLocal(ctx, p, spec, snapPath, info, o, logOut, "")
+		return a.runLocal(ctx, p, specs, snapPath, info, o, logOut, nil)
 	}
 	c, err := a.client()
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	if o.Offload {
 		o.NoFallback = true
 		if o.QueueTimeout == 0 {
 			o.QueueTimeout = 2 * time.Minute
 		}
-		spec.AvoidTags = []string{api.TagVPS}
+		for i := range specs {
+			specs[i].AvoidTags = []string{api.TagVPS}
+		}
 		devices, err := c.Devices(ctx)
 		if err != nil {
-			return api.Job{}, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
+			return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
 		}
-		if !slices.ContainsFunc(devices, func(d api.Device) bool { return couldTake(d, spec) }) {
-			return api.Job{}, &exitError{code: ExitPCNError, err: errors.New("no device other than the server can take the job right now")}
+		if !slices.ContainsFunc(devices, func(d api.Device) bool { return couldTake(d, specs[0]) }) {
+			return nil, &exitError{code: ExitPCNError, err: errors.New("no device other than the server can take the job right now")}
 		}
 	}
-	submit := func() (api.Job, error) {
+	var jobs []api.Job
+	err = func() error {
 		sha, _, err := c.PutFile(ctx, snapPath)
 		if err != nil {
-			return api.Job{}, err
+			return err
 		}
-		return c.Submit(ctx, api.SubmitRequest{Spec: spec, SnapshotBlob: sha, Commit: info.Commit, Dirty: info.Dirty, Device: o.Device})
-	}
-	job, err := submit()
+		for _, sp := range specs {
+			j, err := c.Submit(ctx, api.SubmitRequest{Spec: sp, SnapshotBlob: sha, Commit: info.Commit, Dirty: info.Dirty, Device: o.Device})
+			if err != nil {
+				return err
+			}
+			jobs = append(jobs, j)
+		}
+		return nil
+	}()
 	if err != nil {
+		// Parts already queued would run next to the fallback: take them back.
+		a.cancelAll(c, jobs)
 		if client.IsUnreachable(err) && ctx.Err() == nil {
 			if o.NoFallback {
-				return api.Job{}, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
+				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
 			}
 			if !o.Wait {
-				return api.Job{}, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable (%v); with --wait the job runs on this machine instead", err)}
+				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable (%v); with --wait the job runs on this machine instead", err)}
 			}
 			fmt.Fprintln(a.Err, "pcn: hub unreachable, running locally")
-			return a.runLocal(ctx, p, spec, snapPath, info, o, logOut, "")
+			remote := make([]string, len(specs))
+			for i, j := range jobs {
+				remote[i] = j.ID
+			}
+			return a.runLocal(ctx, p, specs, snapPath, info, o, logOut, remote)
 		}
-		return api.Job{}, err
+		return nil, err
 	}
 	a.flushSpool(ctx, c)
-	fmt.Fprintf(a.Err, "pcn: %s queued (%s/%s, %s, %d files)\n", job.ID, spec.Project, spec.Name, api.Bytes(info.Bytes), info.Files)
+	for _, j := range jobs {
+		fmt.Fprintf(a.Err, "pcn: %s queued (%s/%s, %s, %d files)\n", j.ID, j.Spec.Project, j.Spec.Label(), api.Bytes(info.Bytes), info.Files)
+	}
 	if !o.Wait {
-		if o.JSON {
-			return job, printJSON(a.Out, job)
+		switch {
+		case o.JSON && len(jobs) == 1:
+			return jobs, printJSON(a.Out, jobs[0])
+		case o.JSON:
+			return jobs, printJSON(a.Out, jobs)
 		}
-		fmt.Fprintln(a.Out, job.ID)
-		return job, nil
+		for _, j := range jobs {
+			fmt.Fprintln(a.Out, j.ID)
+		}
+		return jobs, nil
 	}
 
-	final, err := a.follow(ctx, c, job.ID, logOut, o.QueueTimeout)
-	switch {
-	case errors.Is(err, errNotStarted):
-		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c.Cancel(cctx, job.ID)
-		cancel()
-		return job, &exitError{code: ExitPCNError, err: fmt.Errorf("no device started %s within %s", job.ID, o.QueueTimeout)}
-	case errors.Is(err, errHubLost) && o.NoFallback:
-		return job, &exitError{code: ExitPCNError, err: fmt.Errorf("lost the hub while waiting for %s", job.ID)}
-	case errors.Is(err, errHubLost):
-		fmt.Fprintln(a.Err, "pcn: hub unreachable, running locally")
-		return a.runLocal(ctx, p, spec, snapPath, info, o, logOut, job.ID)
-	case ctx.Err() != nil:
-		fmt.Fprintf(a.Err, "\npcn: cancelling %s\n", job.ID)
-		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c.Cancel(cctx, job.ID)
-		cancel()
-		return job, exitCode(ExitCanceled)
-	case err != nil:
-		return job, err
+	finals := make([]api.Job, len(jobs))
+	errs := make([]error, len(jobs))
+	fctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for i, j := range jobs {
+		out := partOutput(logOut, &mu, j.Spec, len(jobs))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer out.Flush()
+			finals[i], errs[i] = a.follow(fctx, c, j.ID, out, o.QueueTimeout)
+			if errors.Is(errs[i], errNotStarted) {
+				stop() // one part that cannot start sinks the whole run
+			}
+		}()
 	}
-	if final.ResultBlob != "" {
-		if err := a.fetchOutputs(ctx, c, final.ResultBlob, p.Root, spec); err != nil {
-			fmt.Fprintf(a.Err, "pcn: could not fetch outputs: %v\n", err)
+	wg.Wait()
+
+	var lost []int
+	for i, err := range errs {
+		switch {
+		case errors.Is(err, errNotStarted):
+			a.cancelAll(c, jobs)
+			return jobs, &exitError{code: ExitPCNError, err: fmt.Errorf("no device started %s within %s", jobs[i].ID, o.QueueTimeout)}
+		case errors.Is(err, errHubLost):
+			lost = append(lost, i)
 		}
 	}
-	return final, a.finish(final, o)
+	switch {
+	case len(lost) > 0 && o.NoFallback:
+		return jobs, &exitError{code: ExitPCNError, err: fmt.Errorf("lost the hub while waiting for %s", jobs[lost[0]].ID)}
+	case ctx.Err() != nil:
+		for _, j := range jobs {
+			fmt.Fprintf(a.Err, "\npcn: cancelling %s\n", j.ID)
+		}
+		a.cancelAll(c, jobs)
+		return jobs, exitCode(ExitCanceled)
+	}
+	for i, err := range errs {
+		if err != nil && !errors.Is(err, errHubLost) {
+			return jobs, err
+		}
+		if finals[i].ResultBlob != "" {
+			if err := a.fetchOutputs(ctx, c, finals[i].ResultBlob, p.Root, specs[i]); err != nil {
+				fmt.Fprintf(a.Err, "pcn: could not fetch outputs: %v\n", err)
+			}
+		}
+	}
+	if len(lost) > 0 {
+		fmt.Fprintln(a.Err, "pcn: hub unreachable, running locally")
+		var lspecs []api.JobSpec
+		var remote []string
+		for _, i := range lost {
+			lspecs, remote = append(lspecs, specs[i]), append(remote, jobs[i].ID)
+		}
+		ran, err := a.runLocalParts(ctx, p, lspecs, snapPath, info, logOut, remote)
+		if err != nil {
+			return jobs, err
+		}
+		for k, i := range lost {
+			finals[i] = ran[k]
+		}
+		if ctx.Err() != nil {
+			return finals, exitCode(ExitCanceled)
+		}
+	}
+	return finals, a.finishAll(finals, o)
+}
+
+// partSpecs splits a job into the parts to submit. shards overrides the count from the project
+// file (1 runs the job whole); only, if set, keeps a single part, to repeat it.
+func partSpecs(spec api.JobSpec, shards, only int) ([]api.JobSpec, error) {
+	if shards > 0 {
+		spec.Shards = shards
+		spec.ApplyDefaults()
+		if err := spec.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	if spec.Shards <= 1 {
+		if only > 0 {
+			return nil, fmt.Errorf("job %s is not split into parts", spec.Name)
+		}
+		return []api.JobSpec{spec}, nil
+	}
+	if only < 0 || only > spec.Shards {
+		return nil, fmt.Errorf("job %s has parts 1 to %d", spec.Name, spec.Shards)
+	}
+	var out []api.JobSpec
+	for i := 1; i <= spec.Shards; i++ {
+		if only == 0 || only == i {
+			s := spec
+			s.Shard = i
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// cancelAll takes queued or running jobs back, as far as the hub can be reached.
+func (a *App) cancelAll(c *client.Client, jobs []api.Job) {
+	for _, j := range jobs {
+		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		c.Cancel(cctx, j.ID)
+		cancel()
+	}
 }
 
 // follow streams the log until the job ends. It returns errHubLost when the hub stays unreachable
@@ -298,6 +411,47 @@ func extractOutputs(r io.Reader, root string, spec api.JobSpec, msg io.Writer) e
 
 // finish prints the outcome and turns it into the exit code.
 func (a *App) finish(j api.Job, o runOptions) error {
+	a.report(j)
+	if o.JSON {
+		if err := printJSON(a.Out, j); err != nil {
+			return err
+		}
+	}
+	return jobExit(j)
+}
+
+// finishAll is finish for the parts of a split job: it reports each and exits with the code of
+// the first part that did not succeed.
+func (a *App) finishAll(jobs []api.Job, o runOptions) error {
+	if len(jobs) == 1 {
+		return a.finish(jobs[0], o)
+	}
+	var failed []api.Job
+	for _, j := range jobs {
+		a.report(j)
+		if j.State != api.JobSucceeded {
+			failed = append(failed, j)
+		}
+	}
+	if len(failed) > 0 {
+		labels := make([]string, len(failed))
+		for i, j := range failed {
+			labels[i] = j.Spec.Label()
+		}
+		fmt.Fprintf(a.Err, "pcn: %d of %d parts failed: %s\n", len(failed), len(jobs), strings.Join(labels, ", "))
+	}
+	if o.JSON {
+		if err := printJSON(a.Out, jobs); err != nil {
+			return err
+		}
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	return jobExit(failed[0])
+}
+
+func (a *App) report(j api.Job) {
 	where := j.Device
 	if j.Local {
 		where = "this machine"
@@ -306,15 +460,17 @@ func (a *App) finish(j api.Job, o runOptions) error {
 	if !j.Started.IsZero() && !j.Finished.IsZero() {
 		took = " in " + j.Finished.Sub(j.Started).Round(time.Second).String()
 	}
-	fmt.Fprintf(a.Err, "pcn: %s %s on %s%s\n", j.ID, j.State, where, took)
+	label := ""
+	if j.Spec.Shards > 1 {
+		label = " (" + j.Spec.Label() + ")"
+	}
+	fmt.Fprintf(a.Err, "pcn: %s%s %s on %s%s\n", j.ID, label, j.State, where, took)
 	if j.Error != "" {
 		fmt.Fprintf(a.Err, "pcn: %s\n", j.Error)
 	}
-	if o.JSON {
-		if err := printJSON(a.Out, j); err != nil {
-			return err
-		}
-	}
+}
+
+func jobExit(j api.Job) error {
 	switch j.State {
 	case api.JobSucceeded:
 		return nil

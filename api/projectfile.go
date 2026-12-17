@@ -117,6 +117,9 @@ func (s *JobSpec) ApplyDefaults() {
 	if s.TargetArch == "" {
 		s.TargetArch = DefaultTargetArch
 	}
+	if s.Shards == 1 {
+		s.Shards = 0
+	}
 	for n, svc := range s.Services {
 		if svc.ReadyTimeout == 0 {
 			svc.ReadyTimeout = Duration(time.Minute)
@@ -146,6 +149,14 @@ func (s *JobSpec) Validate() error {
 	}
 	if strings.TrimSpace(s.Run) == "" {
 		add("run is empty")
+	}
+	switch {
+	case s.Shards < 0 || s.Shards > MaxShards:
+		add("shards must be between 1 and %d", MaxShards)
+	case s.Shards <= 1 && s.Shard != 0:
+		add("shard is set but the job is not split")
+	case s.Shards > 1 && (s.Shard < 0 || s.Shard > s.Shards):
+		add("shard must be between 1 and %d", s.Shards)
 	}
 	if s.Timeout <= 0 || s.Timeout.D() > MaxTimeout {
 		add("timeout must be between 1s and %s", MaxTimeout)

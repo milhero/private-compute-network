@@ -22,6 +22,10 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
 		return
 	}
+	if req.Spec.Shards > 1 && req.Spec.Shard == 0 {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "a split job is submitted one part at a time, with shard set")
+		return
+	}
 	if !s.maySubmit(w, id, req.Spec.Project) {
 		return
 	}

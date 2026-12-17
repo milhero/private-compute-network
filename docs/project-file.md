@@ -15,6 +15,7 @@ jobs:
       pnpm install --frozen-lockfile
       pnpm -r test
     timeout: 30m             # hard limit, at most 24h                       [30m]
+    shards: 4                # split into parts that run side by side, see below
     resources:
       cpus: 4                #                                              [2]
       memory: 8G             # K, M, G, T                                   [4G]
@@ -48,7 +49,8 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
 - `/run/secrets/<NAME>`: each secret as a file. Single-line secrets are also in the environment as
   `NAME`; multi-line ones as `NAME_FILE`, the path of the file. Secret values are blanked out of the log.
 - `/tmp`: an empty, private scratch area. `HOME` is `/tmp/home`.
-- `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`.
+- `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`; for a job split into
+  parts also `PCN_SHARD` (1 to N) and `PCN_SHARDS` (N).
 
 The job runs as an unprivileged user without any capabilities and cannot reach the device, the home
 network, private address ranges or other jobs. With `network: none` it cannot reach anything. Helper
@@ -58,6 +60,19 @@ SETUID, SETGID, DAC_OVERRIDE, FOWNER), get one CPU unless `cpus` says otherwise,
 paths are mounted without exec, setuid or device files. Service images come from public registries
 only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com, public.ecr.aws and
 registry.gitlab.com (`registries` in agent.yml changes the list).
+
+## Splitting a job into parts
+
+With `shards: N` a job runs as N jobs at the same time, each with its own container, helper services
+and cache, on one device or several: the hub places every part where it finishes first. The command
+decides what a part does from `PCN_SHARD` and `PCN_SHARDS`, for example
+`vitest run --shard=$PCN_SHARD/$PCN_SHARDS`. Outputs of all parts are written back into the same
+project, so a part should name its files after its number (`reports/junit-$PCN_SHARD.xml`).
+
+`pcn run` streams the logs of all parts with `[2/4]` in front of every line, and exits with 0 when
+every part succeeded, otherwise with the code of the first part that did not. `--shards N` overrides
+the number (`--shards 1` runs the job whole), `--shard 2` repeats only that part. The forecast learns
+from runs split the same way; `pcn estimate` shows the time of one part.
 
 ## Results and exit codes
 

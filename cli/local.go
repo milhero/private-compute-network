@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/milhero/private-compute-network/agent/cache"
@@ -21,36 +22,49 @@ import (
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
-// runLocal runs the job on this machine with the same runner the agent uses. remoteID names a job
-// that was queued on the hub before it became unreachable; it is cancelled once the hub is back.
-func (a *App) runLocal(ctx context.Context, p *project, spec api.JobSpec, snapPath string, info snapshot.Info, o runOptions, logOut io.Writer, remoteID string) (api.Job, error) {
+// runLocal runs the job, or its parts side by side, on this machine with the same runner the
+// agent uses, and reports the outcome. remote names jobs that were queued on the hub before it
+// became unreachable, one per part or none; they are cancelled once the hub is back.
+func (a *App) runLocal(ctx context.Context, p *project, specs []api.JobSpec, snapPath string, info snapshot.Info, o runOptions, logOut io.Writer, remote []string) ([]api.Job, error) {
+	jobs, err := a.runLocalParts(ctx, p, specs, snapPath, info, logOut, remote)
+	if err != nil {
+		return jobs, err
+	}
+	if ctx.Err() != nil {
+		return jobs, exitCode(ExitCanceled)
+	}
+	return jobs, a.finishAll(jobs, o)
+}
+
+// runLocalParts runs the parts at the same time and returns their final state.
+func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec, snapPath string, info snapshot.Info, logOut io.Writer, remote []string) ([]api.Job, error) {
 	cfg := a.agentConfig()
 	tmp := filepath.Join(a.Paths.Data, "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	rt, err := a.NewRuntime(cfg, tmp)
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	if err := rt.Ready(ctx); err != nil {
-		return api.Job{}, fmt.Errorf("cannot run locally, %s is not ready: %w", rt.Name(), err)
+		return nil, fmt.Errorf("cannot run locally, %s is not ready: %w", rt.Name(), err)
 	}
-	tb, err := localToolbox(ctx, rt, spec.Toolbox)
+	tb, err := localToolbox(ctx, rt, specs[0].Toolbox)
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	secrets := map[string]string{}
-	for _, name := range spec.Secrets {
+	for _, name := range specs[0].Secrets {
 		v, ok := os.LookupEnv(name)
 		if !ok {
-			return api.Job{}, fmt.Errorf("job needs secret %s; without the hub it must be set in the environment", name)
+			return nil, fmt.Errorf("job needs secret %s; without the hub it must be set in the environment", name)
 		}
 		secrets[name] = v
 	}
 	ch, err := cache.Open(filepath.Join(a.Paths.Data, "cache"), int64(cfg.CacheLimit))
 	if err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 	user := ""
 	if goruntime.GOOS == "linux" {
@@ -60,40 +74,62 @@ func (a *App) runLocal(ctx context.Context, p *project, spec api.JobSpec, snapPa
 	// This is the user's own machine running the user's own code, as it would without pcn.
 	r.SetIsolated(true)
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {
-		return api.Job{}, err
+		return nil, err
 	}
 
+	jobs := make([]api.Job, len(specs))
+	var wg sync.WaitGroup
+	var logMu, outMu sync.Mutex
+	for i, spec := range specs {
+		remoteID := ""
+		if i < len(remote) {
+			remoteID = remote[i]
+		}
+		out := partOutput(logOut, &logMu, spec, len(specs))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer out.Flush()
+			jobs[i] = a.runLocalPart(ctx, r, tb, secrets, p, spec, snapPath, info, out, remoteID, &outMu)
+		}()
+	}
+	wg.Wait()
+	return jobs, nil
+}
+
+func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.ToolboxRef, secrets map[string]string, p *project, spec api.JobSpec,
+	snapPath string, info snapshot.Info, logOut io.Writer, remoteID string, outMu *sync.Mutex) api.Job {
 	b := make([]byte, 5)
 	rand.Read(b)
-	id := "local-" + hex.EncodeToString(b)
+	host, _ := os.Hostname()
+	job := api.Job{ID: "local-" + hex.EncodeToString(b), Spec: spec, Attempt: 1, Local: true, Commit: info.Commit, Dirty: info.Dirty, Device: host, Created: time.Now().UTC()}
+	job.Started = job.Created
 	f, err := os.Open(snapPath)
 	if err != nil {
-		return api.Job{}, err
+		job.State, job.Error, job.Finished = api.JobFailed, err.Error(), time.Now().UTC()
+		return job
 	}
 	defer f.Close()
-	host, _ := os.Hostname()
-	job := api.Job{ID: id, Spec: spec, Attempt: 1, Local: true, Commit: info.Commit, Dirty: info.Dirty, Device: host, Created: time.Now().UTC()}
-	job.Started = job.Created
 	res := r.Run(ctx, runner.Job{Lease: api.Lease{Job: job, LeaseGen: 1, Toolbox: tb, Secrets: secrets}, Snapshot: f, Logs: logOut})
 	job.Finished = time.Now().UTC()
 	job.State, job.ExitCode, job.Error = res.State, res.ExitCode, res.Error
 	if res.Outputs != "" {
+		// Parts write into the same project; one at a time keeps a shared directory consistent.
+		outMu.Lock()
 		if of, err := os.Open(res.Outputs); err == nil {
 			if err := extractOutputs(of, p.Root, spec, a.Err); err != nil {
 				fmt.Fprintf(a.Err, "pcn: could not write outputs: %v\n", err)
 			}
 			of.Close()
 		}
+		outMu.Unlock()
 		os.Remove(res.Outputs)
 	}
 	if err := a.spool(spoolEntry{Report: api.LocalReport{Spec: spec, Commit: info.Commit, Dirty: info.Dirty, State: job.State,
 		ExitCode: job.ExitCode, Started: job.Started, Finished: job.Finished}, CancelRemote: remoteID}); err != nil {
 		fmt.Fprintf(a.Err, "pcn: could not remember the local run for the hub: %v\n", err)
 	}
-	if ctx.Err() != nil {
-		return job, exitCode(ExitCanceled)
-	}
-	return job, a.finish(job, o)
+	return job
 }
 
 // localToolbox picks a toolbox image that exists on this machine: the locally built one if there

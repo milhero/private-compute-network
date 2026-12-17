@@ -50,10 +50,11 @@ type estimateArgs struct {
 }
 
 type runResult struct {
-	Job      api.Job `json:"job"`
-	ExitCode int     `json:"exit_code" jsonschema:"what pcn run would exit with: the job's code, 124 timeout, 125 pcn error, 130 cancelled"`
-	LogTail  string  `json:"log_tail,omitempty" jsonschema:"last lines of the log"`
-	Messages string  `json:"messages,omitempty" jsonschema:"what pcn reported besides the log"`
+	Job      api.Job   `json:"job"`
+	Parts    []api.Job `json:"parts,omitempty" jsonschema:"every part of a job that is split into parts; job is the first one that failed, or the first part"`
+	ExitCode int       `json:"exit_code" jsonschema:"what pcn run would exit with: the job's code, 124 timeout, 125 pcn error, 130 cancelled"`
+	LogTail  string    `json:"log_tail,omitempty" jsonschema:"last lines of the log"`
+	Messages string    `json:"messages,omitempty" jsonschema:"what pcn reported besides the log"`
 }
 
 type idArgs struct {
@@ -149,8 +150,20 @@ func (a *App) mcpServer() *mcp.Server {
 			var logs, msgs lockedBuffer
 			sub := *a
 			sub.Dir, sub.Out, sub.Err = in.Dir, &logs, &msgs
-			job, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device})
-			res := runResult{Job: job, LogTail: tail(logs.String(), 200), Messages: strings.TrimSpace(msgs.String())}
+			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device})
+			res := runResult{LogTail: tail(logs.String(), 200), Messages: strings.TrimSpace(msgs.String())}
+			if len(jobs) > 0 {
+				res.Job = jobs[0]
+				for _, j := range jobs {
+					if j.State.Terminal() && j.State != api.JobSucceeded {
+						res.Job = j
+						break
+					}
+				}
+			}
+			if len(jobs) > 1 {
+				res.Parts = jobs
+			}
 			var ee *exitError
 			switch {
 			case errors.As(err, &ee):
