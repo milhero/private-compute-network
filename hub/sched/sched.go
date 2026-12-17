@@ -63,6 +63,8 @@ func ineligible(job store.JobRow, d api.Device, u Usage) string {
 		return "no agent"
 	case job.Pinned != "" && job.Pinned != d.Name:
 		return "pinned elsewhere"
+	case slices.ContainsFunc(d.Tags, func(t string) bool { return slices.Contains(spec.AvoidTags, t) }):
+		return "avoided"
 	case !d.Online:
 		return "offline"
 	case d.Paused != api.PauseOff:

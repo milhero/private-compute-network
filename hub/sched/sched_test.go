@@ -59,6 +59,18 @@ func TestPickPrefersNonVPS(t *testing.T) {
 	}
 }
 
+func TestPickHonoursAvoidTags(t *testing.T) {
+	j := job(func(s *api.JobSpec) { s.AvoidTags = []string{api.TagVPS} })
+	devs := []api.Device{dev("vps", func(d *api.Device) { d.Tags = []string{api.TagVPS} })}
+	if _, reason, ok := Pick(j, devs, nil); ok || reason == "" {
+		t.Fatalf("placed on an avoided device (%q)", reason)
+	}
+	devs = append(devs, dev("pc", nil))
+	if name, _, ok := Pick(j, devs, nil); !ok || name != "pc" {
+		t.Fatalf("got %q", name)
+	}
+}
+
 func TestPickRespectsCapacity(t *testing.T) {
 	devs := []api.Device{dev("pc", nil)}
 	if _, reason, ok := Pick(job(nil), devs, map[string]Usage{"pc": {Jobs: 2}}); ok || reason != "busy" {

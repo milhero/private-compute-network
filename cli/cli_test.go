@@ -211,11 +211,11 @@ func TestWaitFallsBackAfterHubLoss(t *testing.T) {
 	}
 }
 
-func startAgent(t *testing.T, h *testhub.Hub, name string, fake *runtime.Fake) {
+func startAgent(t *testing.T, h *testhub.Hub, name string, fake *runtime.Fake, tags ...string) {
 	t.Helper()
 	id := h.Enroll(t, t.TempDir(), name, h.URL, api.RoleAgent)
 	cfg := config.AgentDefaults()
-	cfg.Hub, cfg.Name, cfg.LocalAPI = id.Hub, id.Name, "off"
+	cfg.Hub, cfg.Name, cfg.LocalAPI, cfg.Tags = id.Hub, id.Name, "off", tags
 	cfg.Heartbeat = api.Duration(200 * time.Millisecond)
 	c, err := client.New(id)
 	if err != nil {
@@ -270,6 +270,55 @@ func TestRunRemoteWritesOutputs(t *testing.T) {
 	if len(app.fake.Runs) != 0 {
 		t.Fatal("ran locally although the hub was up")
 	}
+}
+
+func TestOffload(t *testing.T) {
+	h := testhub.New(t)
+	vpsRT := runtime.NewFake()
+	vpsRT.Images["pcn-toolbox/base:local"] = true
+	startAgent(t, h, "vps", vpsRT, api.TagVPS)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	waitOnline(t, h, "vps")
+
+	// Only the server is there: give up at once, submit nothing.
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait", "--offload"}); code != ExitPCNError {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	if jobs, _ := h.Server.Store.Jobs(store.JobFilter{}); len(jobs) != 0 {
+		t.Fatalf("%d jobs submitted", len(jobs))
+	}
+
+	pcRT := runtime.NewFake()
+	pcRT.Images["pcn-toolbox/base:local"] = true
+	startAgent(t, h, "pc", pcRT)
+	waitOnline(t, h, "pc")
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait", "--offload"}); code != 0 {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	ran := 0
+	for _, r := range vpsRT.Runs {
+		if !strings.HasPrefix(r.JobID, "probe-") {
+			ran++
+		}
+	}
+	if ran != 0 || len(app.fake.Runs) != 0 {
+		t.Fatalf("ran on the server (%d) or locally (%d)", ran, len(app.fake.Runs))
+	}
+}
+
+func waitOnline(t *testing.T, h *testhub.Hub, name string) {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		devs, _ := h.Server.Store.Devices()
+		for _, d := range devs {
+			if d.Name == name && d.Online && d.Isolated {
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s never came online", name)
 }
 
 func TestJSONOutputs(t *testing.T) {

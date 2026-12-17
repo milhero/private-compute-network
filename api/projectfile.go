@@ -210,6 +210,11 @@ func (s *JobSpec) Validate() error {
 			add("invalid secret name %q", k)
 		}
 	}
+	for _, t := range s.AvoidTags {
+		if !namePattern.MatchString(t) {
+			add("invalid tag %q", t)
+		}
+	}
 	for _, c := range s.Cache {
 		if !knownCacheDir[c] {
 			add("unknown cache %q", c)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,24 @@ import (
 // errHubLost means the hub stayed unreachable longer than HubGrace while waiting.
 var errHubLost = errors.New("hub unreachable")
 
+// errNotStarted means no device started the job within the queue timeout.
+var errNotStarted = errors.New("job not started")
+
+// couldTake is a quick look at whether a device can take a job soon; the hub decides for real.
+func couldTake(d api.Device, spec api.JobSpec) bool {
+	switch {
+	case !slices.Contains(d.Roles, api.RoleAgent), !d.Online, d.Paused != api.PauseOff, d.Blocked != "":
+		return false
+	case slices.ContainsFunc(d.Tags, func(t string) bool { return slices.Contains(spec.AvoidTags, t) }):
+		return false
+	case spec.Network == api.NetworkInternet && !d.Isolated:
+		return false
+	case len(spec.Arch) > 0 && !slices.Contains(spec.Arch, d.Arch):
+		return false
+	}
+	return true
+}
+
 type runOptions struct {
 	Job        string
 	Wait       bool
@@ -29,6 +48,10 @@ type runOptions struct {
 	Local      bool
 	NoFallback bool
 	Device     string
+	// Offload runs the job only on another device than a server tagged vps, and gives up with
+	// exit 125 when none can take it now or none started it within QueueTimeout.
+	Offload      bool
+	QueueTimeout time.Duration
 }
 
 func (a *App) runCmd() *cobra.Command {
@@ -52,6 +75,8 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().BoolVar(&o.JSON, "json", false, "print the job as JSON on stdout (logs go to stderr)")
 	cmd.Flags().BoolVar(&o.Local, "local", false, "run on this machine without the hub")
 	cmd.Flags().StringVar(&o.Device, "device", "", "run on this device only")
+	cmd.Flags().BoolVar(&o.Offload, "offload", false, "only run it on a device other than the server (tag vps); exit 125 if none can take it now (implies --no-fallback)")
+	cmd.Flags().DurationVar(&o.QueueTimeout, "queue-timeout", 0, "give up with exit 125 if no device started the job within this time (default 2m with --offload)")
 	cmd.Flags().BoolVar(&o.NoFallback, "no-fallback", false, "never run on this machine; exit 125 when the hub is unreachable (for scripts with their own fallback)")
 	return cmd
 }
@@ -94,6 +119,20 @@ func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
 	if err != nil {
 		return api.Job{}, err
 	}
+	if o.Offload {
+		o.NoFallback = true
+		if o.QueueTimeout == 0 {
+			o.QueueTimeout = 2 * time.Minute
+		}
+		spec.AvoidTags = []string{api.TagVPS}
+		devices, err := c.Devices(ctx)
+		if err != nil {
+			return api.Job{}, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
+		}
+		if !slices.ContainsFunc(devices, func(d api.Device) bool { return couldTake(d, spec) }) {
+			return api.Job{}, &exitError{code: ExitPCNError, err: errors.New("no device other than the server can take the job right now")}
+		}
+	}
 	submit := func() (api.Job, error) {
 		sha, _, err := c.PutFile(ctx, snapPath)
 		if err != nil {
@@ -125,8 +164,13 @@ func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
 		return job, nil
 	}
 
-	final, err := a.follow(ctx, c, job.ID, logOut)
+	final, err := a.follow(ctx, c, job.ID, logOut, o.QueueTimeout)
 	switch {
+	case errors.Is(err, errNotStarted):
+		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		c.Cancel(cctx, job.ID)
+		cancel()
+		return job, &exitError{code: ExitPCNError, err: fmt.Errorf("no device started %s within %s", job.ID, o.QueueTimeout)}
 	case errors.Is(err, errHubLost) && o.NoFallback:
 		return job, &exitError{code: ExitPCNError, err: fmt.Errorf("lost the hub while waiting for %s", job.ID)}
 	case errors.Is(err, errHubLost):
@@ -151,8 +195,9 @@ func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
 
 // follow streams the log until the job ends. It returns errHubLost when the hub stays unreachable
 // for longer than HubGrace.
-func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Writer) (api.Job, error) {
+func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Writer, queueTimeout time.Duration) (api.Job, error) {
 	var offset int64
+	since := time.Now()
 	var lostSince time.Time
 	lost := func(err error) error {
 		if !client.IsUnreachable(err) || ctx.Err() != nil {
@@ -165,6 +210,27 @@ func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Wr
 			return errHubLost
 		}
 		return nil
+	}
+	// With a queue timeout, wait for a device to start the job before following its log, which
+	// would otherwise block until the job ends.
+	for queueTimeout > 0 {
+		j, err := c.Job(ctx, id)
+		if err == nil {
+			lostSince = time.Time{}
+			if j.State != api.JobQueued && j.State != api.JobAssigned {
+				break
+			}
+			if time.Since(since) > queueTimeout {
+				return j, errNotStarted
+			}
+		} else if lerr := lost(err); lerr != nil {
+			return api.Job{}, lerr
+		}
+		select {
+		case <-ctx.Done():
+			return api.Job{}, ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
 	for {
 		if ctx.Err() != nil {

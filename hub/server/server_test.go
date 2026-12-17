@@ -239,7 +239,6 @@ func TestHeartbeatRequeuesJobsAgentLost(t *testing.T) {
 	var lease api.Lease
 	do(t, pc, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease)
 	do(t, pc, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/start", leaseRef{LeaseGen: lease.LeaseGen}, nil)
-	e.srv.Store.Now = func() time.Time { return time.Now() }
 	time.Sleep(5100 * time.Millisecond)
 	// The agent restarted and reports no running jobs.
 	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", hb, nil)

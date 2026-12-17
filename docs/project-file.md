@@ -67,7 +67,9 @@ paths, never symlinks) and exits with:
 | 130 | cancelled (Ctrl-C cancels the job on the network as well) |
 
 Scripts that have their own fallback use `pcn run <job> --wait --no-fallback` and treat 125 as
-"run it the old way". Without `--no-fallback`, `--wait` runs the job on this machine when the hub
+"run it the old way". `--offload` goes one step further for scripts on the server: the job may only run
+on another device, and pcn exits with 125 right away when none can take it, or after `--queue-timeout`
+(default 2 minutes) when none started it. Without `--no-fallback`, `--wait` runs the job on this machine when the hub
 cannot be reached and reports it to the hub later.
 
 `--json` prints the finished job as JSON on stdout; the log then goes to stderr.

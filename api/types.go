@@ -106,6 +106,9 @@ type JobSpec struct {
 	Arch       []string           `json:"arch,omitempty" yaml:"arch"`
 	TargetArch string             `json:"target_arch" yaml:"target_arch"`
 	Cache      []string           `json:"cache,omitempty" yaml:"cache"`
+	// AvoidTags keeps the job off devices with any of these tags. It is set by the submitter
+	// (pcn run --offload), not in the project file.
+	AvoidTags []string `json:"avoid_tags,omitempty" yaml:"-"`
 }
 
 // Job is a submitted job and its current state.
