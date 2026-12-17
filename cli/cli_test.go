@@ -122,6 +122,15 @@ func TestRunFallsBackWhenHubDown(t *testing.T) {
 	}
 }
 
+func TestNoFallbackExits125(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, closedPort(t))
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait", "--no-fallback"}); code != ExitPCNError || len(app.fake.Runs) != 0 {
+		t.Fatalf("code %d runs %d", code, len(app.fake.Runs))
+	}
+}
+
 func TestRunWithoutWaitDoesNotRunLocally(t *testing.T) {
 	h := testhub.New(t)
 	app := newApp(t, gitRepo(t))

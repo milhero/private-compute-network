@@ -23,11 +23,12 @@ import (
 var errHubLost = errors.New("hub unreachable")
 
 type runOptions struct {
-	Job    string
-	Wait   bool
-	JSON   bool
-	Local  bool
-	Device string
+	Job        string
+	Wait       bool
+	JSON       bool
+	Local      bool
+	NoFallback bool
+	Device     string
 }
 
 func (a *App) runCmd() *cobra.Command {
@@ -51,6 +52,7 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().BoolVar(&o.JSON, "json", false, "print the job as JSON on stdout (logs go to stderr)")
 	cmd.Flags().BoolVar(&o.Local, "local", false, "run on this machine without the hub")
 	cmd.Flags().StringVar(&o.Device, "device", "", "run on this device only")
+	cmd.Flags().BoolVar(&o.NoFallback, "no-fallback", false, "never run on this machine; exit 125 when the hub is unreachable (for scripts with their own fallback)")
 	return cmd
 }
 
@@ -102,6 +104,9 @@ func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
 	job, err := submit()
 	if err != nil {
 		if client.IsUnreachable(err) && ctx.Err() == nil {
+			if o.NoFallback {
+				return api.Job{}, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
+			}
 			if !o.Wait {
 				return api.Job{}, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable (%v); with --wait the job runs on this machine instead", err)}
 			}
@@ -122,6 +127,8 @@ func (a *App) run(ctx context.Context, o runOptions) (api.Job, error) {
 
 	final, err := a.follow(ctx, c, job.ID, logOut)
 	switch {
+	case errors.Is(err, errHubLost) && o.NoFallback:
+		return job, &exitError{code: ExitPCNError, err: fmt.Errorf("lost the hub while waiting for %s", job.ID)}
 	case errors.Is(err, errHubLost):
 		fmt.Fprintln(a.Err, "pcn: hub unreachable, running locally")
 		return a.runLocal(ctx, p, spec, snapPath, info, o, logOut, job.ID)

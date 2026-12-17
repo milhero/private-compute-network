@@ -1,0 +1,73 @@
+# The project file `.pcn.yml`
+
+A project declares its jobs in `.pcn.yml` at the root of its git repository. `pcn run <job>` packs the
+working tree (tracked files plus uncommitted changes, never ignored files), sends it to the hub and
+runs the job in a fresh container on the device that will finish first.
+
+```yaml
+version: 1
+project: web-shop            # lowercase name; defaults to the folder name
+jobs:
+  test-without-db:
+    kind: test               # test | build | video                         [test]
+    toolbox: node            # pcn-toolbox/<name>, see images/                [base]
+    run: |                   # bash -eo pipefail, started in the project root
+      pnpm install --frozen-lockfile
+      pnpm -r test
+    timeout: 30m             # hard limit, at most 24h                       [30m]
+    resources:
+      cpus: 4                #                                              [2]
+      memory: 8G             # K, M, G, T                                   [4G]
+      gpu: false
+    network: internet        # internet | none                              [internet]
+    locality: anywhere       # anywhere | home | vps-only                   [anywhere]
+    cache: [pnpm]            # pnpm, npm, maven, gradle, pip, go
+    env:
+      TZ: Europe/Berlin
+    secrets: [NPM_TOKEN]     # stored with `pcn secret set <project> <name>`
+    services:
+      db:                    # reachable from the job as host "db"
+        image: mariadb:11.8
+        env: {MARIADB_ROOT_PASSWORD: test}
+        tmpfs: [/var/lib/mysql]
+        memory: 2G
+        ready: healthcheck.sh --connect
+        ready_timeout: 2m
+    outputs:
+      reports: [reports]     # always brought back, also after a failure
+      artifacts: [dist]      # brought back too
+```
+
+Unknown keys are rejected, so a typo fails loudly instead of being ignored.
+
+## What a job sees
+
+- `/work`: the project as it was packed. Writes stay inside the job.
+- `/cache/<kind>`: the dependency cache of this project on this device, shared between runs. The
+  usual variables point at it (`npm_config_store_dir`, `PIP_CACHE_DIR`, `GOMODCACHE`, ...).
+- `/run/secrets/<NAME>`: each secret as a file. Single-line secrets are also in the environment as
+  `NAME`; multi-line ones as `NAME_FILE`, the path of the file. Secret values are blanked out of the log.
+- `/tmp`: an empty, private scratch area. `HOME` is `/tmp/home`.
+- `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`.
+
+The job runs as an unprivileged user without any capabilities and cannot reach the device, the home
+network, private address ranges or other jobs. With `network: none` it cannot reach anything. Helper
+services share the job's private network and nothing else.
+
+## Results and exit codes
+
+`pcn run <job> --wait` streams the log, writes the declared outputs back into the project (only those
+paths, never symlinks) and exits with:
+
+| Code | Meaning |
+|---|---|
+| the job's own | the job ran and ended with that code (0 = success) |
+| 124 | the job ran into its timeout |
+| 125 | pcn itself failed: hub unreachable with `--no-fallback`, job lost, invalid project file, ... |
+| 130 | cancelled (Ctrl-C cancels the job on the network as well) |
+
+Scripts that have their own fallback use `pcn run <job> --wait --no-fallback` and treat 125 as
+"run it the old way". Without `--no-fallback`, `--wait` runs the job on this machine when the hub
+cannot be reached and reports it to the hub later.
+
+`--json` prints the finished job as JSON on stdout; the log then goes to stderr.
