@@ -6,8 +6,8 @@ own certificate and the `observer` role: it reads devices and jobs (without comm
 logs), pauses and resumes devices, sends Wake-on-LAN through the hub and switches automatic waking. It
 cannot submit, cancel or read logs.
 
-It polls the hub every 10 seconds. Nothing in the integration is fixed to a network: address, CA and
-name come from the setup dialog.
+It polls the hub every 10 seconds (devices, recent and active jobs, health). Nothing in the
+integration is fixed to a network: address, CA and name come from the setup dialog.
 
 ## Requirements
 
@@ -138,9 +138,11 @@ Event data:
 | `duration` | seconds from start to finish, `null` if it never started |
 | `error` | the hub's error text, empty on success |
 
-Events come from comparing polls: each job fires once, when it is first seen in a final state. Jobs that
-had already ended when Home Assistant started do not fire. A job that ends while the hub is
-unreachable fires once the hub answers again, provided it is still among the 50 newest jobs.
+Events come from comparing polls: each job fires once, when it is first seen in a final state. Every
+poll reads the 50 newest jobs and all queued and running ones; a job seen open that later shows up in
+neither list is looked up on its own, so the parts of a large split job all report. Jobs that had
+already ended when Home Assistant started do not fire. A job that ends while the hub is unreachable
+fires once the hub answers again.
 
 Push notification on failure, skipping jobs someone cancelled on purpose (replace `PHONE` with
 the name of your mobile app notifier):
@@ -244,3 +246,17 @@ logger:
 - Wake fails with "no MAC address": give the hub one from a client, `pcn wake pc --mac ...`.
 - Removing the integration does not revoke the certificate on the hub; enrolling the name
   `homeassistant` again ends the old certificates.
+
+## Tests
+
+The HTTP, enrollment, renewal and event logic lives in modules without Home Assistant imports
+(`api.py`, `pki.py`, `model.py`, `errors.py`) and is tested against a local TLS hub with a throwaway CA.
+The tests in `tests/homeassistant/ha` run the integration inside Home Assistant and are skipped unless
+`pytest-homeassistant-custom-component` is installed. Use a virtual environment outside the repository:
+
+```sh
+python3.13 -m venv /tmp/pcn-ha-venv
+/tmp/pcn-ha-venv/bin/pip install pytest pytest-asyncio aiohttp cryptography
+/tmp/pcn-ha-venv/bin/pip install pytest-homeassistant-custom-component   # optional, large
+/tmp/pcn-ha-venv/bin/python -m pytest -p no:cacheprovider tests/homeassistant
+```

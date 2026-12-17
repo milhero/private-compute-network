@@ -1,0 +1,119 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Join the pcn hub",
+        "description": "Create a join code on the hub: `pcn-hub code --name homeassistant --roles observer`. It prints the code and the CA fingerprint.",
+        "data": {
+          "url": "Hub URL",
+          "fingerprint": "CA fingerprint",
+          "code": "Join code",
+          "name": "Device name"
+        },
+        "data_description": {
+          "url": "Address of the hub API, for example https://HUB:7443.",
+          "fingerprint": "sha256:… as printed by pcn-hub code. The hub is trusted only if it presents this CA.",
+          "code": "One-time code; it expires after a few minutes.",
+          "name": "Name of this device on the hub. Must match the name of the join code."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Join the pcn hub again",
+        "description": "The hub at {url} no longer accepts the certificate of {name}. Create a new join code on the hub for this name and enter it here.",
+        "data": {
+          "code": "Join code"
+        },
+        "data_description": {
+          "code": "One-time code from pcn-hub code --name {name} --roles observer."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter the address as https://host:port.",
+      "invalid_fingerprint": "The fingerprint must be sha256: followed by 64 hex characters.",
+      "invalid_name": "Use lowercase letters, digits and dashes, at most 31 characters.",
+      "fingerprint_mismatch": "The hub did not present a CA with this fingerprint. Check the fingerprint and the address.",
+      "tls_error": "The secure connection failed: the hub certificate does not match the address or the CA.",
+      "cannot_connect": "The hub cannot be reached. Check address, port and firewall.",
+      "invalid_code": "The join code is unknown, used, expired or made for another device name. Create a new one on the hub.",
+      "rate_limited": "Too many attempts. Wait a minute and try again.",
+      "unknown": "Unexpected error. The log has the details."
+    },
+    "abort": {
+      "already_configured": "This hub is already configured.",
+      "reauth_successful": "Home Assistant has joined the hub again.",
+      "unique_id_mismatch": "This hub has a different CA than the configured one."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "name": "State",
+        "state": {
+          "offline": "Offline",
+          "paused": "Paused",
+          "blocked": "Blocked",
+          "running": "Running",
+          "idle": "Idle"
+        }
+      },
+      "current_job": {
+        "name": "Current job",
+        "state": {
+          "none": "None"
+        }
+      },
+      "cpu_load": {
+        "name": "CPU load"
+      },
+      "queued_jobs": {
+        "name": "Queued jobs"
+      },
+      "running_jobs": {
+        "name": "Running jobs"
+      },
+      "online_devices": {
+        "name": "Online devices"
+      }
+    },
+    "binary_sensor": {
+      "blocked": {
+        "name": "Blocked",
+        "state": {
+          "on": "Blocked",
+          "off": "Free"
+        }
+      },
+      "hub_reachable": {
+        "name": "Reachable"
+      }
+    },
+    "switch": {
+      "pause": {
+        "name": "Pause"
+      },
+      "wake_auto": {
+        "name": "Wake automatically"
+      }
+    },
+    "button": {
+      "pause_now": {
+        "name": "Pause now"
+      },
+      "wake": {
+        "name": "Wake"
+      }
+    }
+  },
+  "exceptions": {
+    "not_wakeable": {
+      "message": "{device} cannot be woken: the hub has no MAC address for it."
+    },
+    "forbidden": {
+      "message": "The hub does not allow Home Assistant to control {device}."
+    },
+    "command_failed": {
+      "message": "The command for {device} failed: {error}"
+    }
+  }
+}

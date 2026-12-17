@@ -1,0 +1,336 @@
+"""A small stand-in for pcn-hub: its own CA, TLS 1.3 with optional client certificates, and the
+routes the integration uses. Certificates are built like internal/pki/ca.go builds them."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import os
+import ssl
+import tempfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from aiohttp import web
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+ROLE_PREFIX = "pcn:role:"
+
+
+def _pem(cert: x509.Certificate) -> str:
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+def _key_pem(key: ec.EllipticCurvePrivateKey) -> str:
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+def _name(cn: str) -> x509.Name:
+    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+
+
+@dataclass
+class CA:
+    key: ec.EllipticCurvePrivateKey
+    cert: x509.Certificate
+
+    @classmethod
+    def create(cls, cn: str = "pcn test CA") -> CA:
+        key = ec.generate_private_key(ec.SECP256R1())
+        now = datetime.now(UTC)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(_name(cn))
+            .issuer_name(_name(cn))
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=1))
+            .not_valid_after(now + timedelta(days=3650))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(
+                x509.KeyUsage(
+                    digital_signature=False,
+                    content_commitment=False,
+                    key_encipherment=False,
+                    data_encipherment=False,
+                    key_agreement=False,
+                    key_cert_sign=True,
+                    crl_sign=True,
+                    encipher_only=False,
+                    decipher_only=False,
+                ),
+                critical=True,
+            )
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+            )
+            .sign(key, hashes.SHA256())
+        )
+        return cls(key, cert)
+
+    @property
+    def pem(self) -> str:
+        return _pem(self.cert)
+
+    @property
+    def der(self) -> bytes:
+        return self.cert.public_bytes(serialization.Encoding.DER)
+
+    def _leaf(self, subject: str, public_key: Any, days: float) -> x509.CertificateBuilder:
+        now = datetime.now(UTC)
+        ski = self.cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value
+        return (
+            x509.CertificateBuilder()
+            .subject_name(_name(subject))
+            .issuer_name(self.cert.subject)
+            .public_key(public_key)
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=1))
+            .not_valid_after(now + timedelta(days=days))
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski), critical=False
+            )
+        )
+
+    def issue_server(self, hosts: list[str]) -> tuple[str, str]:
+        key = ec.generate_private_key(ec.SECP256R1())
+        names: list[x509.GeneralName] = []
+        for h in hosts:
+            try:
+                names.append(x509.IPAddress(ipaddress.ip_address(h)))
+            except ValueError:
+                names.append(x509.DNSName(h))
+        cert = (
+            self._leaf("pcn-hub", key.public_key(), 730)
+            .add_extension(x509.SubjectAlternativeName(names), critical=False)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .sign(self.key, hashes.SHA256())
+        )
+        return _pem(cert), _key_pem(key)
+
+    def issue_client(self, csr_pem: str, name: str, roles: list[str], days: float = 90) -> str:
+        csr = x509.load_pem_x509_csr(csr_pem.encode())
+        if not csr.is_signature_valid:
+            raise ValueError("CSR signature")
+        cn = csr.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        if cn != name:
+            raise ValueError(f"CSR name {cn!r} does not match {name!r}")
+        uris = [x509.UniformResourceIdentifier(ROLE_PREFIX + r) for r in roles]
+        cert = (
+            self._leaf(name, csr.public_key(), days)
+            .add_extension(x509.SubjectAlternativeName(uris), critical=False)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+            .sign(self.key, hashes.SHA256())
+        )
+        return _pem(cert)
+
+
+def cert_roles(cert: x509.Certificate) -> list[str]:
+    try:
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        return []
+    return [
+        u.removeprefix(ROLE_PREFIX)
+        for u in san.get_values_for_type(x509.UniformResourceIdentifier)
+        if u.startswith(ROLE_PREFIX)
+    ]
+
+
+def server_context(chain_pem: str, key_pem: str, client_ca_pem: str) -> ssl.SSLContext:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    fd, path = tempfile.mkstemp(suffix=".pem")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(chain_pem + key_pem)
+        ctx.load_cert_chain(path)
+    finally:
+        os.unlink(path)
+    ctx.load_verify_locations(cadata=client_ca_pem)
+    ctx.verify_mode = ssl.CERT_OPTIONAL
+    return ctx
+
+
+def _err(status: int, code: str, message: str) -> web.Response:
+    return web.json_response({"code": code, "message": message}, status=status)
+
+
+@dataclass
+class FakeHub:
+    """Routes and state; start() serves them on 127.0.0.1 with TLS."""
+
+    ca: CA = field(default_factory=CA.create)
+    hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
+    # Chain the server presents; None means leaf plus the hub CA, as the Go hub does.
+    chain_pem: str | None = None
+    server_key_pem: str | None = None
+    codes: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
+    used: set[str] = field(default_factory=set)
+    client_days: float = 90
+    answer_ca_pem: str | None = None
+    # CA that client certificates are checked against; OpenSSL also completes the server chain
+    # from it, so a test that wants a chain without the hub CA sets an unrelated one here.
+    client_ca_pem: str | None = None
+    rate_limited: bool = False
+    # Device names whose certificates the hub no longer accepts.
+    revoked: set[str] = field(default_factory=set)
+    devices: list[dict[str, Any]] = field(default_factory=list)
+    jobs: list[dict[str, Any]] = field(default_factory=list)
+    health: dict[str, Any] = field(
+        default_factory=lambda: {"version": "test", "queued": 0, "running": 0}
+    )
+    requests: list[tuple[str, str, Any, str | None]] = field(default_factory=list)
+    port: int = 0
+    _runner: web.AppRunner | None = None
+
+    @property
+    def url(self) -> str:
+        return f"https://127.0.0.1:{self.port}"
+
+    @property
+    def fingerprint(self) -> str:
+        from hashlib import sha256
+
+        return "sha256:" + sha256(self.ca.der).hexdigest()
+
+    def add_code(self, code: str, name: str, roles: list[str]) -> None:
+        self.codes[code] = (name, roles)
+
+    async def start(self) -> None:
+        if self.chain_pem is None:
+            leaf, self.server_key_pem = self.ca.issue_server(self.hosts)
+            self.chain_pem = leaf + self.ca.pem
+        assert self.server_key_pem is not None
+        app = web.Application(middlewares=[self._auth])
+        app.router.add_post("/v1/enroll", self._enroll)
+        app.router.add_post("/v1/renew", self._renew)
+        app.router.add_get("/v1/health", self._health)
+        app.router.add_get("/v1/devices", self._devices)
+        app.router.add_get("/v1/jobs", self._list_jobs)
+        app.router.add_get("/v1/jobs/{id}", self._get_job)
+        app.router.add_post("/v1/devices/{name}/pause", self._pause)
+        app.router.add_post("/v1/devices/{name}/wake", self._wake)
+        app.router.add_put("/v1/devices/{name}/wake", self._wake_settings)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        ctx = await asyncio.get_running_loop().run_in_executor(
+            None,
+            server_context,
+            self.chain_pem,
+            self.server_key_pem,
+            self.client_ca_pem or self.ca.pem,
+        )
+        site = web.TCPSite(self._runner, "127.0.0.1", 0, ssl_context=ctx)
+        await site.start()
+        self.port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+
+    async def stop(self) -> None:
+        if self._runner:
+            await self._runner.cleanup()
+
+    @staticmethod
+    def _peer(request: web.Request) -> x509.Certificate | None:
+        tls = request.transport.get_extra_info("ssl_object") if request.transport else None
+        der = tls.getpeercert(binary_form=True) if tls else None
+        return x509.load_der_x509_certificate(der) if der else None
+
+    @web.middleware
+    async def _auth(self, request: web.Request, handler: Any) -> web.StreamResponse:
+        body = await request.json() if request.can_read_body else None
+        peer = self._peer(request)
+        cn = peer.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value if peer else None
+        self.requests.append((request.method, request.path_qs, body, cn))
+        if request.path != "/v1/enroll" and peer is None:
+            return _err(401, "unauthorized", "client certificate required")
+        if request.path != "/v1/enroll" and cn in self.revoked:
+            return _err(401, "unauthorized", "certificate revoked or unknown")
+        return await handler(request)
+
+    async def _enroll(self, request: web.Request) -> web.Response:
+        if self.rate_limited:
+            return _err(429, "forbidden", "too many attempts, try again in a minute")
+        body = await request.json()
+        code, name = body.get("code", ""), body.get("name", "")
+        grant = self.codes.get(code)
+        if grant is None or code in self.used or grant[0] != name:
+            return _err(403, "forbidden", "join code invalid, used or expired")
+        self.used.add(code)
+        try:
+            cert = self.ca.issue_client(body["csr_pem"], name, grant[1], self.client_days)
+        except ValueError as err:
+            return _err(400, "bad_request", str(err))
+        return web.json_response(
+            {"cert_pem": cert, "ca_pem": self.answer_ca_pem or self.ca.pem, "roles": grant[1]}
+        )
+
+    async def _renew(self, request: web.Request) -> web.Response:
+        peer = self._peer(request)
+        assert peer is not None
+        name = peer.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        body = await request.json()
+        try:
+            cert = self.ca.issue_client(body["csr_pem"], name, cert_roles(peer))
+        except ValueError as err:
+            return _err(400, "bad_request", str(err))
+        return web.json_response(
+            {"cert_pem": cert, "ca_pem": self.ca.pem, "roles": cert_roles(peer)}
+        )
+
+    async def _health(self, request: web.Request) -> web.Response:
+        return web.json_response(self.health)
+
+    async def _devices(self, request: web.Request) -> web.Response:
+        return web.json_response(self.devices)
+
+    async def _list_jobs(self, request: web.Request) -> web.Response:
+        states = {s for s in request.query.get("state", "").split(",") if s}
+        jobs = [j for j in self.jobs if not states or j["state"] in states]
+        limit = int(request.query.get("limit", "0") or 0)
+        return web.json_response(jobs[: limit or 100])
+
+    async def _get_job(self, request: web.Request) -> web.Response:
+        for job in self.jobs:
+            if job["id"] == request.match_info["id"]:
+                return web.json_response(job)
+        return _err(404, "not_found", "not found")
+
+    def _device(self, name: str) -> dict[str, Any] | None:
+        return next((d for d in self.devices if d["name"] == name), None)
+
+    async def _pause(self, request: web.Request) -> web.Response:
+        dev = self._device(request.match_info["name"])
+        if dev is None:
+            return _err(404, "not_found", "not found")
+        mode = (await request.json()).get("mode", "")
+        if mode:
+            dev["paused"] = mode
+        else:
+            dev.pop("paused", None)
+        return web.json_response(dev)
+
+    async def _wake(self, request: web.Request) -> web.Response:
+        dev = self._device(request.match_info["name"])
+        if dev is None:
+            return _err(404, "not_found", "not found")
+        if "wake" not in dev:
+            return _err(409, "not_wakeable", "no MAC address configured")
+        return web.json_response(dev)
+
+    async def _wake_settings(self, request: web.Request) -> web.Response:
+        dev = self._device(request.match_info["name"])
+        if dev is None:
+            return _err(404, "not_found", "not found")
+        body = await request.json()
+        if set(body) - {"auto"}:
+            return _err(403, "forbidden", "observers may only switch auto")
+        dev.setdefault("wake", {"auto": False, "idle_off": "15m0s"})["auto"] = bool(body["auto"])
+        return web.json_response(dev)

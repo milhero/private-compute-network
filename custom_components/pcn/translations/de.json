@@ -1,0 +1,119 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit dem pcn-Hub verbinden",
+        "description": "Beitrittscode auf dem Hub erzeugen: `pcn-hub code --name homeassistant --roles observer`. Die Ausgabe enthält Code und CA-Fingerabdruck.",
+        "data": {
+          "url": "Hub-URL",
+          "fingerprint": "CA-Fingerabdruck",
+          "code": "Beitrittscode",
+          "name": "Gerätename"
+        },
+        "data_description": {
+          "url": "Adresse der Hub-API, zum Beispiel https://HUB:7443.",
+          "fingerprint": "sha256:… wie von pcn-hub code ausgegeben. Der Hub gilt nur als echt, wenn er diese CA vorzeigt.",
+          "code": "Einmalcode; er läuft nach wenigen Minuten ab.",
+          "name": "Name dieses Geräts auf dem Hub. Muss zum Namen des Beitrittscodes passen."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut mit dem pcn-Hub verbinden",
+        "description": "Der Hub unter {url} nimmt das Zertifikat von {name} nicht mehr an. Erzeuge auf dem Hub einen neuen Beitrittscode für diesen Namen und gib ihn hier ein.",
+        "data": {
+          "code": "Beitrittscode"
+        },
+        "data_description": {
+          "code": "Einmalcode von pcn-hub code --name {name} --roles observer."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Adresse als https://host:port angeben.",
+      "invalid_fingerprint": "Der Fingerabdruck besteht aus sha256: und 64 Hex-Zeichen.",
+      "invalid_name": "Nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 31 Zeichen.",
+      "fingerprint_mismatch": "Der Hub zeigt keine CA mit diesem Fingerabdruck. Fingerabdruck und Adresse prüfen.",
+      "tls_error": "Die sichere Verbindung ist fehlgeschlagen: Das Hub-Zertifikat passt nicht zur Adresse oder zur CA.",
+      "cannot_connect": "Hub nicht erreichbar. Adresse, Port und Firewall prüfen.",
+      "invalid_code": "Der Beitrittscode ist unbekannt, verbraucht, abgelaufen oder für einen anderen Gerätenamen erzeugt. Auf dem Hub einen neuen erzeugen.",
+      "rate_limited": "Zu viele Versuche. In einer Minute erneut versuchen.",
+      "unknown": "Unerwarteter Fehler. Details stehen im Protokoll."
+    },
+    "abort": {
+      "already_configured": "Dieser Hub ist bereits eingerichtet.",
+      "reauth_successful": "Home Assistant ist wieder mit dem Hub verbunden.",
+      "unique_id_mismatch": "Dieser Hub hat eine andere CA als der eingerichtete."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "name": "Zustand",
+        "state": {
+          "offline": "Offline",
+          "paused": "Pausiert",
+          "blocked": "Blockiert",
+          "running": "Arbeitet",
+          "idle": "Frei"
+        }
+      },
+      "current_job": {
+        "name": "Aktueller Job",
+        "state": {
+          "none": "Keiner"
+        }
+      },
+      "cpu_load": {
+        "name": "CPU-Last"
+      },
+      "queued_jobs": {
+        "name": "Wartende Jobs"
+      },
+      "running_jobs": {
+        "name": "Laufende Jobs"
+      },
+      "online_devices": {
+        "name": "Geräte online"
+      }
+    },
+    "binary_sensor": {
+      "blocked": {
+        "name": "Blockiert",
+        "state": {
+          "on": "Blockiert",
+          "off": "Frei"
+        }
+      },
+      "hub_reachable": {
+        "name": "Erreichbar"
+      }
+    },
+    "switch": {
+      "pause": {
+        "name": "Pause"
+      },
+      "wake_auto": {
+        "name": "Automatisch wecken"
+      }
+    },
+    "button": {
+      "pause_now": {
+        "name": "Sofort pausieren"
+      },
+      "wake": {
+        "name": "Wecken"
+      }
+    }
+  },
+  "exceptions": {
+    "not_wakeable": {
+      "message": "{device} lässt sich nicht wecken: Der Hub kennt keine MAC-Adresse dafür."
+    },
+    "forbidden": {
+      "message": "Der Hub erlaubt Home Assistant nicht, {device} zu steuern."
+    },
+    "command_failed": {
+      "message": "Der Befehl für {device} ist fehlgeschlagen: {error}"
+    }
+  }
+}

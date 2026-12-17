@@ -3,3 +3,6 @@
 *.out
 .DS_Store
 /.pcn/
+__pycache__/
+*.pyc
+.pytest_cache/
