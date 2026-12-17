@@ -48,6 +48,13 @@ ALTER TABLE devices ADD COLUMN wake_shutdown INTEGER NOT NULL DEFAULT 0; -- when
 ALTER TABLE devices ADD COLUMN busy_at INTEGER NOT NULL DEFAULT 0;
 `
 
+// schemaV5 adds signed results: the toolbox version a lease handed out and the hub's signature
+// over what came back.
+const schemaV5 = `
+ALTER TABLE jobs ADD COLUMN toolbox_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN attestation BLOB;
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -97,7 +104,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

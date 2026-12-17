@@ -374,6 +374,11 @@ func (c *Client) Blob(ctx context.Context, sha string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
+// Attestation returns the hub's signature over a job's result.
+func (c *Client) Attestation(ctx context.Context, job string) (a api.Attestation, err error) {
+	return a, c.call(ctx, http.MethodGet, "/v1/jobs/"+url.PathEscape(job)+"/attestation", nil, &a)
+}
+
 func (c *Client) Toolboxes(ctx context.Context) (t []api.ToolboxRef, err error) {
 	return t, c.call(ctx, http.MethodGet, "/v1/toolboxes", nil, &t)
 }

@@ -24,6 +24,9 @@ import (
 // LocalAPIFile holds the address and token desktop apps use.
 const LocalAPIFile = "local-api.json"
 
+// LocalAPICopyEnv names a second file the agent writes LocalAPIInfo to.
+const LocalAPICopyEnv = "PCN_LOCAL_API_COPY"
+
 // LocalAPIInfo is the content of LocalAPIFile.
 type LocalAPIInfo struct {
 	URL   string `json:"url"`
@@ -58,6 +61,17 @@ func (a *Agent) serveLocal(ctx context.Context) {
 		return
 	}
 	defer os.Remove(path)
+	// Under WSL2 the Windows app cannot read the service's own folder; the setup script names a
+	// file in the Windows user's folder that gets a copy.
+	if cp := os.Getenv(LocalAPICopyEnv); cp != "" {
+		if err := os.MkdirAll(filepath.Dir(cp), 0o700); err != nil {
+			a.Log.Warn("local API copy", "err", err)
+		} else if err := pki.WriteFileAtomic(cp, info, 0o600); err != nil {
+			a.Log.Warn("local API copy", "err", err)
+		} else {
+			defer os.Remove(cp)
+		}
+	}
 
 	srv := &http.Server{Handler: a.localHandler(token), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

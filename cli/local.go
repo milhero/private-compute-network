@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/attest"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
@@ -125,6 +127,11 @@ func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.Toolbox
 		outMu.Unlock()
 		os.Remove(res.Outputs)
 	}
+	if job.State == api.JobSucceeded && len(spec.Outputs.Artifacts) > 0 {
+		if err := a.recordLocal(p, job); err != nil {
+			fmt.Fprintf(a.Err, "pcn: could not record the local result for pcn verify: %v\n", err)
+		}
+	}
 	if err := a.spool(spoolEntry{Report: api.LocalReport{Spec: spec, Commit: info.Commit, Dirty: info.Dirty, State: job.State,
 		ExitCode: job.ExitCode, Started: job.Started, Finished: job.Finished}, CancelRemote: remoteID}); err != nil {
 		fmt.Fprintf(a.Err, "pcn: could not remember the local run for the hub: %v\n", err)
@@ -170,4 +177,24 @@ func versionLess(a, b string) bool {
 		}
 	}
 	return len(pa) < len(pb)
+}
+
+// recordLocal keeps an unsigned statement of a result built on this device, so pcn verify
+// --allow-local can still check that nothing changed since.
+func (a *App) recordLocal(p *project, job api.Job) error {
+	files, err := attest.TreeFiles(p.Root, job.Spec.Outputs.Artifacts)
+	if err != nil {
+		return err
+	}
+	st := api.Statement{
+		Version: api.StatementVersion, Job: job.ID, Project: p.Name, Name: job.Spec.Name, Shard: job.Spec.Shard, Shards: job.Spec.Shards,
+		Commit: job.Commit, Dirty: job.Dirty, Device: job.Device, Toolbox: job.Spec.Toolbox, ToolboxVersion: api.LocalVersion,
+		State: job.State, ExitCode: job.ExitCode, Artifacts: job.Spec.Outputs.Artifacts, Files: files, Signed: job.Finished,
+	}
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := strings.TrimSuffix(attestationPath(a.Paths.Data, p.Name, job.Spec), ".json") + ".local"
+	return writeRecord(path, b)
 }

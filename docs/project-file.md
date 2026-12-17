@@ -102,7 +102,8 @@ from runs split the same way; `pcn estimate` shows the time of one part.
 ## Results and exit codes
 
 `pcn run <job> --wait` streams the log, writes the declared outputs back into the project (only those
-paths, never symlinks) and exits with:
+paths, never symlinks, and only with a valid signature of the hub; artifacts of a successful job
+replace the old ones as a whole, see [signing.md](signing.md)) and exits with:
 
 | Code | Meaning |
 |---|---|

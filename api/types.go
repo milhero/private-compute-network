@@ -311,6 +311,8 @@ type FinishReport struct {
 	Error      string   `json:"error,omitempty"`
 	ResultBlob string   `json:"result_blob,omitempty"`
 	Timings    Timings  `json:"timings"`
+	// Attestation is filled in by the hub, never taken from the agent.
+	Attestation []byte `json:"-"`
 }
 
 // SubmitRequest creates a job.

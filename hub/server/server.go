@@ -34,6 +34,7 @@ type Server struct {
 	LeasePoll time.Duration
 
 	enrollLimit *rateLimiter
+	signers     signerCache
 }
 
 // New wires a server; it also becomes the scheduler's notifier.
@@ -78,6 +79,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/jobs", s.auth(any, s.listJobs))
 	mux.Handle("GET /v1/jobs/{id}", s.auth(any, s.getJob))
 	mux.Handle("GET /v1/jobs/{id}/logs", s.auth(any, s.getLogs))
+	mux.Handle("GET /v1/jobs/{id}/attestation", s.auth(submit, s.getAttestation))
 	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth(submit, s.cancelJob))
 	mux.Handle("POST /v1/jobs/report-local", s.auth(submit, s.reportLocal))
 	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver, api.RoleSubmit}, s.estimate))

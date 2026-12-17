@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Prepares a Windows PC for pcn: keeps the WSL2 distribution with the agent running from boot,
-turns on Wake-on-LAN on the wired network card and prints what the hub needs to wake the PC.
+connects the desktop app to the agent, turns on Wake-on-LAN on the wired network card and prints what the hub needs to wake the PC.
 
 .DESCRIPTION
 Run in an elevated PowerShell. Safe to run again. The agent itself is installed inside WSL2 with
@@ -61,6 +61,22 @@ if (-not $SkipTask) {
         -User $user -Password $plain -RunLevel Limited -Force | Out-Null
     $plain = $null
     Write-Host "Task '$taskName' registered: starts $Distro at boot."
+}
+
+# 2b. The desktop app reads the agent's local API address and token from your Windows folder.
+#     The agent writes a copy there each time it starts; the systemd drop-in names the file and
+#     lets the otherwise read-only service write to that one folder.
+$appDir = Join-Path $env:LOCALAPPDATA "Private Compute Network\config"
+New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+$wslDir = (wsl.exe -d $Distro --exec wslpath -u "$appDir").Trim()
+if ($wslDir -eq "") {
+    Write-Warning "Could not translate $appDir into a WSL path; the desktop app will not find the agent."
+} else {
+    $dropIn = "[Service]`nEnvironment=`"PCN_LOCAL_API_COPY=$wslDir/local-api.json`"`nReadWritePaths=`"-$wslDir`"`n"
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($dropIn))
+    $dir = "/etc/systemd/system/pcn-agent.service.d"
+    wsl.exe -d $Distro -u root --exec sh -c "mkdir -p $dir && echo $b64 | base64 -d > $dir/windows-app.conf && systemctl daemon-reload && systemctl try-restart pcn-agent.service"
+    Write-Host "Desktop app connection: the agent writes $appDir\local-api.json when it starts."
 }
 
 # 3. Wake-on-LAN on the wired adapter.

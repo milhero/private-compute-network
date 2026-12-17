@@ -253,6 +253,21 @@ func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "result blob not uploaded")
 		return
 	}
+	rep.Attestation = nil
+	if rep.ResultBlob != "" {
+		row, err := s.Store.JobRow(r.PathValue("id"))
+		if err != nil {
+			s.storeError(w, err)
+			return
+		}
+		// A stale lease is refused by Finish below; only sign for the device that holds the job.
+		if row.Device == id.Name && row.LeaseGen == rep.LeaseGen {
+			if rep.Attestation, err = s.signResult(row, id.Name, rep); err != nil {
+				s.Log.Error("sign result", "job", row.ID, "err", err)
+				_ = s.Store.Audit("hub", "sign-failed", row.ID, err.Error())
+			}
+		}
+	}
 	j, err := s.Store.Finish(r.PathValue("id"), id.Name, rep)
 	if err != nil {
 		s.storeError(w, err)

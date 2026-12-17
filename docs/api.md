@@ -22,6 +22,7 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | GET | `/v1/jobs?state=&project=&limit=` | any | `[]Job` (newest first) |
 | GET | `/v1/jobs/{id}` | any | `Job` |
 | GET | `/v1/jobs/{id}/logs?offset=&follow=1` | client, own jobs | `text/plain`, streamed while the job runs when `follow=1` |
+| GET | `/v1/jobs/{id}/attestation` | client, submit for its jobs | `Attestation`, the hub's signature over the job's result ([signing.md](signing.md)) |
 | GET | `/v1/blobs/{sha256}` | client; agent for its leases; submit for its jobs | raw bytes |
 | GET | `/v1/toolboxes` | any | `[]ToolboxRef` (current versions) |
 | GET | `/v1/audit?limit=` | client | `[]AuditEntry` |

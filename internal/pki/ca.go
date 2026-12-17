@@ -183,6 +183,66 @@ func (ca *CA) IssueServer(hosts []string, ttl time.Duration) (certPEM, keyPEM []
 	return pemBlock("CERTIFICATE", der), pemBlock("EC PRIVATE KEY", keyDER), nil
 }
 
+// signerURI marks the certificate the hub signs results with. Device certificates never carry
+// it, and only it carries the code signing usage.
+const signerURI = "pcn:signer"
+
+// IssueSigner creates the key and certificate the hub signs job results with.
+func (ca *CA) IssueSigner(ttl time.Duration) (certPEM, keyPEM []byte, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	u, _ := url.Parse(signerURI)
+	now := time.Now()
+	notAfter := now.Add(ttl)
+	if notAfter.After(ca.Cert.NotAfter) {
+		notAfter = ca.Cert.NotAfter
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: randomSerial(),
+		Subject:      pkix.Name{CommonName: "pcn-hub signer"},
+		NotBefore:    now.Add(-time.Minute),
+		NotAfter:     notAfter,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
+		URIs:         []*url.URL{u},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, &key.PublicKey, ca.Key)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pemBlock("CERTIFICATE", der), pemBlock("EC PRIVATE KEY", keyDER), nil
+}
+
+// VerifySigner checks that certPEM is the hub's signing certificate under the CA in caPEM and
+// was valid at the given time.
+func VerifySigner(certPEM, caPEM []byte, at time.Time) (*x509.Certificate, error) {
+	cert, err := ParseCert(certPEM)
+	if err != nil {
+		return nil, err
+	}
+	if len(cert.URIs) != 1 || cert.URIs[0].String() != signerURI {
+		return nil, errors.New("not a signing certificate of the hub")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return nil, errors.New("no CA certificate")
+	}
+	if _, err := cert.Verify(x509.VerifyOptions{
+		Roots:       roots,
+		CurrentTime: at,
+		KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
+	}); err != nil {
+		return nil, err
+	}
+	return cert, nil
+}
+
 // NewKeyAndCSR creates a device key and a CSR with the device name as common name.
 func NewKeyAndCSR(name string) (keyPEM, csrPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

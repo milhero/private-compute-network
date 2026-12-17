@@ -290,10 +290,40 @@ func (s *Store) Finish(id, device string, r api.FinishReport) (api.Job, error) {
 			return "", err
 		}
 		_, err := tx.Exec(`UPDATE jobs SET state=?, exit_code=?, error=?, result_blob=?, timings=?, finished=?,
-			started=CASE WHEN started=0 THEN ? ELSE started END WHERE id=?`,
-			string(r.State), r.ExitCode, r.Error, r.ResultBlob, string(timings), ms(s.Now()), ms(s.Now()), id)
+			started=CASE WHEN started=0 THEN ? ELSE started END, attestation=? WHERE id=?`,
+			string(r.State), r.ExitCode, r.Error, r.ResultBlob, string(timings), ms(s.Now()), ms(s.Now()), r.Attestation, id)
 		return r.State, err
 	})
+}
+
+// SetLeaseToolbox records the toolbox version handed out with a lease ("local" when the device
+// uses its own image), so the signed result can name it.
+func (s *Store) SetLeaseToolbox(id string, gen int64, version string) error {
+	if version == "" {
+		version = api.LocalVersion
+	}
+	_, err := s.db.Exec(`UPDATE jobs SET toolbox_version = ? WHERE id = ? AND lease_gen = ?`, version, id, gen)
+	return err
+}
+
+// LeaseToolbox returns the toolbox version of the job's current lease.
+func (s *Store) LeaseToolbox(id string) (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT toolbox_version FROM jobs WHERE id = ?`, id).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return v, err
+}
+
+// Attestation returns the signed statement of a job's result, or ErrNotFound when there is none.
+func (s *Store) Attestation(id string) ([]byte, error) {
+	var b []byte
+	err := s.db.QueryRow(`SELECT attestation FROM jobs WHERE id = ?`, id).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(b) == 0) {
+		return nil, ErrNotFound
+	}
+	return b, err
 }
 
 // Requeue puts an assigned or running job back into the queue after its device was lost. After

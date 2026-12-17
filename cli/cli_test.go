@@ -432,3 +432,143 @@ func TestEstimate(t *testing.T) {
 		t.Fatal("estimate submitted a job")
 	}
 }
+
+func TestSignedArtifactsAndVerify(t *testing.T) {
+	h := testhub.New(t)
+	agentRT := runtime.NewFake()
+	agentRT.Images["pcn-toolbox/base:local"] = true
+	agentRT.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if strings.HasPrefix(s.JobID, "probe-") {
+			return 0, nil
+		}
+		dist := filepath.Join(s.Mounts[0].Source, "dist")
+		os.MkdirAll(dist, 0o755)
+		os.WriteFile(filepath.Join(dist, "app.js"), []byte("built"), 0o644)
+		return 0, nil
+	}
+	startAgent(t, h, "box", agentRT)
+	repo := gitRepo(t)
+	os.WriteFile(filepath.Join(repo, ".pcn.yml"), []byte(`version: 1
+project: demo
+jobs:
+  build:
+    kind: build
+    run: make
+    network: none
+    outputs:
+      artifacts: [dist]
+`), 0o644)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("dist/\n"), 0o644)
+	git("add", ".")
+	git("commit", "-qm", "init")
+	// A file left from an older build must not survive the new result.
+	os.MkdirAll(filepath.Join(repo, "dist"), 0o755)
+	os.WriteFile(filepath.Join(repo, "dist", "old.js"), []byte("stale"), 0o644)
+
+	app := newApp(t, repo)
+	app.enroll(t, h, h.URL)
+	if code := app.Execute(context.Background(), []string{"run", "build", "--wait"}); code != 0 {
+		t.Fatalf("run: %d %s", code, app.err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, "dist", "app.js")); string(b) != "built" {
+		t.Fatalf("artifact not written: %s", app.err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "dist", "old.js")); err == nil {
+		t.Fatal("stale artifact kept")
+	}
+
+	verify := func(args ...string) (int, string) {
+		app.out.Reset()
+		app.err.Reset()
+		code := app.Execute(context.Background(), append([]string{"verify"}, args...))
+		return code, app.out.String() + app.err.String()
+	}
+	if code, out := verify("build", "--commit", "HEAD"); code != 0 || !strings.Contains(out, "ok   build") || !strings.Contains(out, "on box") {
+		t.Fatalf("verify: %d %s", code, out)
+	}
+	git("commit", "-q", "--allow-empty", "-m", "next")
+	if code, out := verify("build", "--commit", "HEAD"); code != ExitVerifyFailed || !strings.Contains(out, "built from commit") {
+		t.Fatalf("other commit accepted: %d %s", code, out)
+	}
+	os.WriteFile(filepath.Join(repo, "dist", "app.js"), []byte("patched"), 0o644)
+	if code, out := verify(); code != ExitVerifyFailed || !strings.Contains(out, "dist/app.js: changed") {
+		t.Fatalf("changed artifact accepted: %d %s", code, out)
+	}
+}
+
+func TestResultMustMatchItsSignature(t *testing.T) {
+	h := testhub.New(t)
+	agentRT := runtime.NewFake()
+	agentRT.Images["pcn-toolbox/base:local"] = true
+	agentRT.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if !strings.HasPrefix(s.JobID, "probe-") {
+			writeReport(s, "remote ok")
+		}
+		return 0, nil
+	}
+	startAgent(t, h, "box", agentRT)
+	repo := gitRepo(t)
+	app := newApp(t, repo)
+	app.enroll(t, h, h.URL)
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait", "--json"}); code != 0 {
+		t.Fatalf("run: %d %s", code, app.err)
+	}
+	var j api.Job
+	if err := json.Unmarshal(app.out.Bytes(), &j); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(repo, "reports"))
+	c, err := app.client()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another archive under the same job: the signature names a different one.
+	other := j
+	other.ResultBlob = strings.Repeat("0", 64)
+	if err := app.fetchOutputs(context.Background(), c, other, repo, "demo"); err == nil || !strings.Contains(err.Error(), "another result") {
+		t.Fatalf("foreign archive: %v", err)
+	}
+	// A job the hub never signed.
+	other.ID = "j-unknown"
+	if err := app.fetchOutputs(context.Background(), c, other, repo, "demo"); err == nil || !strings.Contains(err.Error(), "no signature") {
+		t.Fatalf("unsigned: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "reports")); err == nil {
+		t.Fatal("outputs written without a valid signature")
+	}
+}
+
+func TestVerifyLocalBuildOnlyWhenAllowed(t *testing.T) {
+	h := testhub.New(t)
+	repo := gitRepo(t)
+	os.WriteFile(filepath.Join(repo, ".pcn.yml"), []byte("version: 1\nproject: demo\njobs:\n  build:\n    kind: build\n    run: make\n    network: none\n    outputs:\n      artifacts: [dist]\n"), 0o644)
+	app := newApp(t, repo)
+	app.enroll(t, h, closedPort(t))
+	app.fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		os.MkdirAll(filepath.Join(s.Mounts[0].Source, "dist"), 0o755)
+		os.WriteFile(filepath.Join(s.Mounts[0].Source, "dist", "app.js"), []byte("local"), 0o644)
+		return 0, nil
+	}
+	if code := app.Execute(context.Background(), []string{"run", "build", "--wait"}); code != 0 {
+		t.Fatalf("run: %d %s", code, app.err)
+	}
+	app.err.Reset()
+	if code := app.Execute(context.Background(), []string{"verify", "build"}); code != ExitVerifyFailed || !strings.Contains(app.err.String(), "--allow-local") {
+		t.Fatalf("unsigned local build accepted: %d %s", code, app.err)
+	}
+	app.out.Reset()
+	if code := app.Execute(context.Background(), []string{"verify", "build", "--allow-local", "--allow-dirty"}); code != 0 || !strings.Contains(app.out.String(), "built here, not signed") {
+		t.Fatalf("local build: %d %s %s", code, app.out, app.err)
+	}
+	os.WriteFile(filepath.Join(repo, "dist", "app.js"), []byte("patched"), 0o644)
+	if code := app.Execute(context.Background(), []string{"verify", "build", "--allow-local", "--allow-dirty"}); code != ExitVerifyFailed {
+		t.Fatal("changed local build accepted")
+	}
+}

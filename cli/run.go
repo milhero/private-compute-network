@@ -3,12 +3,15 @@ package main
 import (
 	"archive/tar"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,7 +20,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/attest"
 	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/fsutil"
+	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
@@ -248,13 +254,18 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		a.cancelAll(c, jobs)
 		return jobs, exitCode(ExitCanceled)
 	}
+	var rejected error
 	for i, err := range errs {
 		if err != nil && !errors.Is(err, errHubLost) {
 			return jobs, err
 		}
 		if finals[i].ResultBlob != "" {
-			if err := a.fetchOutputs(ctx, c, finals[i].ResultBlob, p.Root, specs[i]); err != nil {
-				fmt.Fprintf(a.Err, "pcn: could not fetch outputs: %v\n", err)
+			if err := a.fetchOutputs(ctx, c, finals[i], p.Root, p.Name); err != nil {
+				fmt.Fprintf(a.Err, "pcn: outputs of %s not written: %v\n", finals[i].ID, err)
+				// Artifacts that did not arrive must not look like a good build to a deploy script.
+				if finals[i].State == api.JobSucceeded && len(specs[i].Outputs.Artifacts) > 0 && rejected == nil {
+					rejected = &exitError{code: ExitPCNError, err: fmt.Errorf("artifacts of %s not accepted: %w", finals[i].ID, err)}
+				}
 			}
 		}
 	}
@@ -276,7 +287,10 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 			return finals, exitCode(ExitCanceled)
 		}
 	}
-	return finals, a.finishAll(finals, o)
+	if err := a.finishAll(finals, o); err != nil || rejected == nil {
+		return finals, err
+	}
+	return finals, rejected
 }
 
 // partSpecs splits a job into the parts to submit. shards overrides the count from the project
@@ -389,13 +403,147 @@ func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Wr
 	}
 }
 
-func (a *App) fetchOutputs(ctx context.Context, c *client.Client, sha, root string, spec api.JobSpec) error {
-	rc, err := c.Blob(ctx, sha)
+// fetchOutputs brings a job's outputs into the project. The hub's signature is checked first and
+// the archive must be exactly the one it signed; otherwise nothing is written. The signed
+// statement is kept for pcn verify.
+func (a *App) fetchOutputs(ctx context.Context, c *client.Client, j api.Job, root, project string) error {
+	caPEM, err := a.caPEM()
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
-	return extractOutputs(rc, root, spec, a.Err)
+	att, err := c.Attestation(ctx, j.ID)
+	if err != nil {
+		return fmt.Errorf("no signature from the hub: %w", err)
+	}
+	st, err := attest.Verify(att, caPEM)
+	if err != nil {
+		return err
+	}
+	if st.Job != j.ID || st.Result != j.ResultBlob {
+		return errors.New("the signature belongs to another result")
+	}
+	tmp, err := os.CreateTemp("", "pcn-result-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	rc, err := c.Blob(ctx, j.ResultBlob)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(tmp, h), rc)
+	rc.Close()
+	if err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != st.Result {
+		return errors.New("the result archive does not match its signature")
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if st.State == api.JobSucceeded {
+		// A good build replaces its artifacts as a whole, so no file of an older build stays.
+		if err := clearArtifacts(root, j.Spec.Outputs.Artifacts); err != nil {
+			return err
+		}
+	}
+	if err := extractOutputs(tmp, root, j.Spec, a.Err); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(att, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeRecord(attestationPath(a.Paths.Data, project, j.Spec), b)
+}
+
+// writeRecord stores a signed statement (.json) or a local one (.local) and removes the other
+// kind, so pcn verify always sees the last result.
+func writeRecord(path string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := pki.WriteFileAtomic(path, b, 0o600); err != nil {
+		return err
+	}
+	other := strings.TrimSuffix(path, ".json") + ".local"
+	if strings.HasSuffix(path, ".local") {
+		other = strings.TrimSuffix(path, ".local") + ".json"
+	}
+	if err := os.Remove(other); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// attestationPath is where the signed statement of a job's last fetched result is kept: outside
+// the working tree, so it never shows up in git or in the next snapshot.
+func attestationPath(dataDir, project string, spec api.JobSpec) string {
+	name := spec.Name
+	if spec.Shards > 1 && spec.Shard > 0 {
+		name = fmt.Sprintf("%s-%d", name, spec.Shard)
+	}
+	return filepath.Join(dataDir, "attest", project, name+".json")
+}
+
+// clearArtifacts removes the declared artifact paths below root. The whole project (".") and
+// anything in .git are never removed.
+func clearArtifacts(root string, artifacts []string) error {
+	for _, a := range artifacts {
+		c := path.Clean(a)
+		if c == "." || c == ".git" || strings.HasPrefix(c, ".git/") || api.ValidateRelPath(c) != nil {
+			continue
+		}
+		p := filepath.Join(root, filepath.FromSlash(c))
+		info, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := ensureInside(root, filepath.Dir(p)); err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			err = os.Remove(p)
+		} else {
+			err = fsutil.RemoveAll(p)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureInside refuses a directory that resolves outside root through a symlink.
+func ensureInside(root, dir string) error {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(realRoot, realDir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%s is outside the project", dir)
+	}
+	return nil
+}
+
+// caPEM is the hub CA this device trusts.
+func (a *App) caPEM() ([]byte, error) {
+	id, err := a.identity()
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(id.CAPath())
 }
 
 // extractOutputs writes a result archive into the project. Only the declared output paths are

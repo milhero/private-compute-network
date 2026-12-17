@@ -379,6 +379,15 @@ func insideDir(root, dir string) error {
 	return nil
 }
 
+// ResolveCommit returns the full hash of a revision such as HEAD in the repository at dir.
+func ResolveCommit(dir, rev string) (string, error) {
+	out, err := git(dir, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func git(dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	var stderr bytes.Buffer
