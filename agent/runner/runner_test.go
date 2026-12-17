@@ -244,7 +244,7 @@ func TestToolboxLoadedOnce(t *testing.T) {
 		mu.Unlock()
 		var buf bytes.Buffer
 		zw, _ := zstd.NewWriter(&buf)
-		zw.Write([]byte("pcn-toolbox/base:1"))
+		zw.Write(runtime.ImageArchive("pcn-toolbox/base:1"))
 		zw.Close()
 		return io.NopCloser(&buf), nil
 	}
@@ -324,5 +324,39 @@ func TestIsolationCheck(t *testing.T) {
 	ok, _, _ = r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.0.0.1:53"}, Dial: unreachable})
 	if ok {
 		t.Fatal("isolation claimed without a reachable target")
+	}
+}
+
+func TestToolboxMayNotNameOtherImages(t *testing.T) {
+	r, fake := newRunner(t)
+	delete(fake.Images, "pcn-toolbox/base:1")
+	delete(fake.Images, "busybox:1.37")
+	toolbox := func(ctx context.Context) (io.ReadCloser, error) {
+		var buf bytes.Buffer
+		zw, _ := zstd.NewWriter(&buf)
+		zw.Write(runtime.ImageArchive("pcn-toolbox/base:1", "busybox:1.37"))
+		zw.Close()
+		return io.NopCloser(&buf), nil
+	}
+	l := lease("j-evil")
+	l.Toolbox.Blob = "abc"
+	res := r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Toolbox: toolbox, Logs: io.Discard})
+	if res.State != api.JobFailed || !strings.Contains(res.Error, "busybox:1.37") || fake.Images["busybox:1.37"] {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestArchiveNamesFromOCIIndex(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	idx := `{"manifests":[{"annotations":{"io.containerd.image.name":"docker.io/pcn-toolbox/node:2","org.opencontainers.image.ref.name":"2"}}]}`
+	tw.WriteHeader(&tar.Header{Name: "index.json", Mode: 0o644, Size: int64(len(idx))})
+	tw.Write([]byte(idx))
+	tw.Close()
+	if err := checkImageArchive(bytes.NewReader(buf.Bytes()), "pcn-toolbox/node:2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkImageArchive(bytes.NewReader(buf.Bytes()), "pcn-toolbox/node:3"); err == nil {
+		t.Fatal("accepted an archive for another version")
 	}
 }

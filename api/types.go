@@ -80,6 +80,7 @@ type Service struct {
 	Ready        string            `json:"ready,omitempty" yaml:"ready"`
 	ReadyTimeout Duration          `json:"ready_timeout,omitempty" yaml:"ready_timeout"`
 	Memory       Bytes             `json:"memory,omitempty" yaml:"memory"`
+	CPUs         float64           `json:"cpus,omitempty" yaml:"cpus"`
 }
 
 // Outputs are paths, relative to the project root, that come back after a run.

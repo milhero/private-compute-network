@@ -56,7 +56,7 @@ func (a *App) runLocal(ctx context.Context, p *project, spec api.JobSpec, snapPa
 	if goruntime.GOOS == "linux" {
 		user = strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
 	}
-	r := &runner.Runner{RT: rt, Cache: ch, JobsDir: filepath.Join(a.Paths.Data, "local-jobs"), User: user, DNS: cfg.DNS}
+	r := &runner.Runner{RT: rt, Cache: ch, JobsDir: filepath.Join(a.Paths.Data, "local-jobs"), User: user, DNS: cfg.DNS, Registries: cfg.Registries}
 	// This is the user's own machine running the user's own code, as it would without pcn.
 	r.SetIsolated(true)
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {

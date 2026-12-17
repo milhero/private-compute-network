@@ -151,16 +151,24 @@ func nthSubnet(pool netip.Prefix, n int) netip.Prefix {
 
 // ServiceArgs builds the docker run arguments for a helper service.
 func ServiceArgs(s ServiceSpec) []string {
+	// Database images start as root to prepare their data directory and then drop to their own
+	// user; these capabilities are all that needs. Everything else, NET_RAW included, is dropped.
 	args := []string{"run", "--detach", "--name", "pcn-" + s.JobID + "-svc-" + s.Name, "--network", s.Network,
-		"--network-alias", s.Name, "--security-opt", "no-new-privileges", "--cap-drop", "NET_RAW",
+		"--network-alias", s.Name, "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+		"--cap-add", "CHOWN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
 		"--pids-limit", "4096", "--restart", "no"}
 	args = append(args, labels(s.JobID)...)
 	if s.Memory > 0 {
 		m := strconv.FormatInt(s.Memory, 10)
 		args = append(args, "--memory", m, "--memory-swap", m)
 	}
+	cpus := s.CPUs
+	if cpus <= 0 {
+		cpus = 1
+	}
+	args = append(args, "--cpus", strconv.FormatFloat(cpus, 'f', -1, 64))
 	for _, t := range s.Tmpfs {
-		args = append(args, "--tmpfs", t)
+		args = append(args, "--tmpfs", t+":rw,noexec,nosuid,nodev")
 	}
 	for _, ip := range s.DNS {
 		args = append(args, "--dns", ip)

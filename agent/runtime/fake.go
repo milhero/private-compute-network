@@ -1,7 +1,11 @@
 package runtime
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -44,15 +48,43 @@ func (f *Fake) PullImage(ctx context.Context, ref string) error {
 	return nil
 }
 
+// LoadImage adds every name in the archive's manifest.json, as docker load does.
 func (f *Fake) LoadImage(ctx context.Context, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
+	tr := tar.NewReader(r)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if h.Name != "manifest.json" {
+			continue
+		}
+		var m []struct{ RepoTags []string }
+		if err := json.NewDecoder(tr).Decode(&m); err != nil {
+			return err
+		}
+		f.mu.Lock()
+		for _, e := range m {
+			for _, n := range e.RepoTags {
+				f.Images[n] = true
+			}
+		}
+		f.mu.Unlock()
 	}
-	f.mu.Lock()
-	f.Images[string(b)] = true
-	f.mu.Unlock()
-	return nil
+}
+
+// ImageArchive builds a minimal docker save archive that names the given images.
+func ImageArchive(names ...string) []byte {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	m, _ := json.Marshal([]map[string]any{{"Config": "config.json", "RepoTags": names, "Layers": []string{}}})
+	tw.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0o644, Size: int64(len(m))})
+	tw.Write(m)
+	tw.Close()
+	return buf.Bytes()
 }
 
 func (f *Fake) CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error) {

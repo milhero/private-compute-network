@@ -1,7 +1,9 @@
 [Unit]
 Description=pcn agent (runs jobs of the Private Compute Network)
 Documentation=file:///usr/local/share/doc/pcn/setup.md
-Wants=network-online.target docker.service pcn-isolation.service
+Wants=network-online.target docker.service
+# Without the job firewall the agent must not start at all.
+Requires=pcn-isolation.service
 After=network-online.target docker.service pcn-isolation.service
 
 [Service]

@@ -49,6 +49,7 @@ type ServiceSpec struct {
 	EnvFile string
 	Tmpfs   []string
 	Memory  int64
+	CPUs    float64
 	Network string
 	DNS     []string
 }

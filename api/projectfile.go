@@ -177,6 +177,8 @@ func (s *JobSpec) Validate() error {
 		}
 		if !imagePattern.MatchString(svc.Image) {
 			add("service %q: invalid image %q", n, svc.Image)
+		} else if err := CheckRegistryHost(ImageRegistry(svc.Image)); err != nil {
+			add("service %q: %v", n, err)
 		}
 		for k, v := range svc.Env {
 			if !envPattern.MatchString(k) {
@@ -187,9 +189,12 @@ func (s *JobSpec) Validate() error {
 			}
 		}
 		for _, t := range svc.Tmpfs {
-			if !path.IsAbs(t) {
-				add("service %q: tmpfs path %q must be absolute", n, t)
+			if !path.IsAbs(t) || strings.ContainsAny(t, ":, ") {
+				add("service %q: tmpfs %q must be an absolute path without options", n, t)
 			}
+		}
+		if svc.CPUs < 0 || svc.CPUs > 64 {
+			add("service %q: cpus must be between 0 and 64", n)
 		}
 	}
 	for _, o := range append(append([]string{}, s.Outputs.Artifacts...), s.Outputs.Reports...) {

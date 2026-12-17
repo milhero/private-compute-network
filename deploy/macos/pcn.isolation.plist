@@ -4,21 +4,18 @@
 <dict>
 	<key>Label</key>
 	<string>pcn.isolation</string>
-	<!-- Enables pf if needed and (re)loads the pcn anchor. Repeated every minute, because a reload
-	     of the system rules can drop it; reloading the anchor replaces it in one step. -->
+	<!-- Enables pf and keeps the pcn anchor loaded and in step with the job networks. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/bin/sh</string>
-		<string>-c</string>
-		<string>/sbin/pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || /sbin/pfctl -E; /sbin/pfctl -a com.apple/pcn -f /etc/pf.anchors/pcn</string>
+		<string>/usr/local/libexec/pcn-isolation</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
-	<key>StartInterval</key>
-	<integer>60</integer>
+	<key>KeepAlive</key>
+	<true/>
 	<key>StandardOutPath</key>
-	<string>/dev/null</string>
+	<string>/var/log/pcn-isolation.log</string>
 	<key>StandardErrorPath</key>
-	<string>/dev/null</string>
+	<string>/var/log/pcn-isolation.log</string>
 </dict>
 </plist>

@@ -51,7 +51,7 @@ func TestRunArgsAreLockedDown(t *testing.T) {
 func TestServiceArgs(t *testing.T) {
 	args := ServiceArgs(ServiceSpec{JobID: "j-1", Name: "db", Image: "mariadb:10.11", Network: "pcn-j-1", Tmpfs: []string{"/var/lib/mysql"}})
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"--network-alias db", "--label pcn.managed=true", "--tmpfs /var/lib/mysql", "--cap-drop NET_RAW"} {
+	for _, want := range []string{"--network-alias db", "--label pcn.managed=true", "--tmpfs /var/lib/mysql:rw,noexec,nosuid,nodev", "--cap-drop ALL", "--cap-add CHOWN", "--cpus 1"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %s", want, joined)
 		}

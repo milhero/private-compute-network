@@ -3,7 +3,7 @@
 # agent should run as (not with sudo); it asks for the admin password for the system parts:
 #   - pcn and pcn-agent go to /usr/local/bin
 #   - the pf anchor com.apple/pcn keeps job containers off private networks and off this Mac;
-#     a LaunchDaemon (pcn.isolation) loads it at boot and every minute after
+#     a LaunchDaemon (pcn.isolation) keeps it loaded and adds a rule for each job network
 #   - a LaunchAgent (pcn.agent) runs the agent while the user is logged in
 # Apple container (https://github.com/apple/container) must be installed and started first.
 set -euo pipefail
@@ -98,6 +98,8 @@ if ! $dry; then
 	rm -f "$tmp"
 fi
 printf '%s\n' "$anchor" | put /etc/pf.anchors/pcn 0644
+run sudo install -d -m 0755 -o root -g wheel /usr/local/libexec
+sed -e "s|@POOL@|$pool|g" "$here/pcn-isolation.in" | put /usr/local/libexec/pcn-isolation 0755
 put /Library/LaunchDaemons/pcn.isolation.plist 0644 < "$here/pcn.isolation.plist"
 run sudo launchctl bootout system/pcn.isolation 2>/dev/null || true
 run sudo launchctl bootstrap system /Library/LaunchDaemons/pcn.isolation.plist

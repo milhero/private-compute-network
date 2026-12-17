@@ -27,6 +27,10 @@ type Apple struct {
 	// TempDir holds image archives while they are loaded; the tool reads them from a file.
 	TempDir string
 	CLI     Executor
+	// FirewallState is written by the pcn-isolation daemon and lists the job networks its rules
+	// cover. A network is used only once its subnet appears there; empty skips the wait.
+	FirewallState string
+	FirewallWait  time.Duration
 }
 
 // NewApple returns an adapter using the container binary on PATH.
@@ -105,6 +109,10 @@ func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) 
 		args = append(args, name)
 		err := a.CLI(ctx, nil, nil, args...)
 		if err == nil {
+			if err := a.waitFirewall(ctx, subnet); err != nil {
+				a.CLI(context.WithoutCancel(ctx), nil, nil, "network", "delete", name)
+				return Network{}, err
+			}
 			return Network{Name: name, Subnet: subnet.String()}, nil
 		}
 		lastErr = err
@@ -114,6 +122,35 @@ func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) 
 		}
 	}
 	return Network{}, fmt.Errorf("no free subnet in %s: %w", a.Pool, lastErr)
+}
+
+// waitFirewall blocks until the isolation daemon reports rules for subnet.
+func (a *Apple) waitFirewall(ctx context.Context, subnet netip.Prefix) error {
+	if a.FirewallState == "" {
+		return nil
+	}
+	wait := a.FirewallWait
+	if wait <= 0 {
+		wait = 15 * time.Second
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if b, err := os.ReadFile(a.FirewallState); err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				if f := strings.Fields(line); len(f) == 2 && f[1] == subnet.String() {
+					return nil
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the isolation firewall did not cover job network %s within %s (is the pcn.isolation daemon running? see /var/log/pcn-isolation.log)", subnet, wait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 func subnetTaken(msg string) bool {
@@ -149,7 +186,7 @@ func appleCPUs(c float64) string {
 // AppleServiceArgs builds the arguments for a helper service.
 func AppleServiceArgs(s ServiceSpec) []string {
 	args := []string{"run", "--detach", "--name", "pcn-" + s.JobID + "-svc-" + s.Name,
-		"--network", s.Network + ",alias=" + s.Name, "--cap-drop", "NET_RAW", "--cpus", "1"}
+		"--network", s.Network + ",alias=" + s.Name, "--cap-drop", "NET_RAW", "--cpus", appleCPUs(max(s.CPUs, 1))}
 	args = append(args, labels(s.JobID)...)
 	if s.Memory > 0 {
 		args = append(args, "--memory", appleMemory(s.Memory))

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -111,9 +112,13 @@ type Agent struct {
 	NetworkPool string `yaml:"network_pool"`
 	// NetworkPoolV6 is the IPv6 range for Apple container networks; the pf anchor blocks all of it.
 	NetworkPoolV6 string `yaml:"network_pool_v6,omitempty"`
+	// FirewallState is the file the Mac isolation daemon lists covered job networks in.
+	FirewallState string `yaml:"firewall_state,omitempty"`
 	// DNS replaces the resolvers inside job containers. Needed where the device's own resolver sits
 	// on a private network that the isolation rules block (a router, a Pi-hole, the Mac itself).
 	DNS []string `yaml:"dns,omitempty"`
+	// Registries are the hosts service images may be pulled from.
+	Registries []string `yaml:"registries,omitempty"`
 	// ProbeImage and ProbeTargets drive the isolation check. The hub address is always probed.
 	ProbeImage   string   `yaml:"probe_image"`
 	ProbeTargets []string `yaml:"probe_targets,omitempty"`
@@ -135,7 +140,8 @@ func AgentDefaults() Agent {
 		Runtime:       defaultRuntime(),
 		NetworkPool:   "10.213.0.0/16",
 		NetworkPoolV6: "fd00:7063:6e00::/48",
-		ProbeImage:    "busybox:1.37",
+		FirewallState: "/var/run/pcn-isolation.state",
+		ProbeImage:    "busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028",
 		LocalAPI:      "127.0.0.1:7444",
 		Heartbeat:     api.Duration(10 * time.Second),
 	}
@@ -188,6 +194,11 @@ func (a Agent) Validate() error {
 	for _, d := range a.DNS {
 		if ip, err := netip.ParseAddr(d); err != nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 			errs = append(errs, fmt.Errorf("dns entries must be public IP addresses, got %q", d))
+		}
+	}
+	for _, r := range a.Registries {
+		if err := api.CheckRegistryHost(r); err != nil || strings.Contains(r, "/") {
+			errs = append(errs, fmt.Errorf("registries must be public host names, got %q", r))
 		}
 	}
 	if a.Heartbeat.D() < time.Second {

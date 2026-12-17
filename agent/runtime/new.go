@@ -21,7 +21,9 @@ func New(cfg config.Agent, tempDir string) (Runtime, error) {
 		if err != nil {
 			return nil, fmt.Errorf("network_pool_v6: %w", err)
 		}
-		return NewApple(pool, pool6, tempDir), nil
+		a := NewApple(pool, pool6, tempDir)
+		a.FirewallState = cfg.FirewallState
+		return a, nil
 	}
 	return nil, fmt.Errorf("unknown runtime %q", cfg.Runtime)
 }

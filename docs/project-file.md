@@ -52,7 +52,12 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
 
 The job runs as an unprivileged user without any capabilities and cannot reach the device, the home
 network, private address ranges or other jobs. With `network: none` it cannot reach anything. Helper
-services share the job's private network and nothing else.
+services share the job's private network and nothing else. They may start as root, as database images
+do, but keep only the capabilities needed to set up their data directory and switch users (CHOWN,
+SETUID, SETGID, DAC_OVERRIDE, FOWNER), get one CPU unless `cpus` says otherwise, and their `tmpfs`
+paths are mounted without exec, setuid or device files. Service images come from public registries
+only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com, public.ecr.aws and
+registry.gitlab.com (`registries` in agent.yml changes the list).
 
 ## Results and exit codes
 

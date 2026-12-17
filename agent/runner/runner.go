@@ -49,6 +49,8 @@ type Runner struct {
 	User string
 	// DNS replaces the engine's resolvers in job and service containers.
 	DNS []string
+	// Registries are the hosts service images may be pulled from; empty means api.DefaultRegistries.
+	Registries []string
 	// MaxSnapshot and MaxResult bound unpacked snapshots and collected outputs.
 	MaxSnapshot int64
 	MaxResult   int64
@@ -335,8 +337,32 @@ func (r *Runner) ensureToolbox(ctx context.Context, j Job, status func(string, .
 		return fmt.Errorf("download toolbox: %w", err)
 	}
 	defer rc.Close()
-	zr, err := zstd.NewReader(rc)
+	// Keep the compressed archive on disk: it is read once to check its names, then loaded.
+	f, err := os.CreateTemp(r.JobsDir, "toolbox-*.tar.zst")
 	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err := io.Copy(f, rc); err != nil {
+		return fmt.Errorf("download toolbox: %w", err)
+	}
+	decompressed := func() (*zstd.Decoder, error) {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		return zstd.NewReader(f)
+	}
+	zr, err := decompressed()
+	if err != nil {
+		return err
+	}
+	err = checkImageArchive(zr, ref)
+	zr.Close()
+	if err != nil {
+		return err
+	}
+	if zr, err = decompressed(); err != nil {
 		return err
 	}
 	defer zr.Close()
@@ -357,6 +383,13 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 	sort.Strings(names)
 	for _, name := range names {
 		svc := spec.Services[name]
+		allowed := r.Registries
+		if len(allowed) == 0 {
+			allowed = api.DefaultRegistries
+		}
+		if !api.RegistryAllowed(svc.Image, allowed) {
+			return fmt.Errorf("service %s: registry %s is not allowed on this device (registries in agent.yml)", name, api.ImageRegistry(svc.Image))
+		}
 		if !r.RT.HasImage(ctx, svc.Image) {
 			status("pulling %s", svc.Image)
 			if err := r.RT.PullImage(ctx, svc.Image); err != nil {
@@ -375,7 +408,7 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 			mem = int64(api.GiB)
 		}
 		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Name: name, Image: svc.Image, Command: svc.Command,
-			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, Network: network, DNS: r.DNS})
+			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Network: network, DNS: r.DNS})
 		if err != nil {
 			return fmt.Errorf("service %s: %w", name, err)
 		}

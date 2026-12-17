@@ -168,8 +168,8 @@ func load() (*setup, error) {
 		Cache:   ch,
 		JobsDir: filepath.Join(p.Data, "jobs"),
 		User:    user,
-		DNS:     cfg.DNS,
-		Log:     log,
+		DNS:     cfg.DNS, Registries: cfg.Registries,
+		Log: log,
 	}
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {
 		return nil, err

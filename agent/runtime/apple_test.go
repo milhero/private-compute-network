@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -157,5 +159,30 @@ func TestAppleToolboxImages(t *testing.T) {
 	got, _ := a.ToolboxImages(context.Background())
 	if strings.Join(got, ",") != "pcn-toolbox/node:2026.12.17,pcn-toolbox/base:local" {
 		t.Fatal(got)
+	}
+}
+
+func TestAppleNetworkWaitsForFirewall(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	var calls [][]string
+	a := &Apple{Pool: netip.MustParsePrefix("10.214.5.0/24"), Pool6: netip.MustParsePrefix("fd00:7063:6e00::/48"),
+		FirewallState: state, FirewallWait: 600 * time.Millisecond}
+	a.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		calls = append(calls, args)
+		return nil
+	}
+	// No rule yet: the network is removed again and the job does not start.
+	if _, err := a.CreateNetwork(context.Background(), "j-1", false); err == nil || !strings.Contains(err.Error(), "firewall") {
+		t.Fatalf("started without firewall rules: %v", err)
+	}
+	if last := calls[len(calls)-1]; last[0] != "network" || last[1] != "delete" {
+		t.Fatalf("network left behind: %v", calls)
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		os.WriteFile(state, []byte("bridge101 10.214.5.0/24\n"), 0o644)
+	}()
+	if n, err := a.CreateNetwork(context.Background(), "j-2", false); err != nil || n.Subnet != "10.214.5.0/24" {
+		t.Fatalf("%v %+v", err, n)
 	}
 }
