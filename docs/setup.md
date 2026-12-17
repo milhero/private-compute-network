@@ -80,6 +80,12 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 `deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
 firewall) without the tunnel. Enroll as above.
 
+On a Windows PC, install the agent inside a WSL2 distribution with systemd enabled, then run
+`deploy/windows/setup-pc.ps1` in an elevated PowerShell. It starts the distribution at boot, so the
+agent runs before anyone signs in, turns on Wake-on-LAN for the wired network card and prints the
+`pcn wake` line for the hub. Waking, shutting down and the lock while gaming are described in
+[power.md](power.md).
+
 GPU jobs (`resources.gpu: true`, with `limits.gpu: true` in agent.yml) need the NVIDIA Container
 Toolkit at version 1.17.8 or later: older versions can be attacked by the image of a job. Keep it up
 to date with the system updates.

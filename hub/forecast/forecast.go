@@ -55,6 +55,8 @@ type DeviceState struct {
 	Active []Active
 	// Bandwidth in bytes per second; 0 when unknown.
 	Bandwidth float64
+	// Wake is set for a sleeping device the hub may wake: how long until it can start work.
+	Wake time.Duration
 }
 
 // Input is everything one estimate needs.
@@ -98,8 +100,8 @@ func Estimate(in Input) api.Estimate {
 		if d.Busy {
 			wait = nextFree(d.Active)
 		}
-		fixed := wait + tin + tout
-		de.Wait, de.TransferIn, de.TransferOut = api.Duration(wait), api.Duration(tin), api.Duration(tout)
+		fixed := wait + tin + tout + d.Wake
+		de.Wait, de.TransferIn, de.TransferOut, de.Wake = api.Duration(wait), api.Duration(tin), api.Duration(tout), api.Duration(d.Wake)
 		de.Run, de.Confidence, de.Basis = api.Duration(run), conf, basis
 		de.Finish, de.Low, de.High = api.Duration(fixed+run), api.Duration(fixed+low), api.Duration(fixed+high)
 		est.Devices = append(est.Devices, de)

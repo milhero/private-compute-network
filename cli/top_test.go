@@ -15,6 +15,12 @@ type fakeTop struct {
 	data      topData
 	paused    map[string]api.PauseMode
 	cancelled []string
+	woken     []string
+}
+
+func (f *fakeTop) Wake(_ context.Context, d string) error {
+	f.woken = append(f.woken, d)
+	return nil
 }
 
 func (f *fakeTop) Load(context.Context) topData { return f.data }
@@ -66,7 +72,7 @@ func TestTopShowsDevicesAndJobsAndActs(t *testing.T) {
 		Health: &api.Health{Version: "1.0", Running: 1, Queued: 1},
 		Devices: []api.Device{
 			{Name: "pc", Roles: []api.Role{api.RoleAgent}, Online: true, Isolated: true, Running: []string{"j-run"}},
-			{Name: "mac", Roles: []api.Role{api.RoleAgent}, Online: false},
+			{Name: "mac", Roles: []api.Role{api.RoleAgent}, Online: false, Wake: &api.Wake{BootTime: api.Duration(90 * time.Second)}},
 			{Name: "ha", Roles: []api.Role{api.RoleObserver}, Online: true},
 		},
 		Jobs: []api.Job{
@@ -97,6 +103,14 @@ func TestTopShowsDevicesAndJobsAndActs(t *testing.T) {
 	m = press(t, m, "down", "P")
 	if src.paused["mac"] != api.PauseNow {
 		t.Fatalf("pause now: %v", src.paused)
+	}
+	m = press(t, m, "w")
+	if len(src.woken) != 1 || src.woken[0] != "mac" {
+		t.Fatalf("woken %v", src.woken)
+	}
+	m = press(t, m, "up", "w")
+	if len(src.woken) != 1 || !strings.Contains(m.render(), "pc is awake") {
+		t.Fatalf("woke an online device: %v", src.woken)
 	}
 
 	// Cancel needs a y; anything else keeps the job.

@@ -76,6 +76,8 @@ func ineligible(job store.JobRow, d api.Device, u Usage) string {
 		return "paused"
 	case d.Blocked != "":
 		return d.Blocked
+	case d.Wake != nil && !d.Wake.ShutdownAt.IsZero():
+		return "shutting down"
 	case len(spec.Arch) > 0 && !slices.Contains(spec.Arch, d.Arch):
 		return "architecture"
 	case spec.Locality == api.LocalityVPSOnly && !slices.Contains(d.Tags, api.TagVPS):
@@ -141,6 +143,8 @@ type Scheduler struct {
 	Wake chan struct{}
 	// BlobSize returns the size of a stored blob, for transfer times; nil counts as 0.
 	BlobSize func(sha string) int64
+	// WakeDevice sends the wake signal to a sleeping device; nil disables waking.
+	WakeDevice func(name, reason string)
 
 	bwMu    sync.Mutex
 	bwCache map[string]bwEntry
@@ -212,6 +216,8 @@ func (s *Scheduler) Pass() error {
 		addUsage(usage, j.Device, j.Spec)
 		active[j.Device] = append(active[j.Device], forecast.Active{Forecast: j.Forecast.D(), Elapsed: now.Sub(j.Assigned)})
 	}
+	wanted := map[string]bool{}
+	toWake := map[string]string{}
 	for _, j := range queued {
 		var size int64
 		if s.BlobSize != nil && j.SnapshotBlob != "" {
@@ -221,17 +227,33 @@ func (s *Scheduler) Pass() error {
 		if err != nil {
 			return err
 		}
-		name, run, ok := decide(est, now.Sub(j.Created))
-		if !ok {
+		for _, d := range est.Devices {
+			if d.Eligible {
+				wanted[d.Device] = true
+			}
+		}
+		dec := decide(est, now.Sub(j.Created))
+		if dec.wake != "" {
+			if _, ok := toWake[dec.wake]; !ok {
+				toWake[dec.wake] = j.Spec.Label() + " finishes sooner there"
+			}
+		}
+		if dec.device == "" {
 			continue
 		}
-		job, err := s.Store.Assign(j.ID, name, run)
+		job, err := s.Store.Assign(j.ID, dec.device, dec.run)
 		s.apply(job, err)
 		if err == nil {
-			addUsage(usage, name, j.Spec)
-			active[name] = append(active[name], forecast.Active{Forecast: run})
+			addUsage(usage, dec.device, j.Spec)
+			active[dec.device] = append(active[dec.device], forecast.Active{Forecast: dec.run})
 		}
 	}
+	for name, reason := range toWake {
+		if d, ok := byName[name]; ok && s.WakeDevice != nil && wakeNeedsSignal(d, now) {
+			s.WakeDevice(name, reason)
+		}
+	}
+	s.power(devices, usage, wanted, now)
 	return nil
 }
 
@@ -249,10 +271,26 @@ const (
 	HoldMax   = 5 * time.Minute
 )
 
-// decide picks the device for a queued job from its estimate. It returns ok=false to keep the job
-// queued: nothing fits, or the best device is busy but clearly worth waiting for.
-func decide(est api.Estimate, waited time.Duration) (string, time.Duration, bool) {
-	var best, free *api.DeviceEstimate
+// WakeMinGain is the least time waking a device must save, on top of its boot time.
+const WakeMinGain = 2 * time.Minute
+
+// ShutdownGrace is how long a device asked to power off may stay online before the hub gives up
+// and lets it take jobs again.
+const ShutdownGrace = 3 * time.Minute
+
+// decision is what to do with one queued job: assign it to device, wake a device for it, or both
+// empty to keep it waiting.
+type decision struct {
+	device string
+	run    time.Duration
+	wake   string
+}
+
+// decide picks the device for a queued job from its estimate. The job stays queued when nothing
+// fits, when the best device is busy but clearly worth waiting for, or when a sleeping device
+// finishes it so much sooner that waking it pays off. Holding never lasts longer than HoldMax.
+func decide(est api.Estimate, waited time.Duration) decision {
+	var best, awake, free *api.DeviceEstimate
 	for i := range est.Devices {
 		d := &est.Devices[i]
 		if !d.Eligible {
@@ -261,17 +299,108 @@ func decide(est api.Estimate, waited time.Duration) (string, time.Duration, bool
 		if best == nil {
 			best = d
 		}
+		if d.Wake > 0 {
+			continue
+		}
+		if awake == nil {
+			awake = d
+		}
 		if !d.Busy && free == nil {
 			free = d
 		}
 	}
+	if best != nil && best.Wake > 0 {
+		gain := time.Duration(1<<62 - 1)
+		if awake != nil {
+			gain = awake.Finish.D() - best.Finish.D()
+		}
+		if gain >= max(best.Wake.D(), WakeMinGain) && (free == nil || waited < HoldMax) {
+			return decision{wake: best.Device}
+		}
+		best = awake
+	}
 	if free == nil {
-		return "", 0, false
+		return decision{}
 	}
 	if best != free && waited < HoldMax && float64(best.Finish) < HoldShare*float64(free.Finish) {
-		return "", 0, false
+		return decision{}
 	}
-	return free.Device, free.Run.D(), true
+	return decision{device: free.Device, run: free.Run.D()}
+}
+
+// wakeWindow is how long a wake signal counts as on its way: the device is expected to boot
+// within it and is not signalled again.
+func wakeWindow(w *api.Wake) time.Duration {
+	return max(2*w.BootTime.D(), 3*time.Minute)
+}
+
+// wakeIn says whether a sleeping device can be counted on for queued work and how long until it
+// is up: a device woken a moment ago is booting, one with automatic waking can be woken now.
+func wakeIn(d api.Device, now time.Time) (time.Duration, bool) {
+	w := d.Wake
+	if w == nil || d.Online {
+		return 0, false
+	}
+	boot := w.BootTime.D()
+	if since := now.Sub(w.LastWake); !w.LastWake.IsZero() && since < wakeWindow(w) {
+		return max(boot-since, 15*time.Second), true
+	}
+	return boot, w.Auto
+}
+
+// wakeNeedsSignal reports whether a device is not already booting from an earlier signal.
+func wakeNeedsSignal(d api.Device, now time.Time) bool {
+	w := d.Wake
+	return w != nil && !d.Online && (w.LastWake.IsZero() || now.Sub(w.LastWake) >= wakeWindow(w))
+}
+
+// power puts devices the hub woke back to sleep once they have been idle for their IdleOff and
+// no queued job could use them. A device someone uses at the keyboard is left on: its agent
+// reports that, and the hub then forgets it woke it.
+func (s *Scheduler) power(devices []api.Device, usage map[string]Usage, wanted map[string]bool, now time.Time) {
+	for _, d := range devices {
+		w := d.Wake
+		if w == nil || !w.ByHub {
+			continue
+		}
+		asked := !w.ShutdownAt.IsZero()
+		if !d.Online {
+			neverCame := now.Sub(w.LastWake) > store.MaxBoot && d.LastSeen.Before(w.LastWake)
+			if (asked && now.Sub(d.LastSeen) > store.OnlineAfter) || neverCame {
+				if err := s.Store.ClearWoken(d.Name); err != nil {
+					s.Log.Error("clear woken", "device", d.Name, "err", err)
+				}
+			}
+			continue
+		}
+		if asked {
+			// The agent refuses when it cannot tell whether someone uses the machine; then the
+			// device stays on and takes jobs again.
+			if now.Sub(w.ShutdownAt) > ShutdownGrace {
+				s.Log.Warn("device did not shut down; leaving it on", "device", d.Name)
+				if err := s.Store.ClearWoken(d.Name); err != nil {
+					s.Log.Error("clear woken", "device", d.Name, "err", err)
+				}
+			}
+			continue
+		}
+		if len(d.Running) > 0 || usage[d.Name].Jobs > 0 || wanted[d.Name] {
+			continue
+		}
+		idle := w.LastWake
+		if w.BusyAt.After(idle) {
+			idle = w.BusyAt
+		}
+		if now.Sub(idle) < w.IdleOff.D() {
+			continue
+		}
+		if err := s.Store.AskShutdown(d.Name); err != nil {
+			s.Log.Error("ask shutdown", "device", d.Name, "err", err)
+			continue
+		}
+		s.Log.Info("asking idle device to shut down", "device", d.Name, "idle", now.Sub(idle).Round(time.Second))
+		_ = s.Store.Audit("hub", "shutdown", d.Name, "idle since "+idle.UTC().Format(time.RFC3339))
+	}
 }
 
 // estimate builds the forecast for one job from the current state.
@@ -281,9 +410,19 @@ func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.
 		return api.Estimate{}, err
 	}
 	in := forecast.Input{Spec: j.Spec, History: history, SnapshotBytes: snapshotBytes}
+	now := s.Store.Now()
 	for _, d := range devices {
 		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name)}
-		switch r := ineligible(j, d, usage[d.Name]); r {
+		r := ineligible(j, d, usage[d.Name])
+		if wake, ok := wakeIn(d, now); r == "offline" && ok {
+			// Judge a sleeping device by what it can do once up; its last load and block are stale.
+			up := d
+			up.Online, up.Blocked, up.Load.CPUPercent = true, "", 0
+			if ineligible(j, up, Usage{}) == "" {
+				st.Device, st.Wake, r = up, wake, ""
+			}
+		}
+		switch r {
 		case "":
 		case "busy":
 			st.Busy = true

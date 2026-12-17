@@ -198,7 +198,42 @@ type Device struct {
 	// Score is the device's benchmark (SHA-256 MB/s on one core), used to convert run times.
 	Score    float64   `json:"score,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
+	// Wake is set for a device the hub can wake with Wake-on-LAN.
+	Wake *Wake `json:"wake,omitempty"`
 }
+
+// Wake says how the hub wakes a device and puts it back to sleep.
+type Wake struct {
+	// Auto lets the hub wake the device on its own when queued work finishes clearly sooner
+	// there, counting the boot time. Off unless switched on.
+	Auto bool `json:"auto"`
+	// BootTime is how long the device took from the wake signal to its first heartbeat.
+	BootTime Duration `json:"boot_time,omitempty"`
+	// ByHub is set while the device is up because the hub woke it. Only such a device is shut
+	// down again, once it has had nothing to do for IdleOff.
+	ByHub    bool      `json:"by_hub,omitempty"`
+	IdleOff  Duration  `json:"idle_off"`
+	LastWake time.Time `json:"last_wake,omitzero"`
+	// BusyAt is when the device last ran a job.
+	BusyAt time.Time `json:"busy_at,omitzero"`
+	// ShutdownAt is when the hub asked the device to power off; zero when it has not.
+	ShutdownAt time.Time `json:"shutdown_at,omitzero"`
+}
+
+// WakeSettings changes how a device is woken; fields left out stay as they are. An empty MAC
+// turns waking off. Observers may only switch Auto.
+type WakeSettings struct {
+	MAC       *string   `json:"mac,omitempty"`
+	Broadcast *string   `json:"broadcast,omitempty"`
+	Auto      *bool     `json:"auto,omitempty"`
+	IdleOff   *Duration `json:"idle_off,omitempty"`
+}
+
+// Defaults for waking.
+const (
+	DefaultBootTime = 90 * time.Second
+	DefaultIdleOff  = 15 * time.Minute
+)
 
 // Heartbeat is sent by an agent every few seconds.
 type Heartbeat struct {
@@ -214,6 +249,9 @@ type Heartbeat struct {
 	Running map[string]int64 `json:"running,omitempty"`
 	Version string           `json:"version,omitempty"`
 	Score   float64          `json:"score,omitempty"`
+	// InUse is set while someone works or plays at the machine. A device the hub woke then
+	// belongs to its user and is not shut down by the hub.
+	InUse bool `json:"in_use,omitempty"`
 }
 
 // HeartbeatResponse tells the agent what to do besides leasing.
@@ -221,6 +259,9 @@ type HeartbeatResponse struct {
 	Paused PauseMode `json:"paused,omitempty"`
 	// Cancel lists running jobs the agent must stop.
 	Cancel []string `json:"cancel,omitempty"`
+	// Shutdown asks the agent to power the machine off: the hub woke it and it has been idle.
+	// The agent refuses while someone uses the machine.
+	Shutdown bool `json:"shutdown,omitempty"`
 }
 
 // ToolboxRef names a toolbox image version for one architecture.
@@ -367,6 +408,7 @@ const (
 	ErrCodeStaleLease   = "stale_lease"
 	ErrCodeQuota        = "quota_exceeded"
 	ErrCodeInternal     = "internal"
+	ErrCodeNotWakeable  = "not_wakeable"
 )
 
 // LocalStatus is served by the agent's local API to desktop apps.

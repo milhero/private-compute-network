@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/milhero/private-compute-network/agent/cache"
+	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
@@ -44,21 +45,31 @@ type Agent struct {
 	Load func() api.Load
 	// Score is the benchmark result sent with every heartbeat (see Benchmark).
 	Score float64
+	// Presence tells when the person at the machine needs it; nil leaves the machine always free.
+	Presence *presence.Monitor
+	// PowerOff runs the shutdown command; tests replace it.
+	PowerOff func(ctx context.Context, argv []string) error
 
-	mu       sync.Mutex
-	paused   api.PauseMode
-	blocked  string
-	running  map[string]*task
-	lastHub  time.Time
-	wake     chan struct{}
-	tasks    sync.WaitGroup
-	hbErrLog time.Time
+	mu      sync.Mutex
+	paused  api.PauseMode
+	blocked string
+	// inUse is what Presence saw last: blockedBy is why the machine takes no new jobs.
+	blockedBy    string
+	inUse, known bool
+	shutdownSent time.Time
+	shutdownLog  time.Time
+	running      map[string]*task
+	lastHub      time.Time
+	wake         chan struct{}
+	tasks        sync.WaitGroup
+	hbErrLog     time.Time
 }
 
 type task struct {
-	job    api.Job
-	gen    int64
-	cancel context.CancelFunc
+	job       api.Job
+	gen       int64
+	cancel    context.CancelFunc
+	throttled bool
 }
 
 func (a *Agent) init() {
@@ -69,6 +80,9 @@ func (a *Agent) init() {
 	}
 	if a.Load == nil {
 		a.Load = func() api.Load { return api.Load{} }
+	}
+	if a.PowerOff == nil {
+		a.PowerOff = powerOff
 	}
 }
 
@@ -195,19 +209,24 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 }
 
 func (a *Agent) heartbeat(ctx context.Context) {
+	a.checkPresence(ctx)
 	a.mu.Lock()
 	running := make(map[string]int64, len(a.running))
 	for id, t := range a.running {
 		running[id] = t.gen
 	}
 	blocked := a.blocked
+	if blocked == "" {
+		blocked = a.blockedBy
+	}
+	inUse := a.inUse
 	a.mu.Unlock()
 	load := a.Load()
 	load.CacheUsed = api.Bytes(a.Cache.Usage())
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
 		Isolated: a.Runner.Isolated(), Blocked: blocked, Limits: a.Cfg.Limits, Load: load,
-		Running: running, Version: a.Version, Score: a.Score,
+		Running: running, Version: a.Version, Score: a.Score, InUse: inUse,
 	}
 	resp, err := a.Client.Heartbeat(ctx, hb)
 	if err != nil {
@@ -235,13 +254,16 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		}
 	}
 	a.mu.Unlock()
+	if resp.Shutdown {
+		a.shutdown(ctx)
+	}
 	a.signal()
 }
 
 func (a *Agent) canTake() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.paused == "" && a.blocked == "" && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
+	return a.paused == "" && a.blocked == "" && a.blockedBy == "" && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
 }
 
 func (a *Agent) leaseLoop(ctx context.Context) {

@@ -134,13 +134,102 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	load, _ := json.Marshal(hb.Load)
 	// Tags fixed at enrollment stay, whatever the device reports.
 	reported := strings.Join(hb.Tags, ",")
+	now := ms(s.Now())
 	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?,
 		tags = CASE WHEN fixed_tags = '' THEN ? WHEN ? = '' THEN fixed_tags ELSE fixed_tags || ',' || ? END,
 		isolated=?, blocked=?, limits=?, load=?, last_seen=?,
-		score = CASE WHEN ? > 0 THEN ? ELSE score END WHERE name=?`,
-		hb.OS, hb.Arch, hb.Runtime, hb.Version, reported, reported, reported, hb.Isolated, hb.Blocked, string(limits), string(load), ms(s.Now()),
-		hb.Score, hb.Score, name)
+		score = CASE WHEN ? > 0 THEN ? ELSE score END,
+		wake_boot = CASE WHEN wake_pending = 1 AND ? - wake_last BETWEEN 1 AND ? THEN ? - wake_last ELSE wake_boot END,
+		wake_pending = 0,
+		busy_at = CASE WHEN ? THEN ? ELSE busy_at END,
+		wake_by_hub = CASE WHEN ? THEN 0 ELSE wake_by_hub END,
+		wake_shutdown = CASE WHEN ? OR ? THEN 0 ELSE wake_shutdown END
+		WHERE name=?`,
+		hb.OS, hb.Arch, hb.Runtime, hb.Version, reported, reported, reported, hb.Isolated, hb.Blocked, string(limits), string(load), now,
+		hb.Score, hb.Score,
+		now, MaxBoot.Milliseconds(), now,
+		len(hb.Running) > 0, now,
+		hb.InUse, hb.InUse, len(hb.Running) > 0, name)
 	return err
+}
+
+// MaxBoot is the longest start that still counts as a measured boot time; a device that shows up
+// later was not started by the wake signal.
+const MaxBoot = 15 * time.Minute
+
+// WakeTarget is where a magic packet for a device goes.
+type WakeTarget struct {
+	MAC       string
+	Broadcast string
+}
+
+// SetWake changes how a device is woken. An empty MAC turns waking off.
+func (s *Store) SetWake(name string, w api.WakeSettings) error {
+	sets, args := []string{}, []any{}
+	if w.MAC != nil {
+		sets, args = append(sets, "wake_mac = ?"), append(args, *w.MAC)
+		if *w.MAC == "" {
+			sets = append(sets, "wake_auto = 0", "wake_by_hub = 0", "wake_shutdown = 0", "wake_pending = 0")
+		}
+	}
+	if w.Broadcast != nil {
+		sets, args = append(sets, "wake_broadcast = ?"), append(args, *w.Broadcast)
+	}
+	if w.Auto != nil {
+		sets, args = append(sets, "wake_auto = ?"), append(args, *w.Auto)
+	}
+	if w.IdleOff != nil {
+		sets, args = append(sets, "wake_idle_off = ?"), append(args, w.IdleOff.D().Milliseconds())
+	}
+	if len(sets) == 0 {
+		_, err := s.Device(name)
+		return err
+	}
+	res, err := s.db.Exec(`UPDATE devices SET `+strings.Join(sets, ", ")+` WHERE name = ? AND revoked = 0`, append(args, name)...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// WakeTarget returns where to send the magic packet; ok is false when waking is off.
+func (s *Store) WakeTarget(name string) (WakeTarget, bool, error) {
+	var t WakeTarget
+	err := s.db.QueryRow(`SELECT wake_mac, wake_broadcast FROM devices WHERE name = ? AND revoked = 0`, name).Scan(&t.MAC, &t.Broadcast)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, false, ErrNotFound
+	}
+	return t, err == nil && t.MAC != "", err
+}
+
+// MarkWoken records that the hub sent a wake signal; the device then counts as woken by the hub
+// until it shuts down or its user takes it over.
+func (s *Store) MarkWoken(name string) error {
+	_, err := s.db.Exec(`UPDATE devices SET wake_last = ?, wake_pending = 1, wake_by_hub = 1, wake_shutdown = 0 WHERE name = ?`, ms(s.Now()), name)
+	return err
+}
+
+// AskShutdown flags a device woken by the hub to power off with its next heartbeat. A device that
+// runs a job again or is used by someone loses the flag.
+func (s *Store) AskShutdown(name string) error {
+	_, err := s.db.Exec(`UPDATE devices SET wake_shutdown = ? WHERE name = ? AND wake_by_hub = 1`, ms(s.Now()), name)
+	return err
+}
+
+// ClearWoken forgets that the hub woke a device, after it went off or its user took over.
+func (s *Store) ClearWoken(name string) error {
+	_, err := s.db.Exec(`UPDATE devices SET wake_by_hub = 0, wake_shutdown = 0 WHERE name = ?`, name)
+	return err
+}
+
+// ShutdownAsked reports whether the next heartbeat response tells the device to power off.
+func (s *Store) ShutdownAsked(name string) bool {
+	var v int64
+	s.db.QueryRow(`SELECT wake_shutdown FROM devices WHERE name = ?`, name).Scan(&v)
+	return v > 0
 }
 
 // SetPause sets a device's pause mode.
@@ -173,7 +262,8 @@ func (s *Store) Devices() ([]api.Device, error) {
 }
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
-	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen, score FROM devices `+where, args...)
+	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen, score,
+		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -184,8 +274,26 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		var d api.Device
 		var roles, projects, tags, paused, limits, load string
 		var lastSeen int64
-		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen, &d.Score); err != nil {
+		var mac string
+		var w api.Wake
+		var boot, idleOff, lastWake, shutdownAt, busyAt int64
+		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen, &d.Score,
+			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt); err != nil {
 			return nil, err
+		}
+		if mac != "" {
+			w.BootTime, w.IdleOff = api.Duration(time.Duration(boot)*time.Millisecond), api.Duration(time.Duration(idleOff)*time.Millisecond)
+			if w.BootTime == 0 {
+				w.BootTime = api.Duration(api.DefaultBootTime)
+			}
+			if w.IdleOff == 0 {
+				w.IdleOff = api.Duration(api.DefaultIdleOff)
+			}
+			w.LastWake, w.BusyAt = fromMS(lastWake), fromMS(busyAt)
+			if shutdownAt > 0 {
+				w.ShutdownAt = fromMS(shutdownAt)
+			}
+			d.Wake = &w
 		}
 		d.Roles = splitList[api.Role](roles)
 		d.Projects = splitList[string](projects)

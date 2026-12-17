@@ -20,6 +20,7 @@ enum Fixtures {
       "running": ["j-abcdefghij"],
       "version": "0.2.0",
       "last_seen": "2026-12-17T21:18:03.123456789+01:00",
+      "wake": {"auto": false, "boot_time": "1m30s", "idle_off": "15m0s"},
       "future_field": {"nested": [1, 2, 3]}
     }
     """

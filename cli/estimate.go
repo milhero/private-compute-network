@@ -92,6 +92,9 @@ func printEstimate(w io.Writer, e api.Estimate) {
 		if d.Busy {
 			note = "busy, waits about " + short(d.Wait.D()) + "; " + note
 		}
+		if d.Wake > 0 {
+			note = "asleep, wakes in about " + short(d.Wake.D()) + "; " + note
+		}
 		fmt.Fprintf(tw, "  %s\t~%s\t%s to %s\t%s\t%s%s\n", d.Device, short(d.Finish.D()), short(d.Low.D()), short(d.High.D()),
 			d.Confidence, note, mark)
 	}

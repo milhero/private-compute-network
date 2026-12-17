@@ -292,6 +292,16 @@ func (c *Client) Pause(ctx context.Context, device string, mode api.PauseMode) (
 	return d, c.call(ctx, http.MethodPost, "/v1/devices/"+url.PathEscape(device)+"/pause", api.PauseRequest{Mode: mode}, &d)
 }
 
+// Wake sends Wake-on-LAN to a device through the hub.
+func (c *Client) Wake(ctx context.Context, device string) (d api.Device, err error) {
+	return d, c.call(ctx, http.MethodPost, "/v1/devices/"+url.PathEscape(device)+"/wake", nil, &d)
+}
+
+// SetWake changes how the hub wakes a device.
+func (c *Client) SetWake(ctx context.Context, device string, w api.WakeSettings) (d api.Device, err error) {
+	return d, c.call(ctx, http.MethodPut, "/v1/devices/"+url.PathEscape(device)+"/wake", w, &d)
+}
+
 func (c *Client) PutSecret(ctx context.Context, project, name, value string) error {
 	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()

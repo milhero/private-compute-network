@@ -16,6 +16,8 @@ public struct Device: Sendable, Hashable, Identifiable {
     public var running: [String] = []
     public var version: String?
     public var lastSeen: Date?
+    /// The hub knows how to wake this device (a MAC address is set).
+    public var wakeable: Bool = false
 
     public var id: String { name }
     public var isVPS: Bool { tags.contains("vps") }
@@ -38,7 +40,7 @@ public struct Device: Sendable, Hashable, Identifiable {
 
 extension Device: Decodable {
     private enum Keys: String, CodingKey {
-        case name, tags, os, arch, online, paused, blocked, limits, load, running, version
+        case name, tags, os, arch, online, paused, blocked, limits, load, running, version, wake
         case lastSeen = "last_seen"
     }
 
@@ -57,6 +59,7 @@ extension Device: Decodable {
         running = c.value(.running, or: [])
         version = c.nonEmptyString(.version)
         lastSeen = c.optional(.lastSeen)
+        wakeable = c.contains(.wake) && (try? c.decodeNil(forKey: .wake)) == false
     }
 }
 

@@ -318,3 +318,74 @@ func TestSubmitRoleAndObserverSeeOnlyWhatTheyMay(t *testing.T) {
 		t.Fatalf("observer reads logs: %d", st)
 	}
 }
+
+func TestWakeSettingsAndSignal(t *testing.T) {
+	e := newEnv(t)
+	admin := e.enroll(t, "mac", api.RoleClient)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	ha := e.enroll(t, "ha", api.RoleObserver)
+	var sent []string
+	e.srv.Waker.Send = func(mac, broadcast string) error {
+		sent = append(sent, mac+" "+broadcast)
+		return nil
+	}
+	url := e.ts.URL + "/v1/devices/pc/wake"
+	if st := do(t, ha, "POST", url, nil, nil); st != 409 {
+		t.Fatalf("wake without MAC: %d", st)
+	}
+	mac, bc, auto := "AA-BB-CC-DD-EE-FF", "192.168.1.255", true
+	if st := do(t, ha, "PUT", url, api.WakeSettings{MAC: &mac}, nil); st != 403 {
+		t.Fatalf("observer sets MAC: %d", st)
+	}
+	bad := "nope"
+	if st := do(t, admin, "PUT", url, api.WakeSettings{MAC: &bad}, nil); st != 400 {
+		t.Fatalf("bad MAC: %d", st)
+	}
+	var d api.Device
+	if st := do(t, admin, "PUT", url, api.WakeSettings{MAC: &mac, Broadcast: &bc}, &d); st != 200 || d.Wake == nil || d.Wake.Auto {
+		t.Fatalf("set MAC: %d %+v", st, d.Wake)
+	}
+	if st := do(t, ha, "PUT", url, api.WakeSettings{Auto: &auto}, &d); st != 200 || !d.Wake.Auto {
+		t.Fatalf("observer switches auto: %d %+v", st, d.Wake)
+	}
+	if st := do(t, ha, "POST", url, nil, &d); st != 200 || len(sent) != 1 || sent[0] != mac+" "+bc || !d.Wake.ByHub {
+		t.Fatalf("wake: %d %v %+v", st, sent, d.Wake)
+	}
+	if st := do(t, pc, "POST", url, nil, nil); st != 403 {
+		t.Fatalf("agent wakes: %d", st)
+	}
+	// Once the PC is up, pressing wake again sends nothing.
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, nil)
+	if st := do(t, admin, "POST", url, nil, nil); st != 200 || len(sent) != 1 {
+		t.Fatalf("woke an online device: %d %v", st, sent)
+	}
+	// Taking the MAC away turns waking off.
+	empty := ""
+	var off api.Device
+	if st := do(t, admin, "PUT", url, api.WakeSettings{MAC: &empty}, &off); st != 200 || off.Wake != nil {
+		t.Fatalf("turn off: %d %+v", st, off.Wake)
+	}
+}
+
+func TestHeartbeatCarriesShutdown(t *testing.T) {
+	e := newEnv(t)
+	admin := e.enroll(t, "mac", api.RoleClient)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	e.srv.Waker.Send = func(string, string) error { return nil }
+	mac := "aa:bb:cc:dd:ee:ff"
+	do(t, admin, "PUT", e.ts.URL+"/v1/devices/pc/wake", api.WakeSettings{MAC: &mac}, nil)
+	do(t, admin, "POST", e.ts.URL+"/v1/devices/pc/wake", nil, nil)
+	if err := e.srv.Store.AskShutdown("pc"); err != nil {
+		t.Fatal(err)
+	}
+	var resp api.HeartbeatResponse
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, &resp); st != 200 || !resp.Shutdown {
+		t.Fatalf("heartbeat: %d %+v", st, resp)
+	}
+	// Someone logs in: the hub no longer shuts the PC down.
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64", InUse: true}, nil)
+	var later api.HeartbeatResponse
+	if do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, &later); later.Shutdown {
+		t.Fatal("shutdown after the user took over")
+	}
+}

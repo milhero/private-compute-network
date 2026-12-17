@@ -1,0 +1,147 @@
+package daemon
+
+import (
+	"context"
+	"io"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/milhero/private-compute-network/agent/presence"
+	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/testhub"
+)
+
+// gameEnv simulates a GPU whose load the test sets.
+type gameEnv struct {
+	gpu      atomic.Int64
+	signedIn atomic.Bool
+}
+
+func (g *gameEnv) monitor() *presence.Monitor {
+	return &presence.Monitor{
+		Cfg: presenceCfg(),
+		Env: presence.Env{
+			GPU:      func(context.Context) (int, bool) { return int(g.gpu.Load()), true },
+			SignedIn: func(context.Context) (bool, bool) { return g.signedIn.Load(), true },
+		},
+	}
+}
+
+func presenceCfg() config.Presence {
+	return config.Presence{GPUPercent: 40, ThrottleCPUs: 2, Calm: api.Duration(500 * time.Millisecond), Shutdown: []string{"poweroff"}}
+}
+
+func TestGameThrottlesRunningJobAndBlocksNewOnes(t *testing.T) {
+	h := testhub.New(t)
+	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
+	release := make(chan struct{})
+	fake := runtime.NewFake()
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if probeOK(s) {
+			return 0, nil
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return 0, nil
+	}
+	game := &gameEnv{}
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent), fake, func(a *Agent) {
+		a.Presence = game.monitor()
+		a.Cfg.Presence.ThrottleCPUs = 2
+	})
+	snap := snapshotBlob(t, cli)
+	first := submit(t, cli, snap)
+	waitJob(t, cli, first.ID, 10*time.Second, func(j api.Job) bool { return j.State == api.JobRunning })
+
+	game.gpu.Store(95) // a game starts
+	deadline := time.Now().Add(5 * time.Second)
+	for fake.ThrottledCPUs(first.ID) != 2 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if fake.ThrottledCPUs(first.ID) != 2 {
+		t.Fatal("running job not throttled while gaming")
+	}
+	var d api.Device
+	for _, dev := range mustDevices(t, cli) {
+		if dev.Name == "pc" {
+			d = dev
+		}
+	}
+	if d.Blocked == "" {
+		t.Fatalf("hub does not see the block: %+v", d)
+	}
+	close(release)
+	waitJob(t, cli, first.ID, 10*time.Second, func(j api.Job) bool { return j.State.Terminal() })
+	second := submit(t, cli, snap)
+	time.Sleep(time.Second)
+	if j, _ := cli.Job(context.Background(), second.ID); j.State != api.JobQueued {
+		t.Fatalf("new job started while gaming: %s", j.State)
+	}
+	game.gpu.Store(3) // the game ends; after the calm period the job runs
+	waitJob(t, cli, second.ID, 10*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
+}
+
+func mustDevices(t *testing.T, c *client.Client) []api.Device {
+	ds, err := c.Devices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ds
+}
+
+func TestShutdownOnlyWhenNobodyIsSignedIn(t *testing.T) {
+	h := testhub.New(t)
+	game := &gameEnv{}
+	game.signedIn.Store(true)
+	var mu sync.Mutex
+	var calls [][]string
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent), runtime.NewFake(), func(a *Agent) {
+		a.Presence = game.monitor()
+		a.Cfg.Presence.Shutdown = []string{"poweroff", "now"}
+		a.PowerOff = func(_ context.Context, argv []string) error {
+			mu.Lock()
+			calls = append(calls, argv)
+			mu.Unlock()
+			return nil
+		}
+	})
+	st := h.Server.Store
+	mac := "aa:bb:cc:dd:ee:ff"
+	st.SetWake("pc", api.WakeSettings{MAC: &mac})
+	st.MarkWoken("pc")
+	st.AskShutdown("pc")
+	time.Sleep(time.Second)
+	mu.Lock()
+	n := len(calls)
+	mu.Unlock()
+	if n != 0 {
+		t.Fatal("shut down while someone is signed in")
+	}
+	// The user signed in, so the hub no longer counts the PC as woken by it.
+	if d, _ := st.Device("pc"); d.Wake.ByHub {
+		t.Fatal("hub still thinks it owns the PC")
+	}
+	game.signedIn.Store(false)
+	st.MarkWoken("pc")
+	st.AskShutdown("pc")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n = len(calls)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n != 1 || calls[0][0] != "poweroff" {
+		t.Fatalf("shutdown calls: %v", calls)
+	}
+}

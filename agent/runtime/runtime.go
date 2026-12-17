@@ -11,7 +11,16 @@ import (
 const (
 	LabelManaged = "pcn.managed"
 	LabelJob     = "pcn.job"
+	// LabelCPUs keeps a container's CPU limit (0 for none), to restore it after throttling.
+	LabelCPUs = "pcn.cpus"
 )
+
+// Throttler is implemented by engines that can change the CPU share of running containers.
+type Throttler interface {
+	// Throttle limits every container of a job to cpus at the lowest CPU weight, or restores
+	// their own limits when cpus is 0.
+	Throttle(ctx context.Context, jobID string, cpus float64) error
+}
 
 // Mount binds a host directory into a container.
 type Mount struct {

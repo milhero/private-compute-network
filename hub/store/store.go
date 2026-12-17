@@ -33,6 +33,21 @@ ALTER TABLE devices ADD COLUMN projects TEXT NOT NULL DEFAULT '';
 ALTER TABLE devices ADD COLUMN fixed_tags TEXT NOT NULL DEFAULT '';
 `
 
+// schemaV4 adds Wake-on-LAN: how to wake a device, whether the hub may, and whether it is up
+// because the hub woke it.
+const schemaV4 = `
+ALTER TABLE devices ADD COLUMN wake_mac TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN wake_broadcast TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN wake_auto INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN wake_boot INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN wake_idle_off INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN wake_last INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN wake_pending INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN wake_by_hub INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN wake_shutdown INTEGER NOT NULL DEFAULT 0; -- when the hub asked it to power off
+ALTER TABLE devices ADD COLUMN busy_at INTEGER NOT NULL DEFAULT 0;
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -82,7 +97,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

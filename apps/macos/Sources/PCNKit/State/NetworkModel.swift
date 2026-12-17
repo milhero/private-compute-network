@@ -83,9 +83,9 @@ public final class NetworkModel {
         jobs.first { $0.id == id }
     }
 
-    /// Devices that "Wake PC" can target: everything except this Mac and servers.
+    /// Devices that "Wake PC" can target: those the hub knows how to wake, except this Mac.
     public var wakeCandidates: [Device] {
-        sortedDevices.filter { $0.name != thisMac?.device && !$0.isVPS }
+        sortedDevices.filter { $0.wakeable && $0.name != thisMac?.device }
     }
 
     /// The device "Wake PC" acts on: the preferred one when it exists, else the first candidate.

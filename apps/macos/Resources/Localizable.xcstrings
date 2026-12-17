@@ -366,12 +366,12 @@
         }
       }
     },
-    "No PC in this network." : {
+    "No device to wake. Set one up with pcn wake." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kein PC in diesem Netzwerk."
+            "value" : "Kein Gerät zum Wecken. Einrichten mit pcn wake."
           }
         }
       }

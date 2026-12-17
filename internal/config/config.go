@@ -126,6 +126,28 @@ type Agent struct {
 	LocalAPI string `yaml:"local_api"`
 	// Heartbeat is sent this often.
 	Heartbeat api.Duration `yaml:"heartbeat"`
+	// Presence decides when the machine belongs to the person at it.
+	Presence Presence `yaml:"presence"`
+}
+
+// Presence holds the rules for a machine that people also use, such as a gaming PC.
+type Presence struct {
+	// GPUPercent blocks new jobs while the GPU is busier than this, not counting pcn's own GPU
+	// jobs. 0 turns the check off. Needs nvidia-smi.
+	GPUPercent int `yaml:"gpu_percent"`
+	// Processes block new jobs while any of them runs: a program name such as "train.py" or
+	// "blender.exe", compared without case.
+	Processes []string `yaml:"processes,omitempty"`
+	// Fullscreen blocks new jobs while a full-screen program is in front, as the desktop app
+	// reports it.
+	Fullscreen bool `yaml:"fullscreen"`
+	// ThrottleCPUs is what a running job keeps while the machine is blocked; 0 leaves it alone.
+	ThrottleCPUs float64 `yaml:"throttle_cpus"`
+	// Calm is how long the machine must be quiet again before it takes new jobs.
+	Calm api.Duration `yaml:"calm"`
+	// Shutdown powers the machine off when the hub asks, after it woke the machine and the
+	// machine sat idle with nobody logged in. Empty refuses.
+	Shutdown []string `yaml:"shutdown,omitempty"`
 }
 
 // AgentDefaults are used for every field agent.yml leaves out.
@@ -144,7 +166,37 @@ func AgentDefaults() Agent {
 		ProbeImage:    "busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028",
 		LocalAPI:      "127.0.0.1:7444",
 		Heartbeat:     api.Duration(10 * time.Second),
+		Presence: Presence{
+			GPUPercent:   40,
+			Fullscreen:   true,
+			ThrottleCPUs: 2,
+			Calm:         api.Duration(2 * time.Minute),
+			Shutdown:     defaultShutdown(),
+		},
 	}
+}
+
+// defaultShutdown is the power-off command where the agent may use one without extra rights:
+// under WSL2 it asks Windows, which lets a signed-in user's processes shut down. Elsewhere it is
+// left empty, so the agent refuses until agent.yml names a command.
+func defaultShutdown() []string {
+	if !IsWSL() {
+		return nil
+	}
+	return []string{WindowsSystem32 + "/shutdown.exe", "/s", "/t", "30"}
+}
+
+// WindowsSystem32 is where WSL2 finds Windows programs when they are not on PATH, as for a
+// service started by systemd.
+const WindowsSystem32 = "/mnt/c/Windows/System32"
+
+// IsWSL reports whether this is a Linux system inside WSL2.
+func IsWSL() bool {
+	if goruntime.GOOS != "linux" {
+		return false
+	}
+	b, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	return err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft")
 }
 
 func defaultRuntime() string {
@@ -190,6 +242,9 @@ func (a Agent) Validate() error {
 		if p, err := netip.ParsePrefix(a.NetworkPoolV6); err != nil || !p.Addr().Is6() || p.Bits() > 48 || !p.Addr().IsPrivate() {
 			errs = append(errs, fmt.Errorf("network_pool_v6 must be a private IPv6 range of /48 or larger, got %q", a.NetworkPoolV6))
 		}
+	}
+	if p := a.Presence; p.GPUPercent < 0 || p.GPUPercent > 100 || p.ThrottleCPUs < 0 || p.Calm < 0 {
+		errs = append(errs, errors.New("presence needs gpu_percent between 0 and 100 and no negative throttle_cpus or calm"))
 	}
 	for _, d := range a.DNS {
 		if ip, err := netip.ParseAddr(d); err != nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {

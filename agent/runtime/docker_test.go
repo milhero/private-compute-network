@@ -135,3 +135,31 @@ func TestCombinedExecutorCapturesStderr(t *testing.T) {
 		t.Fatalf("got %q", out.String())
 	}
 }
+
+func TestThrottleAndRestore(t *testing.T) {
+	var calls []string
+	d := &Docker{}
+	d.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "ps" {
+			io.WriteString(stdout, "aaa 6\nbbb 1\nccc 0\n")
+		}
+		return nil
+	}
+	if err := d.Throttle(context.Background(), "j-1", 2); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"update --cpus 2 --cpu-shares 2 aaa", "update --cpus 1 --cpu-shares 2 bbb", "update --cpus 2 --cpu-shares 2 ccc"}
+	if strings.Join(calls[1:], "|") != strings.Join(want, "|") {
+		t.Fatalf("throttle: %q", calls)
+	}
+	calls = nil
+	d.Throttle(context.Background(), "j-1", 0)
+	want = []string{"update --cpus 6 --cpu-shares 1024 aaa", "update --cpus 1 --cpu-shares 1024 bbb", "update --cpus 0 --cpu-shares 1024 ccc"}
+	if strings.Join(calls[1:], "|") != strings.Join(want, "|") {
+		t.Fatalf("restore: %q", calls)
+	}
+	if !strings.Contains(strings.Join(RunArgs(RunSpec{JobID: "j", Image: "x", CPUs: 6}), " "), "--label pcn.cpus=6") {
+		t.Fatal("main container does not record its CPU limit")
+	}
+}

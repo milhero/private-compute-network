@@ -130,7 +130,7 @@ private struct WakeRow: View {
     private func hint(_ target: Device?) -> LocalizedStringResource {
         if model.wakeUnavailable { return "Not supported by this agent yet." }
         if !model.hubReachable { return "Needs the hub." }
-        guard let target else { return "No PC in this network." }
+        guard let target else { return "No device to wake. Set one up with pcn wake." }
         if target.online { return "\(target.name) is awake." }
         switch model.wakeRequest {
         case .sending: return "Sending…"

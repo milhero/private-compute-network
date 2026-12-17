@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/pki"
@@ -73,12 +74,14 @@ func (a *Agent) serveLocal(ctx context.Context) {
 func (a *Agent) localHandler(token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/local/status", a.localStatus)
+	mux.HandleFunc("POST /v1/local/presence", a.localPresence)
 	for _, route := range []string{
 		"GET /v1/devices",
 		"GET /v1/jobs",
 		"GET /v1/jobs/{id}/logs",
 		"GET /v1/events",
 		"POST /v1/devices/{name}/pause",
+		"POST /v1/devices/{name}/wake",
 		"POST /v1/jobs/{id}/cancel",
 	} {
 		mux.HandleFunc(route, a.forward)
@@ -117,12 +120,26 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 		Paused:       a.paused,
 		Blocked:      a.blocked,
 	}
+	if st.Blocked == "" {
+		st.Blocked = a.blockedBy
+	}
 	a.mu.Unlock()
 	st.Running = a.RunningJobs()
 	st.CacheUsed = api.Bytes(a.Cache.Usage())
 	st.CacheLimit = api.Bytes(a.Cache.Limit())
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(st)
+}
+
+// localPresence takes the desktop app's report about the signed-in user's session.
+func (a *Agent) localPresence(w http.ResponseWriter, r *http.Request) {
+	var rep presence.Report
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&rep); err != nil {
+		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid report")
+		return
+	}
+	a.SetPresenceReport(rep)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // forward passes a request to the hub with the agent's certificate and streams the answer back.

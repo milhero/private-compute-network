@@ -1,0 +1,165 @@
+// Package presence tells whether the machine belongs to the person at it right now: a game or
+// another heavy program of theirs runs, or someone is signed in. It looks at nothing more than
+// that: GPU load, program names, sessions, and what the desktop app reports.
+package presence
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/config"
+)
+
+// ReportTTL is how long a report from the desktop app counts.
+const ReportTTL = time.Minute
+
+// gpuSamples is how many samples in a row must be over the threshold; a single spike, such as a
+// video starting, does not block.
+const gpuSamples = 2
+
+// Report is what the desktop app tells the agent about the signed-in user's session.
+type Report struct {
+	// Fullscreen is set while a full-screen program, usually a game, is in front.
+	Fullscreen bool `json:"fullscreen"`
+	// Idle is how long since the last keyboard or mouse input.
+	Idle api.Duration `json:"idle"`
+}
+
+// Env reads the machine; tests replace it.
+type Env struct {
+	// GPU returns the busiest GPU's utilization in percent; ok is false without a readable GPU.
+	GPU func(ctx context.Context) (percent int, ok bool)
+	// Programs lists running program names and command lines, in lower case.
+	Programs func(ctx context.Context) ([]string, error)
+	// SignedIn reports whether someone has a session on the machine; known is false when that
+	// cannot be told.
+	SignedIn func(ctx context.Context) (in, known bool)
+	Now      func() time.Time
+}
+
+// State is one look at the machine.
+type State struct {
+	// Blocked says why the machine takes no new jobs, e.g. "gaming"; empty when free.
+	Blocked string
+	// InUse is set while someone is signed in or the desktop app reports activity.
+	InUse bool
+	// Known is false when it cannot be told whether someone uses the machine.
+	Known bool
+}
+
+// Monitor keeps the state between samples.
+type Monitor struct {
+	Cfg config.Presence
+	Env Env
+
+	mu       sync.Mutex
+	report   Report
+	reportAt time.Time
+	gpuHigh  int
+	busyAt   time.Time
+	reason   string
+}
+
+// New returns a monitor for this machine.
+func New(cfg config.Presence) *Monitor {
+	return &Monitor{Cfg: cfg, Env: SystemEnv()}
+}
+
+// SetReport stores a report from the desktop app.
+func (m *Monitor) SetReport(r Report) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.report, m.reportAt = r, m.now()
+}
+
+func (m *Monitor) now() time.Time {
+	if m.Env.Now != nil {
+		return m.Env.Now()
+	}
+	return time.Now()
+}
+
+// Check samples the machine. ownGPU is set while pcn itself runs a GPU job, whose load must not
+// block the machine.
+func (m *Monitor) Check(ctx context.Context, ownGPU bool) State {
+	raw := m.busy(ctx, ownGPU)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	if raw != "" {
+		m.busyAt, m.reason = now, raw
+	}
+	var st State
+	if !m.busyAt.IsZero() && now.Sub(m.busyAt) < max(m.Cfg.Calm.D(), time.Second) {
+		st.Blocked = m.reason
+	}
+	fresh := !m.reportAt.IsZero() && now.Sub(m.reportAt) < ReportTTL
+	if fresh {
+		st.InUse, st.Known = true, true
+	}
+	if m.Env.SignedIn != nil {
+		if in, known := m.Env.SignedIn(ctx); known {
+			st.InUse, st.Known = st.InUse || in, true
+		}
+	}
+	return st
+}
+
+// busy returns why the machine is busy at this moment, without the calm period.
+func (m *Monitor) busy(ctx context.Context, ownGPU bool) string {
+	m.mu.Lock()
+	rep, fresh := m.report, !m.reportAt.IsZero() && m.now().Sub(m.reportAt) < ReportTTL
+	m.mu.Unlock()
+	if m.Cfg.Fullscreen && fresh && rep.Fullscreen {
+		return "gaming"
+	}
+	if len(m.Cfg.Processes) > 0 && m.Env.Programs != nil {
+		if progs, err := m.Env.Programs(ctx); err == nil {
+			if p := matchProgram(m.Cfg.Processes, progs); p != "" {
+				return p + " running"
+			}
+		}
+	}
+	if m.Cfg.GPUPercent > 0 && !ownGPU && m.Env.GPU != nil {
+		pct, ok := m.Env.GPU(ctx)
+		m.mu.Lock()
+		if ok && pct > m.Cfg.GPUPercent {
+			m.gpuHigh++
+		} else {
+			m.gpuHigh = 0
+		}
+		high := m.gpuHigh >= gpuSamples
+		m.mu.Unlock()
+		if high {
+			return fmt.Sprintf("GPU busy (%d %%)", pct)
+		}
+	}
+	return ""
+}
+
+// matchProgram returns the first configured name that is running. A name matches a program
+// whose name is the same with or without ".exe", or, for a script like "train.py", any command
+// line that contains it.
+func matchProgram(names, progs []string) string {
+	for _, n := range names {
+		want := strings.ToLower(strings.TrimSpace(n))
+		if want == "" {
+			continue
+		}
+		bare := strings.TrimSuffix(want, ".exe")
+		if slices.ContainsFunc(progs, func(p string) bool {
+			if p == want || p == bare || p == bare+".exe" {
+				return true
+			}
+			return strings.Contains(want, ".") && !strings.HasSuffix(want, ".exe") && strings.Contains(p, want)
+		}) {
+			return n
+		}
+	}
+	return ""
+}

@@ -1,0 +1,110 @@
+package presence
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/config"
+)
+
+type fake struct {
+	now   time.Time
+	gpu   int
+	progs []string
+	in    bool
+	known bool
+}
+
+func (f *fake) env() Env {
+	return Env{
+		GPU:      func(context.Context) (int, bool) { return f.gpu, true },
+		Programs: func(context.Context) ([]string, error) { return f.progs, nil },
+		SignedIn: func(context.Context) (bool, bool) { return f.in, f.known },
+		Now:      func() time.Time { return f.now },
+	}
+}
+
+func cfg() config.Presence {
+	return config.Presence{GPUPercent: 40, Fullscreen: true, Processes: []string{"train.py", "Blender.exe"}, Calm: api.Duration(2 * time.Minute)}
+}
+
+func TestGPULoadBlocksAfterTwoSamplesAndCalmsDown(t *testing.T) {
+	f := &fake{now: time.Now(), gpu: 90}
+	m := &Monitor{Cfg: cfg(), Env: f.env()}
+	ctx := context.Background()
+	if st := m.Check(ctx, false); st.Blocked != "" {
+		t.Fatal("one spike blocked")
+	}
+	if st := m.Check(ctx, false); st.Blocked != "GPU busy (90 %)" {
+		t.Fatalf("blocked %q", st.Blocked)
+	}
+	f.gpu, f.now = 5, f.now.Add(time.Minute)
+	if st := m.Check(ctx, false); st.Blocked == "" {
+		t.Fatal("unblocked before the calm period")
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	if st := m.Check(ctx, false); st.Blocked != "" {
+		t.Fatalf("still blocked: %q", st.Blocked)
+	}
+	f.gpu = 99
+	m.Check(ctx, true)
+	if st := m.Check(ctx, true); st.Blocked != "" {
+		t.Fatal("pcn's own GPU job blocked the machine")
+	}
+}
+
+func TestProgramsAndFullscreen(t *testing.T) {
+	f := &fake{now: time.Now()}
+	m := &Monitor{Cfg: cfg(), Env: f.env()}
+	ctx := context.Background()
+	f.progs = []string{"bash", "python3 /home/me/train.py --epochs 3"}
+	if st := m.Check(ctx, false); st.Blocked != "train.py running" {
+		t.Fatalf("%q", st.Blocked)
+	}
+	f.progs, f.now = []string{"blender.exe"}, f.now.Add(time.Hour)
+	if st := m.Check(ctx, false); st.Blocked != "Blender.exe running" {
+		t.Fatalf("%q", st.Blocked)
+	}
+	f.progs, f.now = []string{"notepad.exe", "python3"}, f.now.Add(time.Hour)
+	if st := m.Check(ctx, false); st.Blocked != "" {
+		t.Fatalf("office work blocked: %q", st.Blocked)
+	}
+	m.SetReport(Report{Fullscreen: true})
+	if st := m.Check(ctx, false); st.Blocked != "gaming" || !st.InUse || !st.Known {
+		t.Fatalf("%+v", st)
+	}
+	f.now = f.now.Add(ReportTTL + 3*time.Minute)
+	if st := m.Check(ctx, false); st.Blocked != "" || st.InUse {
+		t.Fatalf("old report still counts: %+v", st)
+	}
+}
+
+func TestSignedIn(t *testing.T) {
+	f := &fake{now: time.Now(), known: true, in: true}
+	m := &Monitor{Cfg: cfg(), Env: f.env()}
+	if st := m.Check(context.Background(), false); !st.InUse || !st.Known {
+		t.Fatalf("%+v", st)
+	}
+	f.in, f.known = false, false
+	if st := m.Check(context.Background(), false); st.Known {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestMatchProgram(t *testing.T) {
+	for _, c := range []struct {
+		names, progs []string
+		want         string
+	}{
+		{[]string{"steam"}, []string{"steam.exe"}, "steam"},
+		{[]string{"python.exe"}, []string{"python"}, "python.exe"},
+		{[]string{"train.py"}, []string{"python3 train.py"}, "train.py"},
+		{[]string{"code"}, []string{"vscode-server"}, ""},
+	} {
+		if got := matchProgram(c.names, c.progs); got != c.want {
+			t.Errorf("%v in %v: %q", c.names, c.progs, got)
+		}
+	}
+}

@@ -24,7 +24,31 @@ type Fake struct {
 	RunFunc func(ctx context.Context, s RunSpec, out io.Writer) (int, error)
 	// ExecFunc simulates readiness checks. Default: success.
 	ExecFunc func(id string, cmd []string) int
-	next     int
+	// Throttled maps job IDs to their CPU limit while throttled.
+	Throttled map[string]float64
+	next      int
+}
+
+// Throttle implements Throttler.
+func (f *Fake) Throttle(ctx context.Context, jobID string, cpus float64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Throttled == nil {
+		f.Throttled = map[string]float64{}
+	}
+	if cpus > 0 {
+		f.Throttled[jobID] = cpus
+	} else {
+		delete(f.Throttled, jobID)
+	}
+	return nil
+}
+
+// ThrottledCPUs returns a job's CPU limit while throttled, 0 otherwise.
+func (f *Fake) ThrottledCPUs(jobID string) float64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Throttled[jobID]
 }
 
 // NewFake creates an empty fake runtime.

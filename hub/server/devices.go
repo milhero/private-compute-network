@@ -91,6 +91,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		resp.Cancel = append(resp.Cancel, cancel...)
 	}
+	resp.Shutdown = s.Store.ShutdownAsked(id.Name)
 	if d, err := s.Store.Device(id.Name); err == nil {
 		resp.Paused = d.Paused
 		s.Events.Publish(api.Event{Type: api.EventDevice, At: time.Now().UTC(), Device: &d})

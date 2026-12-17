@@ -14,6 +14,7 @@ import (
 	"github.com/milhero/private-compute-network/hub/blobs"
 	"github.com/milhero/private-compute-network/hub/sched"
 	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/hub/wol"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
 
@@ -27,6 +28,7 @@ type Server struct {
 	CA     *pki.CA
 	Sched  *sched.Scheduler
 	Events *Broker
+	Waker  *wol.Waker
 	Log    *slog.Logger
 	// LeasePoll can be shortened in tests.
 	LeasePoll time.Duration
@@ -37,8 +39,10 @@ type Server struct {
 // New wires a server; it also becomes the scheduler's notifier.
 func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server {
 	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute)}
+	s.Waker = &wol.Waker{Store: st}
 	s.Sched = sched.New(st, s, log)
 	s.Sched.BlobSize = bl.Size
+	s.Sched.WakeDevice = s.autoWake
 	return s
 }
 
@@ -67,6 +71,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /v1/devices", s.auth(any, s.listDevices))
 	mux.Handle("POST /v1/devices/{name}/pause", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.pauseDevice))
+	mux.Handle("POST /v1/devices/{name}/wake", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.wakeDevice))
+	mux.Handle("PUT /v1/devices/{name}/wake", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.setWake))
 
 	mux.Handle("POST /v1/jobs", s.auth(submit, s.submit))
 	mux.Handle("GET /v1/jobs", s.auth(any, s.listJobs))

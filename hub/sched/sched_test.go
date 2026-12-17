@@ -147,17 +147,128 @@ func TestDecideHoldsOnlyForClearlyFasterBusyDevice(t *testing.T) {
 			{Device: "vps", Eligible: true, Finish: api.Duration(freeFinish), Run: api.Duration(freeFinish)},
 		}}
 	}
-	if _, _, ok := decide(est(2*time.Minute, 10*time.Minute), time.Minute); ok {
+	if d := decide(est(2*time.Minute, 10*time.Minute), time.Minute); d.device != "" {
 		t.Fatal("did not wait for a much faster busy device")
 	}
-	if name, run, ok := decide(est(9*time.Minute, 10*time.Minute), time.Minute); !ok || name != "vps" || run != 10*time.Minute {
-		t.Fatalf("waited for a barely faster device: %s %v", name, ok)
+	if d := decide(est(9*time.Minute, 10*time.Minute), time.Minute); d.device != "vps" || d.run != 10*time.Minute {
+		t.Fatalf("waited for a barely faster device: %+v", d)
 	}
-	if name, _, ok := decide(est(2*time.Minute, 10*time.Minute), HoldMax+time.Second); !ok || name != "vps" {
+	if d := decide(est(2*time.Minute, 10*time.Minute), HoldMax+time.Second); d.device != "vps" {
 		t.Fatal("held a job longer than HoldMax")
 	}
-	if _, _, ok := decide(api.Estimate{Devices: []api.DeviceEstimate{{Device: "pc", Eligible: true, Busy: true}}}, time.Hour); ok {
+	if d := decide(api.Estimate{Devices: []api.DeviceEstimate{{Device: "pc", Eligible: true, Busy: true}}}, time.Hour); d.device != "" {
 		t.Fatal("assigned to a busy device")
+	}
+}
+
+func TestDecideWakesOnlyWhenItPaysOff(t *testing.T) {
+	est := func(sleeping, awake time.Duration) api.Estimate {
+		return api.Estimate{Devices: []api.DeviceEstimate{
+			{Device: "pc", Eligible: true, Wake: api.Duration(90 * time.Second), Finish: api.Duration(sleeping)},
+			{Device: "vps", Eligible: true, Finish: api.Duration(awake), Run: api.Duration(awake)},
+		}}
+	}
+	if d := decide(est(5*time.Minute, 20*time.Minute), time.Minute); d.wake != "pc" || d.device != "" {
+		t.Fatalf("did not wake for a large gain: %+v", d)
+	}
+	if d := decide(est(5*time.Minute, 6*time.Minute), time.Minute); d.wake != "" || d.device != "vps" {
+		t.Fatalf("woke for a small gain: %+v", d)
+	}
+	if d := decide(est(5*time.Minute, 20*time.Minute), HoldMax+time.Second); d.wake != "" || d.device != "vps" {
+		t.Fatalf("kept waiting for a device that did not come up: %+v", d)
+	}
+	only := api.Estimate{Devices: []api.DeviceEstimate{{Device: "pc", Eligible: true, Wake: api.Duration(time.Minute), Finish: api.Duration(3 * time.Minute)}}}
+	if d := decide(only, time.Hour); d.wake != "pc" {
+		t.Fatalf("did not wake the only device that fits: %+v", d)
+	}
+}
+
+func TestPassWakesSleepingDeviceAndShutsItDownWhenIdle(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	now := time.Now()
+	st.Now = func() time.Time { return now }
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	hb := api.Heartbeat{Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}}
+	st.ApplyHeartbeat("pc", hb)
+	mac, auto := "aa:bb:cc:dd:ee:ff", true
+	if err := st.SetWake("pc", api.WakeSettings{MAC: &mac, Auto: &auto}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour) // the PC went to sleep long ago
+	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var woke []string
+	s.WakeDevice = func(name, _ string) {
+		woke = append(woke, name)
+		st.MarkWoken(name)
+	}
+	spec := api.JobSpec{Project: "p", Name: "j", Run: "true"}
+	spec.ApplyDefaults()
+	j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
+	s.Pass()
+	s.Pass()
+	if len(woke) != 1 {
+		t.Fatalf("woke %v, want once", woke)
+	}
+	// The PC comes up 70 s later and takes the job; the boot time is measured.
+	now = now.Add(70 * time.Second)
+	st.ApplyHeartbeat("pc", hb)
+	s.Pass()
+	got, _ := st.Job(j.ID)
+	d, _ := st.Device("pc")
+	if got.Device != "pc" || d.Wake.BootTime.D() != 70*time.Second || !d.Wake.ByHub {
+		t.Fatalf("job on %q, wake %+v", got.Device, d.Wake)
+	}
+	st.Start(got.ID, "pc", got.LeaseGen)
+	now = now.Add(10 * time.Minute)
+	hb.Running = map[string]int64{got.ID: got.LeaseGen}
+	st.ApplyHeartbeat("pc", hb)
+	if _, err := st.Finish(got.ID, "pc", api.FinishReport{LeaseGen: got.LeaseGen, State: api.JobSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	hb.Running = nil
+	st.ApplyHeartbeat("pc", hb)
+	s.Pass()
+	if st.ShutdownAsked("pc") {
+		t.Fatal("asked to shut down right after the job")
+	}
+	now = now.Add(api.DefaultIdleOff + time.Minute)
+	st.ApplyHeartbeat("pc", hb)
+	s.Pass()
+	if !st.ShutdownAsked("pc") {
+		t.Fatal("idle woken PC not asked to shut down")
+	}
+	// While it shuts down it takes no new job.
+	j2, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
+	s.Pass()
+	if got, _ := st.Job(j2.ID); got.State != api.JobQueued {
+		t.Fatalf("job assigned to a PC that shuts down: %s", got.State)
+	}
+	st.Cancel(j2.ID)
+	// Once it is gone the hub forgets it woke it.
+	now = now.Add(time.Minute)
+	s.Pass()
+	if d, _ := st.Device("pc"); d.Wake.ByHub || st.ShutdownAsked("pc") {
+		t.Fatalf("still marked woken: %+v", d.Wake)
+	}
+}
+
+func TestPassLeavesMachinesInUseOn(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	now := time.Now()
+	st.Now = func() time.Time { return now }
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	mac := "aa:bb:cc:dd:ee:ff"
+	st.SetWake("pc", api.WakeSettings{MAC: &mac})
+	st.MarkWoken("pc")
+	now = now.Add(time.Minute)
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64", InUse: true})
+	now = now.Add(time.Hour)
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64"})
+	New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).Pass()
+	if st.ShutdownAsked("pc") {
+		t.Fatal("shut down a machine someone used")
 	}
 }
 
@@ -222,5 +333,38 @@ func TestHistoryCountsOnlyRunsSplitTheSameWay(t *testing.T) {
 	}
 	if h, _ := st.History("p", "j", 4, 20); len(h) != 2 {
 		t.Fatalf("runs in four parts: %d", len(h))
+	}
+}
+
+func TestPassGivesUpWhenDeviceStaysOn(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	now := time.Now()
+	st.Now = func() time.Time { return now }
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	mac := "aa:bb:cc:dd:ee:ff"
+	st.SetWake("pc", api.WakeSettings{MAC: &mac})
+	st.MarkWoken("pc")
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64"})
+	st.AskShutdown("pc")
+	now = now.Add(ShutdownGrace + time.Second)
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64"})
+	New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).Pass()
+	if d, _ := st.Device("pc"); d.Wake.ByHub || st.ShutdownAsked("pc") {
+		t.Fatalf("still waiting for a shutdown that did not come: %+v", d.Wake)
+	}
+}
+
+func TestNewJobClearsShutdownRequest(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	mac := "aa:bb:cc:dd:ee:ff"
+	st.SetWake("pc", api.WakeSettings{MAC: &mac})
+	st.MarkWoken("pc")
+	st.AskShutdown("pc")
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64", Running: map[string]int64{"j-1": 1}})
+	if st.ShutdownAsked("pc") {
+		t.Fatal("a busy device keeps its shutdown request")
 	}
 }

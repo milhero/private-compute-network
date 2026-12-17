@@ -40,6 +40,7 @@ func (a *App) topCmd() *cobra.Command {
 type topSource interface {
 	Load(ctx context.Context) topData
 	Pause(ctx context.Context, device string, mode api.PauseMode) error
+	Wake(ctx context.Context, device string) error
 	Cancel(ctx context.Context, job string) error
 	LogTail(ctx context.Context, job string, lines int) (string, error)
 }
@@ -67,6 +68,11 @@ func (h hubSource) Load(ctx context.Context) topData {
 
 func (h hubSource) Pause(ctx context.Context, device string, mode api.PauseMode) error {
 	_, err := h.c.Pause(ctx, device, mode)
+	return err
+}
+
+func (h hubSource) Wake(ctx context.Context, device string) error {
+	_, err := h.c.Wake(ctx, device)
 	return err
 }
 
@@ -191,6 +197,17 @@ func (m topModel) key(k string) (tea.Model, tea.Cmd) {
 			mode, what = api.PauseOff, "resumed "+d.Name
 		}
 		return m, m.act(what, func(ctx context.Context) error { return m.src.Pause(ctx, d.Name, mode) })
+	case "w":
+		d, ok := m.selectedDevice()
+		switch {
+		case !ok:
+		case d.Online:
+			m.status = d.Name + " is awake"
+		case d.Wake == nil:
+			m.status = d.Name + " cannot be woken; set it up with pcn wake " + d.Name + " --mac ..."
+		default:
+			return m, m.act("woke "+d.Name+", usually up in "+short(d.Wake.BootTime.D()), func(ctx context.Context) error { return m.src.Wake(ctx, d.Name) })
+		}
 	case "c":
 		if j, ok := m.selectedJob(); ok && !j.State.Terminal() {
 			m.confirm = j.ID
@@ -316,7 +333,7 @@ func (m topModel) render() string {
 	case m.status != "":
 		b.WriteString(stText.Render(m.status) + "\n")
 	}
-	b.WriteString(stDim.Render("tab devices/jobs  ↑↓ select  p pause after job  P pause now  r resume  c cancel  enter log  q quit"))
+	b.WriteString(stDim.Render("tab devices/jobs  ↑↓ select  p pause after job  P pause now  r resume  w wake  c cancel  enter log  q quit"))
 	return b.String()
 }
 

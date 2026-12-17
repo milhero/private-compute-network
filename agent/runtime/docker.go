@@ -166,7 +166,8 @@ func ServiceArgs(s ServiceSpec) []string {
 	if cpus <= 0 {
 		cpus = 1
 	}
-	args = append(args, "--cpus", strconv.FormatFloat(cpus, 'f', -1, 64))
+	c := strconv.FormatFloat(cpus, 'f', -1, 64)
+	args = append(args, "--cpus", c, "--label", LabelCPUs+"="+c)
 	for _, t := range s.Tmpfs {
 		args = append(args, "--tmpfs", t+":rw,noexec,nosuid,nodev")
 	}
@@ -222,6 +223,7 @@ func RunArgs(s RunSpec) []string {
 	if s.CPUs > 0 {
 		args = append(args, "--cpus", strconv.FormatFloat(s.CPUs, 'f', -1, 64))
 	}
+	args = append(args, "--label", LabelCPUs+"="+strconv.FormatFloat(max(s.CPUs, 0), 'f', -1, 64))
 	if s.Memory > 0 {
 		m := strconv.FormatInt(s.Memory, 10)
 		args = append(args, "--memory", m, "--memory-swap", m)
@@ -327,6 +329,35 @@ func (d *Docker) remove(ctx context.Context, filter string) (int, error) {
 		n += len(list)
 	}
 	return n, nil
+}
+
+// Throttle implements Throttler with docker update. CPU weight 2 is the lowest Docker allows; it
+// only matters against other containers, the CPU limit is what leaves cores to a game.
+func (d *Docker) Throttle(ctx context.Context, jobID string, cpus float64) error {
+	out, err := d.out(ctx, "ps", "--quiet", "--filter", "label="+LabelJob+"="+jobID, "--format", "{{.ID}} {{.Label \""+LabelCPUs+"\"}}")
+	if err != nil || out == "" {
+		return err
+	}
+	var errs []error
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		own := 0.0
+		if len(f) > 1 {
+			own, _ = strconv.ParseFloat(f[1], 64)
+		}
+		limit, weight := own, "1024"
+		if cpus > 0 {
+			limit, weight = cpus, "2"
+			if own > 0 && own < cpus {
+				limit = own
+			}
+		}
+		errs = append(errs, d.CLI(ctx, nil, nil, "update", "--cpus", strconv.FormatFloat(limit, 'f', -1, 64), "--cpu-shares", weight, f[0]))
+	}
+	return errors.Join(errs...)
 }
 
 func (d *Docker) RemoveJob(ctx context.Context, jobID string) error {

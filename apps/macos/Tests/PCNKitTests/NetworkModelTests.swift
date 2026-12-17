@@ -134,16 +134,18 @@ struct NetworkModelTests {
         #expect(model.sortedDevices.map(\.name) == ["macbook-pro", "desktop-pc", "vps"])
     }
 
-    @Test func wakeTargetSkipsThisMacAndServers() async {
+    @Test func wakeTargetOffersOnlyWakeableDevicesButThisMac() async {
         await backend.set(status: .success(status()))
         await backend.set(devices: .success([
-            Device(name: "vps", tags: ["vps"]), Device(name: "macbook-pro"), Device(name: "desktop-pc"), Device(name: "nas"),
+            Device(name: "vps", tags: ["vps"]), Device(name: "macbook-pro", wakeable: true),
+            Device(name: "desktop-pc", wakeable: true), Device(name: "nas", wakeable: true), Device(name: "laptop"),
         ]))
         let model = model()
         await model.refresh()
         #expect(model.wakeTarget(preferred: nil)?.name == "desktop-pc")
         #expect(model.wakeTarget(preferred: "nas")?.name == "nas")
         #expect(model.wakeTarget(preferred: "gone")?.name == "desktop-pc")
+        #expect(model.wakeTarget(preferred: "laptop")?.name == "desktop-pc")
     }
 
     @Test func missingWakeRouteMarksWakeUnavailable() async {

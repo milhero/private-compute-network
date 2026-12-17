@@ -32,7 +32,7 @@ struct MockWorld {
                    version: "0.2.0", lastSeen: now),
             Device(name: Self.pc, os: "linux", arch: "amd64", online: false,
                    limits: .init(maxJobs: 3, cpus: 16, memory: ByteCount(32 << 30), gpu: true),
-                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600)),
+                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600), wakeable: true),
             Device(name: Self.thisMac, os: "darwin", arch: "arm64", online: true, paused: paused, blocked: blockedReason,
                    limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(16 << 30)),
                    load: .init(cpuPercent: 12, memFree: ByteCount(9 << 30), memTotal: ByteCount(16 << 30)),

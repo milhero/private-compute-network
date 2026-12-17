@@ -20,6 +20,7 @@ struct DecodingTests {
         #expect(device.load.memTotal == ByteCount(34_359_738_368))
         #expect(device.running == ["j-abcdefghij"])
         #expect(device.version == "0.2.0")
+        #expect(device.wakeable)
         let lastSeen = try #require(device.lastSeen)
         #expect(abs(lastSeen.timeIntervalSince1970 - 1_797_538_683.123_456_789) < 0.001)
     }
@@ -33,6 +34,7 @@ struct DecodingTests {
         #expect(device.running.isEmpty)
         #expect(device.lastSeen == nil)
         #expect(!device.isVPS)
+        #expect(!device.wakeable)
     }
 
     @Test func deviceWithoutNameFails() {

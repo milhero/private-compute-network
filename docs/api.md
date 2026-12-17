@@ -40,6 +40,8 @@ submitters without the client role see only jobs they submitted or that run on t
 | POST | `/v1/jobs/report-local` | client, submit | `LocalReport` | `Job` |
 | POST | `/v1/estimate` | client, observer, submit | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
 | POST | `/v1/devices/{name}/pause` | client, observer | `PauseRequest` | `Device` |
+| POST | `/v1/devices/{name}/wake` | client, observer | none | `Device`; sends Wake-on-LAN unless the device is online. `409 not_wakeable` without a MAC address |
+| PUT | `/v1/devices/{name}/wake` | client; observer only `auto` | `WakeSettings` | `Device` |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |
 
@@ -59,6 +61,7 @@ An agent may only act on jobs leased to it. Every lease carries a generation; a 
 
 - Agents send a heartbeat every 10 s. A device without heartbeat for 30 s is offline; its jobs are requeued after 45 s, at most 3 attempts, then `lost`.
 - An assigned job not started within 30 s goes back to the queue.
+- A heartbeat carries `in_use` while someone is signed in at the device; its answer carries `shutdown` when the hub woke the device and it sat idle (see [power.md](power.md)).
 
 ## Local API (desktop apps)
 
@@ -75,8 +78,9 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | GET | `/v1/jobs/{id}/logs?offset=&follow=1` | text (forwarded) |
 | GET | `/v1/events` | SSE (forwarded) |
 | POST | `/v1/devices/{name}/pause` | `Device` (forwarded) |
-| POST | `/v1/devices/{name}/wake` | `204` (forwarded, available from stage 4) |
+| POST | `/v1/devices/{name}/wake` | `Device` (forwarded) |
 | POST | `/v1/jobs/{id}/cancel` | `Job` (forwarded) |
+| POST | `/v1/local/presence` | `204`; body `{"fullscreen": bool, "idle": "90s"}`, the desktop app's view of the signed-in session, valid for a minute (see [power.md](power.md)) |
 
 `LocalStatus`: `{"device": string, "agent_version": string, "hub_reachable": bool, "paused": PauseMode, "blocked": string, "power": "ac" | "battery" | "", "running": [Job], "cache_used": int, "cache_limit": int}`.
 

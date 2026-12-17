@@ -27,7 +27,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/testhub"
 )
 
-func startAgent(t *testing.T, id config.Identity, fake *runtime.Fake) (stop func()) {
+func startAgent(t *testing.T, id config.Identity, fake *runtime.Fake, opts ...func(*Agent)) (stop func()) {
 	t.Helper()
 	cfg := config.AgentDefaults()
 	cfg.Hub, cfg.Name = id.Hub, id.Name
@@ -41,6 +41,9 @@ func startAgent(t *testing.T, id config.Identity, fake *runtime.Fake) (stop func
 	fake.Images["pcn-toolbox/base:local"] = true
 	r := &runner.Runner{RT: fake, Cache: ch, JobsDir: filepath.Join(t.TempDir(), "jobs"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	a := &Agent{Cfg: cfg, ID: id, Client: c, Runner: r, Cache: ch, Log: r.Log, Version: "test", ConfigDir: id.Dir}
+	for _, o := range opts {
+		o(a)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { a.Run(ctx); close(done) }()

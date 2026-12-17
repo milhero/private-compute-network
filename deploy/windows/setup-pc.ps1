@@ -1,0 +1,106 @@
+<#
+.SYNOPSIS
+Prepares a Windows PC for pcn: keeps the WSL2 distribution with the agent running from boot,
+turns on Wake-on-LAN on the wired network card and prints what the hub needs to wake the PC.
+
+.DESCRIPTION
+Run in an elevated PowerShell. Safe to run again. The agent itself is installed inside WSL2 with
+deploy/linux/install-agent.sh (see docs/setup.md); systemd must be enabled in that distribution
+so the agent starts with it.
+
+The scheduled task runs as your Windows user whether or not you are signed in, so Windows asks
+for your password once to store it with the task.
+
+.PARAMETER Distro
+The WSL2 distribution that runs Docker and pcn-agent.
+
+.PARAMETER Adapter
+Name of the network adapter to wake on. Default: the wired adapter that is up.
+
+.PARAMETER SkipTask
+Do not create or update the boot task.
+#>
+[CmdletBinding()]
+param(
+    [string]$Distro = "Ubuntu",
+    [string]$Adapter = "",
+    [switch]$SkipTask
+)
+$ErrorActionPreference = "Stop"
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { throw "Run this in an elevated PowerShell (Run as administrator)." }
+
+# 1. WSL2 and the distribution.
+$distros = (wsl.exe --list --quiet) -replace "`0", "" | Where-Object { $_.Trim() -ne "" } | ForEach-Object { $_.Trim() }
+if ($distros -notcontains $Distro) {
+    throw "WSL distribution '$Distro' not found. Installed: $($distros -join ', '). Pass -Distro NAME."
+}
+$systemd = wsl.exe -d $Distro --exec sh -c "grep -Eqs '^[[:space:]]*systemd[[:space:]]*=[[:space:]]*true' /etc/wsl.conf && echo yes || echo no"
+if ($systemd.Trim() -ne "yes") {
+    Write-Warning "systemd is not enabled in $Distro. Add to /etc/wsl.conf:`n  [boot]`n  systemd=true`nthen run: wsl --shutdown"
+}
+$agent = wsl.exe -d $Distro --exec sh -c "command -v pcn-agent >/dev/null && echo yes || echo no"
+if ($agent.Trim() -ne "yes") {
+    Write-Warning "pcn-agent is not installed in $Distro yet; see deploy/linux/install-agent.sh."
+}
+
+# 2. Keep the distribution running from boot. A process that never ends keeps WSL from stopping
+#    the virtual machine; systemd inside it starts Docker and pcn-agent.
+$taskName = "pcn WSL at boot"
+if (-not $SkipTask) {
+    $user = "$env:USERDOMAIN\$env:USERNAME"
+    $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wsl.exe" -Argument "-d $Distro --exec sleep infinity"
+    $trigger = New-ScheduledTaskTrigger -AtStartup
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    $cred = Get-Credential -UserName $user -Message "Your Windows password, stored with the task '$taskName' so WSL starts before you sign in"
+    $plain = $cred.GetNetworkCredential().Password
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
+        -User $user -Password $plain -RunLevel Limited -Force | Out-Null
+    $plain = $null
+    Write-Host "Task '$taskName' registered: starts $Distro at boot."
+}
+
+# 3. Wake-on-LAN on the wired adapter.
+if ($Adapter -eq "") {
+    $nic = Get-NetAdapter -Physical | Where-Object { $_.Status -eq "Up" -and $_.MediaType -eq "802.3" } | Select-Object -First 1
+} else {
+    $nic = Get-NetAdapter -Name $Adapter
+}
+if (-not $nic) { throw "No wired network adapter that is up. Pass -Adapter NAME." }
+try {
+    Set-NetAdapterPowerManagement -Name $nic.Name -WakeOnMagicPacket Enabled -ErrorAction Stop
+} catch {
+    Write-Warning "Could not enable wake on magic packet through Windows: $($_.Exception.Message)"
+}
+foreach ($prop in Get-NetAdapterAdvancedProperty -Name $nic.Name) {
+    if ($prop.DisplayName -match "Magic Packet|Wake on LAN|Shutdown Wake") {
+        $on = $prop.ValidDisplayValues | Where-Object { $_ -match "^(Enabled|Aktiviert|On|Ein)$" } | Select-Object -First 1
+        if ($on -and $prop.DisplayValue -ne $on) {
+            Set-NetAdapterAdvancedProperty -Name $nic.Name -DisplayName $prop.DisplayName -DisplayValue $on
+            Write-Host "Set '$($prop.DisplayName)' to $on on $($nic.Name)."
+        }
+    }
+}
+
+# 4. What the hub needs.
+$ip = Get-NetIPAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -ne "WellKnown" } | Select-Object -First 1
+$mac = $nic.MacAddress -replace "-", ":"
+$broadcast = ""
+if ($ip) {
+    $bytes = $ip.IPAddress.Split(".") | ForEach-Object { [int]$_ }
+    $addr = ($bytes[0] -shl 24) -bor ($bytes[1] -shl 16) -bor ($bytes[2] -shl 8) -bor $bytes[3]
+    $mask = if ($ip.PrefixLength -eq 0) { 0 } else { (-bnot 0) -shl (32 - $ip.PrefixLength) }
+    $b = ($addr -bor (-bnot $mask)) -band 0xFFFFFFFF
+    $broadcast = "{0}.{1}.{2}.{3}" -f (($b -shr 24) -band 255), (($b -shr 16) -band 255), (($b -shr 8) -band 255), ($b -band 255)
+}
+Write-Host ""
+Write-Host "Adapter:   $($nic.Name) ($($nic.InterfaceDescription))"
+Write-Host "MAC:       $mac"
+if ($broadcast) { Write-Host "Broadcast: $broadcast" }
+Write-Host ""
+Write-Host "On a machine with the admin client, tell the hub how to wake this PC:"
+Write-Host "  pcn wake <device name> --mac $mac $(if ($broadcast) { "--broadcast $broadcast" })"
+Write-Host "Check the BIOS setting for Wake-on-LAN (often 'Power On By PCI-E') if waking does not work."

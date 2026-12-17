@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/milhero/private-compute-network/agent/cache"
 	"github.com/milhero/private-compute-network/agent/daemon"
+	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
@@ -188,7 +190,8 @@ func run() error {
 	a := &daemon.Agent{
 		Cfg: s.cfg, ID: s.id, Client: s.client, Runner: s.runner, Cache: s.cache, Log: s.log,
 		Version: version.Version, ConfigDir: s.paths.Config, Load: probe.Read,
-		Score: daemon.Benchmark(300 * time.Millisecond),
+		Score:    daemon.Benchmark(300 * time.Millisecond),
+		Presence: presence.New(s.cfg.Presence),
 	}
 	s.log.Info("agent starting", "device", s.cfg.Name, "hub", s.cfg.Hub, "version", version.Version)
 	return a.Run(ctx)
@@ -230,10 +233,37 @@ func checkCmd() *cobra.Command {
 			default:
 				fmt.Println("isolation: ok,", why)
 			}
+			printPresence(ctx, s.cfg.Presence)
 			if !ok {
 				return errors.New("some checks failed")
 			}
 			return nil
 		},
+	}
+}
+
+// printPresence shows what the agent sees of the person at the machine.
+func printPresence(ctx context.Context, cfg config.Presence) {
+	env := presence.SystemEnv()
+	gpu := "off"
+	if cfg.GPUPercent > 0 {
+		if pct, ok := env.GPU(ctx); ok {
+			gpu = fmt.Sprintf("%d %% now, blocks above %d %%", pct, cfg.GPUPercent)
+		} else {
+			gpu = "no NVIDIA GPU found"
+		}
+	}
+	fmt.Println("gpu:      ", gpu)
+	signed := "cannot tell, so the hub never shuts this machine down"
+	if env.SignedIn != nil {
+		if in, known := env.SignedIn(ctx); known {
+			signed = map[bool]string{true: "someone is signed in", false: "nobody is signed in"}[in]
+		}
+	}
+	fmt.Println("presence: ", signed)
+	if len(cfg.Shutdown) == 0 {
+		fmt.Println("shutdown:  none set, the hub cannot power this machine off")
+	} else {
+		fmt.Println("shutdown: ", strings.Join(cfg.Shutdown, " "))
 	}
 }
