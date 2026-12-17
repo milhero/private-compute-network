@@ -299,3 +299,39 @@ def test_merge_jobs_prefers_final_state() -> None:
         "c": "assigned",
     }
     assert merge_jobs(recent, later)["a"].state == "succeeded"
+
+
+def test_surface_report_and_watch() -> None:
+    from pcnlib.model import SurfaceReport, SurfaceWatch
+
+    data = {
+        "checked": "2026-12-17T10:00:00Z",
+        "targets": [
+            {
+                "name": "vps",
+                "from": "hub",
+                "expect": [22],
+                "addresses": [
+                    {"ip": "198.51.100.7", "open": [22, 3001, "x", 0], "unexpected": [3001]}
+                ],
+            },
+            "junk",
+        ],
+        "changes": ["vps IPv4: port 3001 now open (not expected)"],
+        "unexpected": 1,
+    }
+    r = SurfaceReport.from_json(data)
+    assert r.targets[0].addresses[0].open == (22, 3001)
+    assert r.problem and r.failed == []
+    assert r.attributes()["targets"]["vps"]["unexpected"] == {"198.51.100.7": [3001]}
+
+    watch = SurfaceWatch()
+    assert watch.update(None) == []
+    assert watch.update(r) == []  # baseline
+    assert watch.update(r) == []  # same check
+    later = SurfaceReport.from_json({**data, "checked": "2026-12-17T16:00:00Z"})
+    [(event, payload)] = watch.update(later)
+    assert event == "pcn_surface_changed" and payload["unexpected"] == 1
+    quiet = SurfaceReport.from_json({**data, "checked": "2026-12-17T22:00:00Z", "changes": []})
+    assert watch.update(quiet) == []
+    assert SurfaceReport.from_json({}).checked is None

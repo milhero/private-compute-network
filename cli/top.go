@@ -63,6 +63,9 @@ func (h hubSource) Load(ctx context.Context) topData {
 	if d.Jobs, err = h.c.Jobs(ctx, client.JobQuery{Limit: 40}); err != nil {
 		d.Err = err
 	}
+	if r, err := h.c.Surface(ctx); err == nil {
+		d.Surface = &r
+	}
 	return d
 }
 
@@ -96,6 +99,7 @@ type topData struct {
 	Health  *api.Health
 	Devices []api.Device
 	Jobs    []api.Job
+	Surface *api.SurfaceReport
 	Err     error
 }
 
@@ -360,11 +364,42 @@ func (m topModel) header(now time.Time) string {
 		fmt.Sprintf("%d running", h.Running),
 		fmt.Sprintf("%d queued", h.Queued),
 	}
+	if s := surfaceStatus(m.data.Surface, now); s != "" {
+		parts = append(parts, s)
+	}
 	line := title + "  " + strings.Join(parts, stDim.Render(" · ")) + "  " + clock
 	if m.data.Err != nil {
 		line += "  " + stWarn.Render(m.data.Err.Error())
 	}
 	return line
+}
+
+// surfaceStatus sums up the last attack surface check in a few words.
+func surfaceStatus(r *api.SurfaceReport, now time.Time) string {
+	switch {
+	case r == nil || (r.Checked.IsZero() && !r.Running && len(r.Targets) == 0):
+		return ""
+	case r.Running:
+		return stDim.Render("surface: checking...")
+	case r.Checked.IsZero():
+		return stDim.Render("surface: not checked yet")
+	}
+	age := stDim.Render(", checked " + short(now.Sub(r.Checked)) + " ago")
+	failed := 0
+	for _, t := range r.Targets {
+		if t.Error != "" {
+			failed++
+		}
+	}
+	switch {
+	case r.Unexpected == 1:
+		return stBad.Render("surface: 1 unexpected open port") + age
+	case r.Unexpected > 1:
+		return stBad.Render(fmt.Sprintf("surface: %d unexpected open ports", r.Unexpected)) + age
+	case failed > 0:
+		return stWarn.Render("surface: check incomplete") + age
+	}
+	return stOK.Render("surface ok") + age
 }
 
 func (m topModel) cursor(area focusArea, i int) string {

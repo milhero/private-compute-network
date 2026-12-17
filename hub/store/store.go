@@ -55,6 +55,14 @@ ALTER TABLE jobs ADD COLUMN toolbox_version TEXT NOT NULL DEFAULT '';
 ALTER TABLE jobs ADD COLUMN attestation BLOB;
 `
 
+// schemaV6 keeps the attack surface checks.
+const schemaV6 = `
+CREATE TABLE surface (
+    checked INTEGER PRIMARY KEY,
+    report  TEXT NOT NULL
+);
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -104,7 +112,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

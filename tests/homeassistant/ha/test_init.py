@@ -290,3 +290,86 @@ async def test_events_for_jobs_beyond_the_recent_list(hass: HomeAssistant, hub: 
     assert {e.data["label"] for e in finished} >= {"e2e 1/64", "e2e 64/64"}
     lookups = [r for r in hub.requests if r[1].startswith("/v1/jobs/p")]
     assert len(lookups) == 14
+
+
+def surface(checked: str, open_ports: list[int], changes: list[str]) -> dict[str, Any]:
+    unexpected = [p for p in open_ports if p not in (22, 443)]
+    return {
+        "checked": checked,
+        "next": "2026-12-17T16:00:00Z",
+        "targets": [
+            {
+                "name": "vps",
+                "from": "hub",
+                "expect": [22, 443],
+                "addresses": [
+                    {"ip": "198.51.100.7", "open": open_ports, "unexpected": unexpected or None}
+                ],
+            },
+            {
+                "name": "home",
+                "from": "vps",
+                "expect": [],
+                "addresses": [],
+                "error": "device vps is offline",
+            },
+        ],
+        "devices": ["homeassistant", "mac", "pc"],
+        "changes": changes,
+        "unexpected": len(unexpected),
+    }
+
+
+async def test_attack_surface(hass: HomeAssistant, hub: FakeHub) -> None:
+    populate(hub)
+    hub.surface = surface(
+        "2026-12-17T10:00:00Z", [22, 443], ["home: check failed: device vps is offline"]
+    )
+    entry = await enroll(hass, hub)
+    coordinator = entry.runtime_data
+    changed = async_capture_events(hass, "pcn_surface_changed")
+
+    sensor = hass.states.get("sensor.pcn_hub_unexpected_open_ports")
+    assert sensor.state == "0"
+    assert sensor.attributes["targets"]["vps"]["open"] == {"198.51.100.7": [22, 443]}
+    assert sensor.attributes["failed"] == ["home"]
+    # A failed target is a problem too, but the report from before the start fires no event.
+    assert state(hass, "binary_sensor.pcn_hub_attack_surface") == STATE_ON
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert changed == []
+
+    # Someone opens a test port on the server.
+    hub.surface = surface(
+        "2026-12-17T16:00:00Z", [22, 443, 3001], ["vps IPv4: port 3001 now open (not expected)"]
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert state(hass, "sensor.pcn_hub_unexpected_open_ports") == "1"
+    assert len(changed) == 1
+    assert changed[0].data["message"] == "vps IPv4: port 3001 now open (not expected)"
+    assert changed[0].data["unexpected"] == 1
+    # The same check seen again fires nothing.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert len(changed) == 1
+
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.pcn_hub_check_open_ports"}, blocking=True
+    )
+    assert ("POST", "/v1/surface/check") in [r[:2] for r in hub.requests]
+    assert hass.states.get("sensor.pcn_hub_unexpected_open_ports").attributes["checking"] is True
+
+    hub.surface["targets"] = []
+    with pytest.raises(HomeAssistantError, match="hub.yml"):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": "button.pcn_hub_check_open_ports"}, blocking=True
+        )
+
+
+async def test_hub_without_attack_surface(hass: HomeAssistant, hub: FakeHub) -> None:
+    populate(hub)
+    await enroll(hass, hub)
+    assert state(hass, "sensor.pcn_hub_unexpected_open_ports") == STATE_UNAVAILABLE
+    assert state(hass, "binary_sensor.pcn_hub_attack_surface") == STATE_UNAVAILABLE
+    assert state(hass, "sensor.pcn_hub_queued_jobs") == "3"

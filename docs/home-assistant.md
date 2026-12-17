@@ -110,12 +110,16 @@ One Home Assistant device per pcn device with the `agent` role, named `pcn <name
 | `sensor.pcn_hub_running_jobs` | jobs assigned or running |
 | `sensor.pcn_hub_online_devices` | agents online; attributes list them |
 | `binary_sensor.pcn_hub_reachable` | off while the hub does not answer; attribute: certificate expiry |
+| `sensor.pcn_hub_unexpected_open_ports` | open ports from the last attack surface check that hub.yml does not expect ([surface.md](surface.md)); unknown before the first check. Attributes: checked, next check, checking, per target the open and unexpected ports per address and any error, enrolled devices, changes since the check before |
+| `binary_sensor.pcn_hub_attack_surface` | on (problem) while a port is open that should not be, or a place could not be checked |
+| `button.pcn_hub_check_open_ports` | start an attack surface check now; it takes a few minutes |
 
 While the hub is unreachable every entity except `binary_sensor.pcn_hub_reachable` is unavailable.
 A device that the hub no longer lists turns unavailable and can be deleted on its device page. New
 agents appear on their own; so do the wake entities once the hub has a MAC address for a device.
 
-Pause and wake controls are created only if the certificate carries the `observer` or `client` role.
+Pause, wake and check controls are created only if the certificate carries the `observer` or
+`client` role. The attack surface entities are unavailable with a hub that has no report yet.
 
 ## Events
 
@@ -123,6 +127,7 @@ Pause and wake controls are created only if the certificate carries the `observe
 |---|---|
 | `pcn_job_finished` | a job reached `succeeded` |
 | `pcn_job_failed` | a job reached `failed`, `timed_out`, `cancelled` or `lost` |
+| `pcn_surface_changed` | an attack surface check found a change: a port opened or closed, a place could not be checked or works again, a device was enrolled or removed |
 
 Event data:
 
@@ -138,7 +143,12 @@ Event data:
 | `duration` | seconds from start to finish, `null` if it never started |
 | `error` | the hub's error text, empty on success |
 
-Events come from comparing polls: each job fires once, when it is first seen in a final state. Every
+`pcn_surface_changed` carries `checked` (time of the check), `changes` (list of sentences such as
+`vps IPv4: port 3001 now open (not expected)`), `message` (the same, one per line), `unexpected`
+(number of unexpected open ports) and `failed` (places that could not be checked). The report that
+is there when Home Assistant starts fires nothing.
+
+Job events come from comparing polls: each job fires once, when it is first seen in a final state. Every
 poll reads the 50 newest jobs and all queued and running ones; a job seen open that later shows up in
 neither list is looked up on its own, so the parts of a large split job all report. Jobs that had
 already ended when Home Assistant started do not fire. A job that ends while the hub is unreachable
@@ -164,6 +174,25 @@ actions:
         exit code {{ trigger.event.data.exit_code if trigger.event.data.exit_code is not none else '-' }},
         {{ (trigger.event.data.duration or 0) | round(0) | int }} s.
         {{ trigger.event.data.error }}
+mode: queued
+```
+
+Push notification for every change of the attack surface:
+
+```yaml
+alias: pcn attack surface changed
+triggers:
+  - trigger: event
+    event_type: pcn_surface_changed
+actions:
+  - action: notify.mobile_app_PHONE
+    data:
+      title: >-
+        {{ 'Unexpected open port' if trigger.event.data.unexpected else 'Attack surface changed' }}
+      message: "{{ trigger.event.data.message }}"
+      data:
+        push:
+          interruption-level: time-sensitive
 mode: queued
 ```
 
@@ -230,6 +259,53 @@ cards:
       - entity: sensor.pcn_hub_online_devices
         name: Devices online
 ```
+
+Attack surface: last check, open ports per place and what changed.
+
+```yaml
+type: vertical-stack
+cards:
+  - type: tile
+    entity: binary_sensor.pcn_hub_attack_surface
+    name: Attack surface
+    features_position: bottom
+  - type: markdown
+    content: >-
+      {% set s = states.sensor.pcn_hub_unexpected_open_ports %}
+      {% if s and s.attributes.checked %}
+      Checked {{ as_timestamp(s.attributes.checked) | timestamp_custom('%d.%m. %H:%M') }}{% if s.attributes.checking %}, checking now{% endif %}.
+      {% for name, t in s.attributes.targets.items() %}
+
+      **{{ name }}** (from {{ t.from }}, expected {{ t.expected | join(', ') or 'none' }})
+      {% if t.error %}check failed: {{ t.error }}{% endif %}
+      {% for ip, why in t.not_checked.items() %}
+      - {{ ip }}: not checked, {{ why }}
+      {% endfor %}
+      {% for ip, ports in t.open.items() %}
+      - {{ ip }}: {{ ports | join(', ') or 'none' }}{% if t.unexpected[ip] is defined %} **not expected: {{ t.unexpected[ip] | join(', ') }}**{% endif %}
+      {% endfor %}
+      {% endfor %}
+
+      Devices: {{ s.attributes.devices | join(', ') }}
+      {% if s.attributes.changes %}
+
+      Changes: {{ s.attributes.changes | join('; ') }}
+      {% endif %}
+      {% else %}
+      Not checked yet.
+      {% endif %}
+  - type: tile
+    entity: button.pcn_hub_check_open_ports
+    name: Check now
+    icon_tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.pcn_hub_check_open_ports
+```
+
+The state of the server's device (`sensor.pcn_vps_state` not `offline`) shows that the tunnel
+between the hub and the server is up.
 
 ## Troubleshooting
 

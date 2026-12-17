@@ -74,6 +74,9 @@
       },
       "online_devices": {
         "name": "Online devices"
+      },
+      "unexpected_ports": {
+        "name": "Unexpected open ports"
       }
     },
     "binary_sensor": {
@@ -86,6 +89,9 @@
       },
       "hub_reachable": {
         "name": "Reachable"
+      },
+      "surface_problem": {
+        "name": "Attack surface"
       }
     },
     "switch": {
@@ -102,6 +108,9 @@
       },
       "wake": {
         "name": "Wake"
+      },
+      "check_surface": {
+        "name": "Check open ports"
       }
     }
   },
@@ -114,6 +123,9 @@
     },
     "command_failed": {
       "message": "The command for {device} failed: {error}"
+    },
+    "no_surface_targets": {
+      "message": "The hub has no places to check: set surface targets in hub.yml."
     }
   }
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/milhero/private-compute-network/hub/blobs"
 	"github.com/milhero/private-compute-network/hub/sched"
 	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/hub/surface"
 	"github.com/milhero/private-compute-network/hub/wol"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
@@ -29,7 +30,9 @@ type Server struct {
 	Sched  *sched.Scheduler
 	Events *Broker
 	Waker  *wol.Waker
-	Log    *slog.Logger
+	// Surface checks open ports from outside; hub.yml configures it.
+	Surface *surface.Monitor
+	Log     *slog.Logger
 	// LeasePoll can be shortened in tests.
 	LeasePoll time.Duration
 
@@ -44,6 +47,7 @@ func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server
 	s.Sched = sched.New(st, s, log)
 	s.Sched.BlobSize = bl.Size
 	s.Sched.WakeDevice = s.autoWake
+	s.Surface = s.newSurface()
 	return s
 }
 
@@ -74,6 +78,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/devices/{name}/pause", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.pauseDevice))
 	mux.Handle("POST /v1/devices/{name}/wake", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.wakeDevice))
 	mux.Handle("PUT /v1/devices/{name}/wake", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.setWake))
+
+	mux.Handle("GET /v1/surface", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.getSurface))
+	mux.Handle("POST /v1/surface/check", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.checkSurface))
+	mux.Handle("POST /v1/surface/probes/{id}", s.auth(agent, s.probeResult))
 
 	mux.Handle("POST /v1/jobs", s.auth(submit, s.submit))
 	mux.Handle("GET /v1/jobs", s.auth(any, s.listJobs))

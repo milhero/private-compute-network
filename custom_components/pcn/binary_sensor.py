@@ -1,4 +1,4 @@
-"""Binary sensors: blocked per agent, hub reachable."""
+"""Binary sensors: blocked per agent; hub reachable and attack surface problem."""
 
 from __future__ import annotations
 
@@ -24,7 +24,12 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities([HubReachableSensor(coordinator, "hub_reachable")])
+    async_add_entities(
+        [
+            HubReachableSensor(coordinator, "hub_reachable"),
+            SurfaceProblemSensor(coordinator, "surface_problem"),
+        ]
+    )
 
     def build(coordinator: PcnCoordinator, device: Device) -> list[Entity]:
         return [BlockedSensor(coordinator, device.name, "blocked")]
@@ -65,3 +70,27 @@ class HubReachableSensor(PcnHubEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"certificate_expires": self.coordinator.cert_expires.isoformat()}
+
+
+class SurfaceProblemSensor(PcnHubEntity, BinarySensorEntity):
+    """On when the last check found an unexpected open port or could not check a target."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.surface is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        report = self.coordinator.data.surface
+        if report is None or report.checked is None:
+            return None
+        return report.problem
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        report = self.coordinator.data.surface
+        if report is None:
+            return None
+        return {"unexpected_ports": report.unexpected, "failed": report.failed}

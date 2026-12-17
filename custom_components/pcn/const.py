@@ -27,6 +27,7 @@ RENEW_RETRY = timedelta(hours=1)
 
 EVENT_JOB_FINISHED = "pcn_job_finished"
 EVENT_JOB_FAILED = "pcn_job_failed"
+EVENT_SURFACE_CHANGED = "pcn_surface_changed"
 
 ROLE_AGENT = "agent"
 ROLE_CLIENT = "client"

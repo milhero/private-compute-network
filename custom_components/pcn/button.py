@@ -1,15 +1,17 @@
-"""Buttons: pause now, wake."""
+"""Buttons: pause now and wake per agent; check the attack surface now on the hub."""
 
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import PAUSE_NOW
+from .const import DOMAIN, PAUSE_NOW
 from .coordinator import PcnConfigEntry, PcnCoordinator
-from .entity import PcnDeviceEntity, add_device_entities, can_control
+from .entity import PcnDeviceEntity, PcnHubEntity, add_device_entities, can_control
+from .errors import ApiError, PcnError
 from .model import Device
 
 
@@ -21,6 +23,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     if not can_control(coordinator):
         return
+    async_add_entities([CheckSurfaceButton(coordinator, "check_surface")])
 
     def build(coordinator: PcnCoordinator, device: Device) -> list[Entity]:
         entities: list[Entity] = [PauseNowButton(coordinator, device.name, "pause_now")]
@@ -52,3 +55,34 @@ class WakeButton(PcnDeviceEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         await self._control(lambda: self.coordinator.client.wake(self.device_name))
+
+
+class CheckSurfaceButton(PcnHubEntity, ButtonEntity):
+    """Starts a check of the open ports now; the sensors update when it is done."""
+
+    _attr_icon = "mdi:shield-refresh"
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.surface is not None
+
+    async def async_press(self) -> None:
+        try:
+            await self.coordinator.client.check_surface()
+        except ApiError as err:
+            if err.status == 409:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="no_surface_targets"
+                ) from err
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"device": "hub", "error": str(err)},
+            ) from err
+        except PcnError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"device": "hub", "error": str(err)},
+            ) from err
+        await self.coordinator.async_request_refresh()

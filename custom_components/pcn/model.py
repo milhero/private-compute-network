@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from .const import EVENT_JOB_FAILED, EVENT_JOB_FINISHED, ROLE_AGENT
+from .const import EVENT_JOB_FAILED, EVENT_JOB_FINISHED, EVENT_SURFACE_CHANGED, ROLE_AGENT
 
 STATE_OFFLINE = "offline"
 STATE_PAUSED = "paused"
@@ -282,6 +282,154 @@ class Health:
         )
 
 
+def _ports(value: Any) -> tuple[int, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(
+        p for p in value if isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SurfaceAddress:
+    ip: str
+    open: tuple[int, ...] = ()
+    unexpected: tuple[int, ...] = ()
+    missing: tuple[int, ...] = ()
+    # Why the address was not checked, e.g. no IPv6 route.
+    error: str = ""
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> SurfaceAddress:
+        return cls(
+            ip=str(data.get("ip") or ""),
+            open=_ports(data.get("open")),
+            unexpected=_ports(data.get("unexpected")),
+            missing=_ports(data.get("missing")),
+            error=str(data.get("error") or ""),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SurfaceTarget:
+    name: str
+    checked_from: str = ""
+    expect: tuple[int, ...] = ()
+    addresses: tuple[SurfaceAddress, ...] = ()
+    error: str = ""
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> SurfaceTarget:
+        addresses = data.get("addresses")
+        return cls(
+            name=str(data.get("name") or ""),
+            checked_from=str(data.get("from") or ""),
+            expect=_ports(data.get("expect")),
+            addresses=tuple(
+                SurfaceAddress.from_json(a)
+                for a in (addresses if isinstance(addresses, list) else [])
+                if isinstance(a, Mapping)
+            ),
+            error=str(data.get("error") or ""),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SurfaceReport:
+    """The hub's last check of which ports are open to the internet."""
+
+    checked: datetime | None = None
+    next: datetime | None = None
+    running: bool = False
+    targets: tuple[SurfaceTarget, ...] = ()
+    devices: tuple[str, ...] = ()
+    changes: tuple[str, ...] = ()
+    unexpected: int = 0
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> SurfaceReport:
+        targets = data.get("targets")
+        changes = data.get("changes")
+        return cls(
+            checked=parse_time(data.get("checked")),
+            next=parse_time(data.get("next")),
+            running=bool(data.get("running")),
+            targets=tuple(
+                SurfaceTarget.from_json(t)
+                for t in (targets if isinstance(targets, list) else [])
+                if isinstance(t, Mapping)
+            ),
+            devices=_strs(data.get("devices")),
+            changes=tuple(str(c) for c in changes) if isinstance(changes, list) else (),
+            unexpected=_int(data.get("unexpected")),
+        )
+
+    @property
+    def failed(self) -> list[str]:
+        """Targets whose last check did not work."""
+        return [t.name for t in self.targets if t.error]
+
+    @property
+    def problem(self) -> bool:
+        return self.unexpected > 0 or bool(self.failed)
+
+    def attributes(self) -> dict[str, Any]:
+        return {
+            "checked": self.checked.isoformat() if self.checked else None,
+            "next_check": self.next.isoformat() if self.next else None,
+            "checking": self.running,
+            "changes": list(self.changes),
+            "devices": list(self.devices),
+            "failed": self.failed,
+            "targets": {
+                t.name: {
+                    "from": t.checked_from,
+                    "expected": list(t.expect),
+                    "error": t.error or None,
+                    "open": {a.ip: list(a.open) for a in t.addresses if not a.error},
+                    "not_checked": {a.ip: a.error for a in t.addresses if a.error},
+                    "unexpected": {a.ip: list(a.unexpected) for a in t.addresses if a.unexpected},
+                }
+                for t in self.targets
+            },
+        }
+
+
+def surface_event(report: SurfaceReport) -> tuple[str, dict[str, Any]]:
+    return EVENT_SURFACE_CHANGED, {
+        "checked": report.checked.isoformat() if report.checked else None,
+        "changes": list(report.changes),
+        "message": "\n".join(report.changes),
+        "unexpected": report.unexpected,
+        "failed": report.failed,
+    }
+
+
+class SurfaceWatch:
+    """Fires once per new check that changed something. The first report after start only sets
+    the baseline, so a restart of Home Assistant does not repeat old news."""
+
+    def __init__(self) -> None:
+        self._primed = False
+        self._checked: datetime | None = None
+
+    def update(self, report: SurfaceReport | None) -> list[tuple[str, dict[str, Any]]]:
+        if report is None:
+            return []
+        out: list[tuple[str, dict[str, Any]]] = []
+        if (
+            self._primed
+            and report.checked is not None
+            and report.checked != self._checked
+            and report.changes
+        ):
+            out.append(surface_event(report))
+        self._primed = True
+        if report.checked is not None:
+            self._checked = report.checked
+        return out
+
+
 @dataclass(frozen=True, slots=True)
 class Enrollment:
     """Everything the integration stores after joining the hub."""
@@ -304,6 +452,8 @@ class Snapshot:
     health: Health | None
     # Jobs by ID: the recent list, all active jobs and jobs looked up one by one.
     jobs_by_id: dict[str, Job]
+    # None when the hub has no attack surface report (an older hub).
+    surface: SurfaceReport | None = None
 
     def current_job(self, device: Device) -> Job | None:
         """The first running job of a device that is known."""

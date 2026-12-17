@@ -26,7 +26,8 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | GET | `/v1/blobs/{sha256}` | client; agent for its leases; submit for its jobs | raw bytes |
 | GET | `/v1/toolboxes` | any | `[]ToolboxRef` (current versions) |
 | GET | `/v1/audit?limit=` | client | `[]AuditEntry` |
-| GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`) |
+| GET | `/v1/surface` | client, observer | `SurfaceReport`, the last attack surface check ([surface.md](surface.md)) |
+| GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`, `surface.updated`) |
 
 Clients see every job. Observers see every job without its command, environment and log. Agents and
 submitters without the client role see only jobs they submitted or that run on them.
@@ -45,6 +46,7 @@ submitters without the client role see only jobs they submitted or that run on t
 | PUT | `/v1/devices/{name}/wake` | client; observer only `auto` | `WakeSettings` | `Device` |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |
+| POST | `/v1/surface/check` | client, observer | none | `202` with the current `SurfaceReport`; `409` without targets in hub.yml |
 
 ## Agent
 
@@ -55,6 +57,7 @@ submitters without the client role see only jobs they submitted or that run on t
 | POST | `/v1/jobs/{id}/start` | `{"lease_gen": n}` | `204` |
 | POST | `/v1/jobs/{id}/logs?seq=&lease_gen=` | raw chunk | `204` (idempotent per `seq`) |
 | POST | `/v1/jobs/{id}/finish` | `FinishReport` | `204`, `409 stale_lease` when the lease was taken away |
+| POST | `/v1/surface/probes/{id}` | `ProbeResult` | `204`; the answer to a `probe` from the heartbeat response, `404` when nobody waits for it |
 
 An agent may only act on jobs leased to it. Every lease carries a generation; a requeued job gets a new one, so a late result of an earlier attempt is rejected.
 

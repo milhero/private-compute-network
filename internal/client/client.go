@@ -374,6 +374,21 @@ func (c *Client) Blob(ctx context.Context, sha string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
+// ProbeResult answers the hub's request to check open ports.
+func (c *Client) ProbeResult(ctx context.Context, id string, r api.ProbeResult) error {
+	return c.call(ctx, http.MethodPost, "/v1/surface/probes/"+url.PathEscape(id), r, nil)
+}
+
+// Surface returns the latest attack surface report.
+func (c *Client) Surface(ctx context.Context) (r api.SurfaceReport, err error) {
+	return r, c.call(ctx, http.MethodGet, "/v1/surface", nil, &r)
+}
+
+// CheckSurface starts an attack surface check now.
+func (c *Client) CheckSurface(ctx context.Context) (r api.SurfaceReport, err error) {
+	return r, c.call(ctx, http.MethodPost, "/v1/surface/check", nil, &r)
+}
+
 // Attestation returns the hub's signature over a job's result.
 func (c *Client) Attestation(ctx context.Context, job string) (a api.Attestation, err error) {
 	return a, c.call(ctx, http.MethodGet, "/v1/jobs/"+url.PathEscape(job)+"/attestation", nil, &a)

@@ -74,6 +74,9 @@
       },
       "online_devices": {
         "name": "Geräte online"
+      },
+      "unexpected_ports": {
+        "name": "Unerwartet offene Ports"
       }
     },
     "binary_sensor": {
@@ -86,6 +89,9 @@
       },
       "hub_reachable": {
         "name": "Erreichbar"
+      },
+      "surface_problem": {
+        "name": "Angriffsfläche"
       }
     },
     "switch": {
@@ -102,6 +108,9 @@
       },
       "wake": {
         "name": "Wecken"
+      },
+      "check_surface": {
+        "name": "Offene Ports prüfen"
       }
     }
   },
@@ -114,6 +123,9 @@
     },
     "command_failed": {
       "message": "Der Befehl für {device} ist fehlgeschlagen: {error}"
+    },
+    "no_surface_targets": {
+      "message": "Der Hub hat keine Prüfziele: surface-Ziele in hub.yml eintragen."
     }
   }
 }

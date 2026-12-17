@@ -24,7 +24,7 @@ from .const import (
     RENEW_RETRY,
 )
 from .errors import ApiError, AuthError, PcnError
-from .model import Device, Job, JobTracker, Snapshot, merge_jobs
+from .model import Device, Job, JobTracker, Snapshot, SurfaceReport, SurfaceWatch, merge_jobs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +49,7 @@ class PcnCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self.client = client
         self.tracker = JobTracker()
+        self.surface_watch = SurfaceWatch()
         self._not_after = pki.cert_not_after(entry.data[CONF_CERT])
         self._renew_after = datetime.min.replace(tzinfo=UTC)
 
@@ -69,11 +70,12 @@ class PcnCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._renew(now)
 
         try:
-            devices, recent, active, health = await asyncio.gather(
+            devices, recent, active, health, surface = await asyncio.gather(
                 self.client.devices(),
                 self.client.jobs(JOB_LIMIT),
                 self.client.active_jobs(),
                 self.client.health(),
+                self._read_surface(),
             )
         except AuthError as err:
             if err.status == 401:
@@ -86,8 +88,20 @@ class PcnCoordinator(DataUpdateCoordinator[Snapshot]):
         await self._look_up_missing(jobs_by_id)
         for event_type, data in self.tracker.update(jobs_by_id.values()):
             self.hass.bus.async_fire(event_type, data)
+        for event_type, data in self.surface_watch.update(surface):
+            self.hass.bus.async_fire(event_type, data)
 
-        return Snapshot(devices=devices, jobs=recent, health=health, jobs_by_id=jobs_by_id)
+        return Snapshot(
+            devices=devices, jobs=recent, health=health, jobs_by_id=jobs_by_id, surface=surface
+        )
+
+    async def _read_surface(self) -> SurfaceReport | None:
+        """The attack surface report; None from a hub that has none or does not let us read it."""
+        try:
+            return await self.client.surface()
+        except ApiError as err:
+            _LOGGER.debug("No attack surface report: %s", err)
+            return None
 
     async def _look_up_missing(self, jobs_by_id: dict[str, Job]) -> None:
         """Fetch jobs seen open before that are in neither list now, to learn how they ended."""
@@ -137,5 +151,6 @@ class PcnCoordinator(DataUpdateCoordinator[Snapshot]):
                 jobs=self.data.jobs,
                 health=self.data.health,
                 jobs_by_id=self.data.jobs_by_id,
+                surface=self.data.surface,
             )
         )

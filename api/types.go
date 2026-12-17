@@ -262,6 +262,8 @@ type HeartbeatResponse struct {
 	// Shutdown asks the agent to power the machine off: the hub woke it and it has been idle.
 	// The agent refuses while someone uses the machine.
 	Shutdown bool `json:"shutdown,omitempty"`
+	// Probe asks the agent to check open ports from outside the home network.
+	Probe *ProbeRequest `json:"probe,omitempty"`
 }
 
 // ToolboxRef names a toolbox image version for one architecture.
@@ -343,10 +345,11 @@ type PauseRequest struct {
 
 // Event is pushed on the live stream.
 type Event struct {
-	Type   string    `json:"type"`
-	At     time.Time `json:"at"`
-	Device *Device   `json:"device,omitempty"`
-	Job    *Job      `json:"job,omitempty"`
+	Type    string         `json:"type"`
+	At      time.Time      `json:"at"`
+	Device  *Device        `json:"device,omitempty"`
+	Job     *Job           `json:"job,omitempty"`
+	Surface *SurfaceReport `json:"surface,omitempty"`
 }
 
 // Event types.

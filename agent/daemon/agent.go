@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	goruntime "runtime"
@@ -22,6 +23,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/portscan"
 )
 
 // Intervals.
@@ -33,14 +35,17 @@ const (
 
 // Agent runs jobs for the hub.
 type Agent struct {
-	Cfg       config.Agent
-	ID        config.Identity
-	Client    *client.Client
-	Runner    *runner.Runner
-	Cache     *cache.Cache
-	Log       *slog.Logger
-	Version   string
-	ConfigDir string
+	Cfg    config.Agent
+	ID     config.Identity
+	Client *client.Client
+	// ProbeDial and ProbeRoute replace the connect and route lookup of port checks in tests.
+	ProbeDial  portscan.Dial
+	ProbeRoute func(netip.Addr) bool
+	Runner     *runner.Runner
+	Cache      *cache.Cache
+	Log        *slog.Logger
+	Version    string
+	ConfigDir  string
 	// Load measures the device; tests replace it.
 	Load func() api.Load
 	// Score is the benchmark result sent with every heartbeat (see Benchmark).
@@ -58,6 +63,7 @@ type Agent struct {
 	inUse, known bool
 	shutdownSent time.Time
 	shutdownLog  time.Time
+	probes       probeState
 	running      map[string]*task
 	lastHub      time.Time
 	wake         chan struct{}
@@ -256,6 +262,9 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.mu.Unlock()
 	if resp.Shutdown {
 		a.shutdown(ctx)
+	}
+	if resp.Probe != nil {
+		a.probe(ctx, *resp.Probe)
 	}
 	a.signal()
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"github.com/milhero/private-compute-network/api"
@@ -159,4 +160,34 @@ func (s *Store) ReferencedBlobs(snapshotKeepMS, resultKeepMS int64) (map[string]
 		}
 	}
 	return keep, rows.Err()
+}
+
+// surfaceKeep is how many attack surface checks are kept.
+const surfaceKeep = 50
+
+// SaveSurface stores a finished attack surface check and drops the oldest beyond surfaceKeep.
+func (s *Store) SaveSurface(r api.SurfaceReport) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`INSERT OR REPLACE INTO surface (checked, report) VALUES (?, ?)`, ms(r.Checked), string(b)); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM surface WHERE checked NOT IN (SELECT checked FROM surface ORDER BY checked DESC LIMIT ?)`, surfaceKeep)
+	return err
+}
+
+// LastSurface returns the newest stored check.
+func (s *Store) LastSurface() (api.SurfaceReport, bool, error) {
+	var b string
+	err := s.db.QueryRow(`SELECT report FROM surface ORDER BY checked DESC LIMIT 1`).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return api.SurfaceReport{}, false, nil
+	}
+	if err != nil {
+		return api.SurfaceReport{}, false, err
+	}
+	var r api.SurfaceReport
+	return r, true, json.Unmarshal([]byte(b), &r)
 }

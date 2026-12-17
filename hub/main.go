@@ -24,19 +24,21 @@ import (
 	"github.com/milhero/private-compute-network/hub/blobs"
 	"github.com/milhero/private-compute-network/hub/server"
 	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/hub/surface"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/version"
 )
 
 // Config is hub.yml.
 type Config struct {
-	Listen            string       `yaml:"listen"`
-	DataDir           string       `yaml:"data_dir"`
-	Hosts             []string     `yaml:"hosts"`
-	BlobQuota         api.Bytes    `yaml:"blob_quota"`
-	SnapshotRetention api.Duration `yaml:"snapshot_retention"`
-	ResultRetention   api.Duration `yaml:"result_retention"`
-	LogRetention      api.Duration `yaml:"log_retention"`
+	Listen            string         `yaml:"listen"`
+	DataDir           string         `yaml:"data_dir"`
+	Hosts             []string       `yaml:"hosts"`
+	BlobQuota         api.Bytes      `yaml:"blob_quota"`
+	SnapshotRetention api.Duration   `yaml:"snapshot_retention"`
+	ResultRetention   api.Duration   `yaml:"result_retention"`
+	LogRetention      api.Duration   `yaml:"log_retention"`
+	Surface           surface.Config `yaml:"surface"`
 
 	dir string
 }
@@ -59,6 +61,10 @@ func loadConfig(path string) (Config, error) {
 		return c, err
 	}
 	if err := yaml.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	c.Surface.Defaults()
+	if err := c.Surface.Validate(); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	c.dir = filepath.Dir(path)
@@ -311,6 +317,8 @@ func serve(configPath string) error {
 	defer stop()
 	go srv.Sched.Run(ctx)
 	go srv.Maintain(ctx, c.SnapshotRetention.D(), c.ResultRetention.D(), c.LogRetention.D())
+	srv.Surface.Cfg = c.Surface
+	go srv.Surface.Run(ctx)
 
 	hs := &http.Server{Addr: c.Listen, Handler: srv.Handler(), TLSConfig: tlsCfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 1)

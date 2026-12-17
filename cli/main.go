@@ -104,7 +104,7 @@ func (a *App) root() *cobra.Command {
 	root.SetIn(a.In)
 	root.AddCommand(
 		a.enrollCmd(), a.runCmd(), a.estimateCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
-		a.pauseCmd(), a.wakeCmd(), a.verifyCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
+		a.pauseCmd(), a.wakeCmd(), a.verifyCmd(), a.surfaceCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
 	)
 	return root
 }

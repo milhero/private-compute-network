@@ -188,6 +188,8 @@ class FakeHub:
     health: dict[str, Any] = field(
         default_factory=lambda: {"version": "test", "queued": 0, "running": 0}
     )
+    # The attack surface report; None answers 404 like a hub without it.
+    surface: dict[str, Any] | None = None
     requests: list[tuple[str, str, Any, str | None]] = field(default_factory=list)
     port: int = 0
     _runner: web.AppRunner | None = None
@@ -220,6 +222,8 @@ class FakeHub:
         app.router.add_post("/v1/devices/{name}/pause", self._pause)
         app.router.add_post("/v1/devices/{name}/wake", self._wake)
         app.router.add_put("/v1/devices/{name}/wake", self._wake_settings)
+        app.router.add_get("/v1/surface", self._surface)
+        app.router.add_post("/v1/surface/check", self._check_surface)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         ctx = await asyncio.get_running_loop().run_in_executor(
@@ -302,6 +306,19 @@ class FakeHub:
             if job["id"] == request.match_info["id"]:
                 return web.json_response(job)
         return _err(404, "not_found", "not found")
+
+    async def _surface(self, request: web.Request) -> web.Response:
+        if self.surface is None:
+            return _err(404, "not_found", "not found")
+        return web.json_response(self.surface)
+
+    async def _check_surface(self, request: web.Request) -> web.Response:
+        if self.surface is None:
+            return _err(404, "not_found", "not found")
+        if not self.surface.get("targets"):
+            return _err(409, "conflict", "no surface targets in hub.yml")
+        self.surface["running"] = True
+        return web.json_response(self.surface, status=202)
 
     def _device(self, name: str) -> dict[str, Any] | None:
         return next((d for d in self.devices if d["name"] == name), None)

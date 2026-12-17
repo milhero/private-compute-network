@@ -1,4 +1,5 @@
-"""Sensors: state, current job and CPU load per agent; job and device counts for the hub."""
+"""Sensors: state, current job and CPU load per agent; job and device counts and the attack
+surface check for the hub."""
 
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ async def async_setup_entry(
             QueuedJobsSensor(coordinator, "queued_jobs"),
             RunningJobsSensor(coordinator, "running_jobs"),
             OnlineDevicesSensor(coordinator, "online_devices"),
+            SurfaceSensor(coordinator, "unexpected_ports"),
         ]
     )
 
@@ -150,3 +152,26 @@ class OnlineDevicesSensor(_HubCountSensor):
             "devices": len(data.agents),
             "online": sorted(d.name for d in data.agents if d.online),
         }
+
+
+class SurfaceSensor(PcnHubEntity, SensorEntity):
+    """Ports open to the internet that hub.yml does not expect, from the hub's last check."""
+
+    _attr_icon = "mdi:shield-search"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.surface is not None
+
+    @property
+    def native_value(self) -> int | None:
+        report = self.coordinator.data.surface
+        if report is None or report.checked is None:
+            return None
+        return report.unexpected
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        report = self.coordinator.data.surface
+        return report.attributes() if report is not None else None

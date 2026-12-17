@@ -24,7 +24,15 @@ from .errors import (
     TlsError,
     error_from_response,
 )
-from .model import Device, Enrollment, Health, Job, parse_devices, parse_jobs
+from .model import (
+    Device,
+    Enrollment,
+    Health,
+    Job,
+    SurfaceReport,
+    parse_devices,
+    parse_jobs,
+)
 
 ACTIVE_STATES = "queued,assigned,running"
 # The hub caps a list at 1000 jobs.
@@ -117,6 +125,15 @@ class PcnClient:
     async def job(self, job_id: str) -> Job:
         data = await self.request("GET", "/v1/jobs/" + quote(job_id, safe=""))
         return Job.from_json(data if isinstance(data, dict) else {"id": job_id})
+
+    async def surface(self) -> SurfaceReport:
+        data = await self.request("GET", "/v1/surface")
+        return SurfaceReport.from_json(data if isinstance(data, dict) else {})
+
+    async def check_surface(self) -> SurfaceReport:
+        """Starts a check of the open ports now; the result arrives minutes later."""
+        data = await self.request("POST", "/v1/surface/check")
+        return SurfaceReport.from_json(data if isinstance(data, dict) else {})
 
     async def _device(self, method: str, name: str, action: str, body: Any) -> Device:
         data = await self.request(method, f"/v1/devices/{quote(name, safe='')}/{action}", body)

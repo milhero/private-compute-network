@@ -128,6 +128,9 @@ type Agent struct {
 	Heartbeat api.Duration `yaml:"heartbeat"`
 	// Presence decides when the machine belongs to the person at it.
 	Presence Presence `yaml:"presence"`
+	// Probes lets the hub ask this agent to check open ports of public addresses from here, for
+	// the attack surface report. Only a device outside the home network needs it (the server).
+	Probes bool `yaml:"probes"`
 }
 
 // Presence holds the rules for a machine that people also use, such as a gaming PC.

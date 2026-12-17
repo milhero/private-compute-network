@@ -20,6 +20,7 @@ import (
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/hub/blobs"
 	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/hub/surface"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
 
@@ -387,5 +388,32 @@ func TestHeartbeatCarriesShutdown(t *testing.T) {
 	var later api.HeartbeatResponse
 	if do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, &later); later.Shutdown {
 		t.Fatal("shutdown after the user took over")
+	}
+}
+
+func TestSurfaceRoutes(t *testing.T) {
+	e := newEnv(t)
+	admin := e.enroll(t, "mac", api.RoleClient)
+	ha := e.enroll(t, "ha", api.RoleObserver)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	var r api.SurfaceReport
+	if st := do(t, ha, "GET", e.ts.URL+"/v1/surface", nil, &r); st != 200 || r.Targets == nil {
+		t.Fatalf("observer reads: %d %+v", st, r)
+	}
+	if st := do(t, pc, "GET", e.ts.URL+"/v1/surface", nil, nil); st != 403 {
+		t.Fatalf("agent reads: %d", st)
+	}
+	if st := do(t, admin, "POST", e.ts.URL+"/v1/surface/check", nil, nil); st != 409 {
+		t.Fatalf("check without targets: %d", st)
+	}
+	e.srv.Surface.Cfg.Targets = []surface.Target{{Name: "vps", Hosts: []string{"192.0.2.1"}}}
+	if st := do(t, ha, "POST", e.ts.URL+"/v1/surface/check", nil, nil); st != 202 {
+		t.Fatalf("observer starts a check: %d", st)
+	}
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/surface/probes/nope", api.ProbeResult{}, nil); st != 404 {
+		t.Fatalf("unknown probe: %d", st)
+	}
+	if st := do(t, admin, "POST", e.ts.URL+"/v1/surface/probes/nope", api.ProbeResult{}, nil); st != 403 {
+		t.Fatalf("client answers a probe: %d", st)
 	}
 }
