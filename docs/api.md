@@ -1,0 +1,57 @@
+# API v1
+
+HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` requires a client certificate issued by the hub CA. Roles come from the certificate (`agent`, `client`, `observer`). Errors return a non-2xx status with `APIError {code, message}`.
+
+Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), times are RFC 3339.
+
+## Enrollment
+
+| Method | Path | Role | Body | Response |
+|---|---|---|---|---|
+| POST | `/v1/enroll` | none | `EnrollRequest` | `EnrollResponse` |
+| POST | `/v1/renew` | any | `RenewRequest` | `EnrollResponse` |
+
+A one-time code (created on the hub with `pcn-hub code`) is valid for a short time and a single use. The device generates its key locally and sends a CSR; the key never leaves the device.
+
+## Read
+
+| Method | Path | Role | Response |
+|---|---|---|---|
+| GET | `/v1/health` | any | `Health` |
+| GET | `/v1/devices` | any | `[]Device` |
+| GET | `/v1/jobs?state=&project=&limit=` | any | `[]Job` (newest first) |
+| GET | `/v1/jobs/{id}` | any | `Job` |
+| GET | `/v1/jobs/{id}/logs?offset=&follow=1` | any | `text/plain`, streamed while the job runs when `follow=1` |
+| GET | `/v1/blobs/{sha256}` | any | raw bytes |
+| GET | `/v1/toolboxes` | any | `[]ToolboxRef` (current versions) |
+| GET | `/v1/audit?limit=` | client | `[]AuditEntry` |
+| GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`) |
+
+## Control
+
+| Method | Path | Role | Body | Response |
+|---|---|---|---|---|
+| PUT | `/v1/blobs/{sha256}` | client, agent | raw bytes | `201` |
+| POST | `/v1/jobs` | client | `SubmitRequest` | `Job` |
+| POST | `/v1/jobs/{id}/cancel` | client | none | `Job` |
+| POST | `/v1/jobs/report-local` | client | `LocalReport` | `Job` |
+| POST | `/v1/devices/{name}/pause` | client, observer | `PauseRequest` | `Device` |
+| PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
+| PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |
+
+## Agent
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/v1/agent/heartbeat` | `Heartbeat` | `HeartbeatResponse` |
+| POST | `/v1/agent/lease` | none | `Lease` or `204` after up to 25 s |
+| POST | `/v1/jobs/{id}/start` | `{"lease_gen": n}` | `204` |
+| POST | `/v1/jobs/{id}/logs?seq=&lease_gen=` | raw chunk | `204` (idempotent per `seq`) |
+| POST | `/v1/jobs/{id}/finish` | `FinishReport` | `204`, `409 stale_lease` when the lease was taken away |
+
+An agent may only act on jobs leased to it. Every lease carries a generation; a requeued job gets a new one, so a late result of an earlier attempt is rejected.
+
+## Timing
+
+- Agents send a heartbeat every 10 s. A device without heartbeat for 30 s is offline; its jobs are requeued after 45 s, at most 3 attempts, then `lost`.
+- An assigned job not started within 30 s goes back to the queue.

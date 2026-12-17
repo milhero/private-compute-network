@@ -1,0 +1,119 @@
+package api
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+const sample = `
+version: 1
+project: example
+jobs:
+  api-tests:
+    run: pnpm test
+    toolbox: node
+    services:
+      db:
+        image: mariadb:10.11
+        tmpfs: [/var/lib/mysql]
+        ready: mariadb-admin ping
+    outputs:
+      reports: [apps/api/junit.xml]
+`
+
+func TestParseProjectFileDefaults(t *testing.T) {
+	p, err := ParseProjectFile([]byte(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := p.Job("api-tests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Project != "example" || j.Name != "api-tests" {
+		t.Fatalf("names: %q %q", j.Project, j.Name)
+	}
+	if j.Kind != KindTest || j.Timeout.D() != 30*time.Minute || j.Network != NetworkInternet ||
+		j.Locality != LocalityAnywhere || j.TargetArch != "amd64" || j.Resources.CPUs != 2 || j.Resources.Memory != 4*GiB {
+		t.Fatalf("defaults not applied: %+v", j)
+	}
+	if j.Services["db"].ReadyTimeout.D() != time.Minute {
+		t.Fatalf("service ready timeout default missing")
+	}
+}
+
+func TestParseProjectFileRejects(t *testing.T) {
+	cases := map[string]string{
+		"version":   "version: 2\njobs: {a: {run: x}}",
+		"kind":      "version: 1\njobs: {a: {run: x, kind: deploy}}",
+		"locality":  "version: 1\njobs: {a: {run: x, locality: moon}}",
+		"timeout":   "version: 1\njobs: {a: {run: x, timeout: -5m}}",
+		"service":   "version: 1\njobs: {a: {run: x, services: {db: {tmpfs: [/x]}}}}",
+		"dotdot":    "version: 1\njobs: {a: {run: x, outputs: {reports: [../x.xml]}}}",
+		"absolute":  "version: 1\njobs: {a: {run: x, outputs: {artifacts: [/etc/passwd]}}}",
+		"unknown":   "version: 1\njobs: {a: {run: x, rn: y}}",
+		"empty run": "version: 1\njobs: {a: {run: ' '}}",
+		"arch":      "version: 1\njobs: {a: {run: x, arch: [riscv]}}",
+		"no jobs":   "version: 1\n",
+		"name":      "version: 1\njobs: {A_B: {run: x}}",
+	}
+	for name, in := range cases {
+		if _, err := ParseProjectFile([]byte(in)); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}
+
+func TestJobStateTransitions(t *testing.T) {
+	ok := [][2]JobState{{JobQueued, JobAssigned}, {JobAssigned, JobQueued}, {JobAssigned, JobRunning}, {JobRunning, JobSucceeded}, {JobRunning, JobQueued}}
+	bad := [][2]JobState{{JobSucceeded, JobRunning}, {JobQueued, JobSucceeded}, {JobLost, JobQueued}, {JobCancelled, JobAssigned}}
+	for _, c := range ok {
+		if !ValidTransition(c[0], c[1]) {
+			t.Errorf("%s -> %s should be valid", c[0], c[1])
+		}
+	}
+	for _, c := range bad {
+		if ValidTransition(c[0], c[1]) {
+			t.Errorf("%s -> %s should be invalid", c[0], c[1])
+		}
+	}
+	if !JobLost.Terminal() || JobRunning.Terminal() {
+		t.Error("terminal classification wrong")
+	}
+}
+
+func TestBytesParse(t *testing.T) {
+	cases := map[string]Bytes{"512M": 512 * MiB, "4G": 4 * GiB, "1.5G": 3 * GiB / 2, "1024": 1024, "2GiB": 2 * GiB, "20gb": 20 * GiB}
+	for in, want := range cases {
+		got, err := ParseBytes(in)
+		if err != nil || got != want {
+			t.Errorf("%s: got %d %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "x", "-1G", "G"} {
+		if _, err := ParseBytes(in); err == nil {
+			t.Errorf("%q: expected error", in)
+		}
+	}
+}
+
+func TestJSONRoundTrip(t *testing.T) {
+	p, _ := ParseProjectFile([]byte(sample))
+	j, _ := p.Job("api-tests")
+	b, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"timeout":"30m0s"`) || !strings.Contains(string(b), `"memory":4294967296`) {
+		t.Fatalf("unexpected encoding: %s", b)
+	}
+	var back JobSpec
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Timeout != j.Timeout || back.Resources.Memory != j.Resources.Memory || back.Services["db"].Image != "mariadb:10.11" {
+		t.Fatalf("round trip mismatch: %+v", back)
+	}
+}

@@ -1,0 +1,325 @@
+// Package api holds the wire types of the pcn v1 API and the .pcn.yml project file format.
+// Every component (hub, agent, CLI, apps, Home Assistant) speaks this contract.
+package api
+
+import "time"
+
+// Version is the API version prefix of every route.
+const Version = "v1"
+
+// Role is a permission carried in a device certificate.
+type Role string
+
+const (
+	// RoleAgent may lease jobs and report their progress.
+	RoleAgent Role = "agent"
+	// RoleClient may submit, cancel and control everything.
+	RoleClient Role = "client"
+	// RoleObserver may read and pause or wake devices (Home Assistant).
+	RoleObserver Role = "observer"
+)
+
+// Kind groups jobs for forecasts and defaults.
+type Kind string
+
+const (
+	KindTest  Kind = "test"
+	KindBuild Kind = "build"
+	KindVideo Kind = "video"
+)
+
+// Locality restricts where a job may run.
+type Locality string
+
+const (
+	LocalityAnywhere Locality = "anywhere"
+	// LocalityHome excludes devices that are currently away from home.
+	LocalityHome Locality = "home"
+	// LocalityVPSOnly pins a job to devices tagged "vps".
+	LocalityVPSOnly Locality = "vps-only"
+)
+
+// NetworkMode controls what a job container can reach.
+type NetworkMode string
+
+const (
+	// NetworkInternet allows public internet only; private ranges stay blocked.
+	NetworkInternet NetworkMode = "internet"
+	// NetworkNone gives the job a network for its services only.
+	NetworkNone NetworkMode = "none"
+)
+
+// PauseMode stops a device from taking new jobs.
+type PauseMode string
+
+const (
+	PauseOff      PauseMode = ""
+	PauseNow      PauseMode = "now"
+	PauseAfterJob PauseMode = "after-job"
+)
+
+// Device tags with a meaning for scheduling.
+const (
+	TagVPS  = "vps"
+	TagAway = "away"
+)
+
+// Resources is what a job asks for.
+type Resources struct {
+	CPUs   float64 `json:"cpus" yaml:"cpus"`
+	Memory Bytes   `json:"memory" yaml:"memory"`
+	GPU    bool    `json:"gpu,omitempty" yaml:"gpu"`
+}
+
+// Service is a helper container that runs next to the job on its private network.
+type Service struct {
+	Image        string            `json:"image" yaml:"image"`
+	Env          map[string]string `json:"env,omitempty" yaml:"env"`
+	Tmpfs        []string          `json:"tmpfs,omitempty" yaml:"tmpfs"`
+	Command      []string          `json:"command,omitempty" yaml:"command"`
+	Ready        string            `json:"ready,omitempty" yaml:"ready"`
+	ReadyTimeout Duration          `json:"ready_timeout,omitempty" yaml:"ready_timeout"`
+	Memory       Bytes             `json:"memory,omitempty" yaml:"memory"`
+}
+
+// Outputs are paths, relative to the project root, that come back after a run.
+type Outputs struct {
+	Artifacts []string `json:"artifacts,omitempty" yaml:"artifacts"`
+	Reports   []string `json:"reports,omitempty" yaml:"reports"`
+}
+
+// JobSpec describes one job as declared in .pcn.yml, after defaults are applied.
+type JobSpec struct {
+	Project    string             `json:"project" yaml:"-"`
+	Name       string             `json:"name" yaml:"-"`
+	Kind       Kind               `json:"kind" yaml:"kind"`
+	Toolbox    string             `json:"toolbox" yaml:"toolbox"`
+	Run        string             `json:"run" yaml:"run"`
+	Timeout    Duration           `json:"timeout" yaml:"timeout"`
+	Resources  Resources          `json:"resources" yaml:"resources"`
+	Services   map[string]Service `json:"services,omitempty" yaml:"services"`
+	Outputs    Outputs            `json:"outputs" yaml:"outputs"`
+	Env        map[string]string  `json:"env,omitempty" yaml:"env"`
+	Secrets    []string           `json:"secrets,omitempty" yaml:"secrets"`
+	Locality   Locality           `json:"locality" yaml:"locality"`
+	Network    NetworkMode        `json:"network" yaml:"network"`
+	Arch       []string           `json:"arch,omitempty" yaml:"arch"`
+	TargetArch string             `json:"target_arch" yaml:"target_arch"`
+	Cache      []string           `json:"cache,omitempty" yaml:"cache"`
+}
+
+// Job is a submitted job and its current state.
+type Job struct {
+	ID           string    `json:"id"`
+	Spec         JobSpec   `json:"spec"`
+	State        JobState  `json:"state"`
+	Device       string    `json:"device,omitempty"`
+	Attempt      int       `json:"attempt"`
+	LeaseGen     int64     `json:"lease_gen"`
+	SnapshotBlob string    `json:"snapshot_blob,omitempty"`
+	ResultBlob   string    `json:"result_blob,omitempty"`
+	Commit       string    `json:"commit,omitempty"`
+	Dirty        bool      `json:"dirty,omitempty"`
+	SubmittedBy  string    `json:"submitted_by"`
+	ExitCode     *int      `json:"exit_code,omitempty"`
+	Error        string    `json:"error,omitempty"`
+	Local        bool      `json:"local,omitempty"`
+	Created      time.Time `json:"created"`
+	Started      time.Time `json:"started,omitzero"`
+	Finished     time.Time `json:"finished,omitzero"`
+}
+
+// Limits caps what a device accepts at once.
+type Limits struct {
+	MaxJobs int     `json:"max_jobs" yaml:"max_jobs"`
+	CPUs    float64 `json:"cpus" yaml:"cpus"`
+	Memory  Bytes   `json:"memory" yaml:"memory"`
+	GPU     bool    `json:"gpu" yaml:"gpu"`
+}
+
+// Load is a device's current utilisation.
+type Load struct {
+	CPUPercent float64 `json:"cpu_percent"`
+	MemFree    Bytes   `json:"mem_free"`
+	MemTotal   Bytes   `json:"mem_total"`
+	DiskFree   Bytes   `json:"disk_free"`
+	CacheUsed  Bytes   `json:"cache_used"`
+}
+
+// Device is a registered machine.
+type Device struct {
+	Name     string    `json:"name"`
+	Roles    []Role    `json:"roles"`
+	Tags     []string  `json:"tags,omitempty"`
+	OS       string    `json:"os,omitempty"`
+	Arch     string    `json:"arch,omitempty"`
+	Runtime  string    `json:"runtime,omitempty"`
+	Online   bool      `json:"online"`
+	Paused   PauseMode `json:"paused,omitempty"`
+	Isolated bool      `json:"isolated"`
+	// Blocked explains why the device takes no work right now, e.g. "gaming" or "on battery".
+	Blocked  string    `json:"blocked,omitempty"`
+	Limits   Limits    `json:"limits"`
+	Load     Load      `json:"load"`
+	Running  []string  `json:"running,omitempty"`
+	Version  string    `json:"version,omitempty"`
+	LastSeen time.Time `json:"last_seen,omitzero"`
+}
+
+// Heartbeat is sent by an agent every few seconds.
+type Heartbeat struct {
+	OS       string   `json:"os"`
+	Arch     string   `json:"arch"`
+	Runtime  string   `json:"runtime"`
+	Tags     []string `json:"tags,omitempty"`
+	Isolated bool     `json:"isolated"`
+	Blocked  string   `json:"blocked,omitempty"`
+	Limits   Limits   `json:"limits"`
+	Load     Load     `json:"load"`
+	// Running maps job IDs to the lease generation the agent holds.
+	Running map[string]int64 `json:"running,omitempty"`
+	Version string           `json:"version,omitempty"`
+}
+
+// HeartbeatResponse tells the agent what to do besides leasing.
+type HeartbeatResponse struct {
+	Paused PauseMode `json:"paused,omitempty"`
+	// Cancel lists running jobs the agent must stop.
+	Cancel []string `json:"cancel,omitempty"`
+}
+
+// ToolboxRef names a toolbox image version for one architecture.
+type ToolboxRef struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Arch    string `json:"arch"`
+	Blob    string `json:"blob"`
+}
+
+// Image is the local image reference agents tag a loaded toolbox with.
+func (t ToolboxRef) Image() string { return "pcn-toolbox/" + t.Name + ":" + t.Version }
+
+// Lease hands a job to an agent.
+type Lease struct {
+	Job      Job               `json:"job"`
+	LeaseGen int64             `json:"lease_gen"`
+	Toolbox  ToolboxRef        `json:"toolbox"`
+	Secrets  map[string]string `json:"secrets,omitempty"`
+}
+
+// Timings are measured by the agent.
+type Timings struct {
+	Fetch    Duration `json:"fetch"`
+	Prepare  Duration `json:"prepare"`
+	Run      Duration `json:"run"`
+	Collect  Duration `json:"collect"`
+	Snapshot Bytes    `json:"snapshot_bytes"`
+	Result   Bytes    `json:"result_bytes"`
+}
+
+// FinishReport closes a lease.
+type FinishReport struct {
+	LeaseGen   int64    `json:"lease_gen"`
+	State      JobState `json:"state"`
+	ExitCode   *int     `json:"exit_code,omitempty"`
+	Error      string   `json:"error,omitempty"`
+	ResultBlob string   `json:"result_blob,omitempty"`
+	Timings    Timings  `json:"timings"`
+}
+
+// SubmitRequest creates a job.
+type SubmitRequest struct {
+	Spec         JobSpec `json:"spec"`
+	SnapshotBlob string  `json:"snapshot_blob"`
+	Commit       string  `json:"commit,omitempty"`
+	Dirty        bool    `json:"dirty,omitempty"`
+	// Device pins the job to one device.
+	Device string `json:"device,omitempty"`
+}
+
+// LocalReport records a job the CLI ran locally while the hub was unreachable.
+type LocalReport struct {
+	Spec     JobSpec   `json:"spec"`
+	Commit   string    `json:"commit,omitempty"`
+	Dirty    bool      `json:"dirty,omitempty"`
+	State    JobState  `json:"state"`
+	ExitCode *int      `json:"exit_code,omitempty"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished"`
+}
+
+// PauseRequest pauses or resumes a device.
+type PauseRequest struct {
+	Mode PauseMode `json:"mode"`
+}
+
+// Event is pushed on the live stream.
+type Event struct {
+	Type   string    `json:"type"`
+	At     time.Time `json:"at"`
+	Device *Device   `json:"device,omitempty"`
+	Job    *Job      `json:"job,omitempty"`
+}
+
+// Event types.
+const (
+	EventDevice = "device.updated"
+	EventJob    = "job.updated"
+)
+
+// EnrollRequest joins a device with a one-time code.
+type EnrollRequest struct {
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	CSRPEM string `json:"csr_pem"`
+}
+
+// EnrollResponse carries the new certificate and the CA to trust.
+type EnrollResponse struct {
+	CertPEM string `json:"cert_pem"`
+	CAPEM   string `json:"ca_pem"`
+	Roles   []Role `json:"roles"`
+}
+
+// RenewRequest exchanges a valid certificate for a fresh one.
+type RenewRequest struct {
+	CSRPEM string `json:"csr_pem"`
+}
+
+// AuditEntry records who did what.
+type AuditEntry struct {
+	At     time.Time `json:"at"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+// Health is returned by GET /v1/health.
+type Health struct {
+	Version   string `json:"version"`
+	BlobsUsed Bytes  `json:"blobs_used"`
+	BlobQuota Bytes  `json:"blob_quota"`
+	Queued    int    `json:"queued"`
+	Running   int    `json:"running"`
+}
+
+// APIError is the body of every non-2xx response.
+type APIError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *APIError) Error() string { return e.Code + ": " + e.Message }
+
+// Error codes.
+const (
+	ErrCodeBadRequest   = "bad_request"
+	ErrCodeUnauthorized = "unauthorized"
+	ErrCodeForbidden    = "forbidden"
+	ErrCodeNotFound     = "not_found"
+	ErrCodeConflict     = "conflict"
+	ErrCodeStaleLease   = "stale_lease"
+	ErrCodeQuota        = "quota_exceeded"
+	ErrCodeInternal     = "internal"
+)
