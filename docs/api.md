@@ -55,3 +55,25 @@ An agent may only act on jobs leased to it. Every lease carries a generation; a 
 
 - Agents send a heartbeat every 10 s. A device without heartbeat for 30 s is offline; its jobs are requeued after 45 s, at most 3 attempts, then `lost`.
 - An assigned job not started within 30 s goes back to the queue.
+
+## Local API (desktop apps)
+
+Desktop apps never hold certificates. The local `pcn-agent` serves a small API on the loopback interface and forwards to the hub with its own certificate (the agent of a personal device is enrolled with the roles `agent` and `client`).
+
+- Address and token are in `<config>/local-api.json` (mode 0600): `{"url": "http://127.0.0.1:7444", "token": "<random>"}`. `<config>` is the `config` folder of the device folder (macOS: `~/Library/Application Support/Private Compute Network/config`).
+- Every request carries `Authorization: Bearer <token>`.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/v1/local/status` | `LocalStatus` |
+| GET | `/v1/devices` | `[]Device` (forwarded) |
+| GET | `/v1/jobs?state=&limit=` | `[]Job` (forwarded) |
+| GET | `/v1/jobs/{id}/logs?offset=&follow=1` | text (forwarded) |
+| GET | `/v1/events` | SSE (forwarded) |
+| POST | `/v1/devices/{name}/pause` | `Device` (forwarded) |
+| POST | `/v1/devices/{name}/wake` | `204` (forwarded, available from stage 4) |
+| POST | `/v1/jobs/{id}/cancel` | `Job` (forwarded) |
+
+`LocalStatus`: `{"device": string, "agent_version": string, "hub_reachable": bool, "paused": PauseMode, "blocked": string, "power": "ac" | "battery" | "", "running": [Job], "cache_used": int, "cache_limit": int}`.
+
+When the hub is unreachable, forwarded routes return `502` with `APIError{code: "hub_unreachable"}` and `/v1/local/status` still answers.

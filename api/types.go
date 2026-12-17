@@ -323,3 +323,19 @@ const (
 	ErrCodeQuota        = "quota_exceeded"
 	ErrCodeInternal     = "internal"
 )
+
+// LocalStatus is served by the agent's local API to desktop apps.
+type LocalStatus struct {
+	Device       string    `json:"device"`
+	AgentVersion string    `json:"agent_version"`
+	HubReachable bool      `json:"hub_reachable"`
+	Paused       PauseMode `json:"paused"`
+	Blocked      string    `json:"blocked,omitempty"`
+	Power        string    `json:"power,omitempty"`
+	Running      []Job     `json:"running"`
+	CacheUsed    Bytes     `json:"cache_used"`
+	CacheLimit   Bytes     `json:"cache_limit"`
+}
+
+// ErrCodeHubUnreachable is returned by the local API when the hub cannot be reached.
+const ErrCodeHubUnreachable = "hub_unreachable"
