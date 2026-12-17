@@ -1,0 +1,189 @@
+import Foundation
+import Testing
+@testable import PCNKit
+
+/// A backend whose answers the test sets directly.
+actor FakeBackend: Backend {
+    var statusResult: Result<LocalStatus, BackendError> = .failure(.agentUnreachable)
+    var devicesResult: Result<[Device], BackendError> = .success([])
+    var jobsResult: Result<[Job], BackendError> = .success([])
+    var pauseResult: Result<Device?, BackendError> = .success(nil)
+    var wakeResult: Result<Void, BackendError> = .success(())
+    private(set) var listRequests = 0
+
+    func set(status: Result<LocalStatus, BackendError>) { statusResult = status }
+    func set(devices: Result<[Device], BackendError>) { devicesResult = devices }
+    func set(jobs: Result<[Job], BackendError>) { jobsResult = jobs }
+    func set(pause: Result<Device?, BackendError>) { pauseResult = pause }
+    func set(wake: Result<Void, BackendError>) { wakeResult = wake }
+
+    func status() async throws -> LocalStatus { try statusResult.get() }
+    func devices() async throws -> [Device] { listRequests += 1; return try devicesResult.get() }
+    func jobs() async throws -> [Job] { try jobsResult.get() }
+    func setPause(device: String, mode: PauseMode) async throws -> Device? { try pauseResult.get() }
+    func wake(device: String) async throws { try wakeResult.get() }
+    nonisolated func liveUpdates() -> AsyncThrowingStream<LiveUpdate, any Error> {
+        AsyncThrowingStream { $0.finish(throwing: BackendError.agentUnreachable) }
+    }
+}
+
+@MainActor
+@Suite("Network model")
+struct NetworkModelTests {
+    let launch = Date(timeIntervalSince1970: 1_800_000_000)
+    let backend = FakeBackend()
+
+    private func status(hub: Bool = true, paused: PauseMode = .off, running: [Job] = []) -> LocalStatus {
+        LocalStatus(device: "macbook-pro", hubReachable: hub, paused: paused, running: running)
+    }
+
+    private func model() -> NetworkModel {
+        NetworkModel(backend: backend, now: launch)
+    }
+
+    @Test func missingConfigIsACalmState() async {
+        await backend.set(status: .failure(.notConfigured(.missing)))
+        let model = model()
+        await model.refresh()
+        #expect(model.connection == .notConfigured)
+        #expect(model.menuBarState == .agentNotRunning)
+    }
+
+    @Test func agentDown() async {
+        let model = model()
+        await model.refresh()
+        #expect(model.connection == .agentUnreachable)
+        #expect(model.menuBarState == .agentNotRunning)
+    }
+
+    @Test func hubUnreachableSkipsHubRoutesAndKeepsLastKnownLists() async {
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .success([Device(name: "vps", online: true)]))
+        let model = model()
+        await model.refresh()
+        #expect(model.devices.count == 1)
+        #expect(model.lastHubUpdate != nil)
+
+        await backend.set(status: .success(status(hub: false)))
+        await model.refresh()
+        #expect(await backend.listRequests == 1)
+        #expect(model.menuBarState == .hubUnreachable)
+        #expect(model.devices.count == 1)
+    }
+
+    @Test func forwardedRoutesReportingHubUnreachable() async {
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .failure(.hubUnreachable))
+        let model = model()
+        await model.refresh()
+        #expect(!model.hubReachable)
+        #expect(model.menuBarState == .hubUnreachable)
+    }
+
+    @Test func computingPausedAndIdle() async {
+        let model = model()
+        await backend.set(status: .success(status(running: [Job(id: "j-1", state: .running, device: "macbook-pro")])))
+        await model.refresh()
+        #expect(model.menuBarState == .computing)
+        #expect(model.runningJobs.map(\.id) == ["j-1"])
+
+        await backend.set(status: .success(status(paused: .now)))
+        await backend.set(jobs: .success([Job(id: "j-1", state: .succeeded, device: "macbook-pro")]))
+        await model.refresh()
+        #expect(model.menuBarState == .paused)
+        #expect(model.runningJobs.isEmpty)
+    }
+
+    @Test func notifiesOnceWhenAJobFinishes() async {
+        var finished: [String] = []
+        let model = model()
+        model.onJobFinished = { finished.append($0.id) }
+        await backend.set(status: .success(status()))
+        await backend.set(jobs: .success([
+            Job(id: "old", state: .failed, finished: launch - 3600),
+            Job(id: "a", state: .running),
+        ]))
+        await model.refresh()
+        #expect(finished.isEmpty)
+
+        await backend.set(jobs: .success([
+            Job(id: "old", state: .failed, finished: launch - 3600),
+            Job(id: "a", state: .failed, finished: launch + 30),
+        ]))
+        await model.refresh()
+        await model.refresh()
+        #expect(finished == ["a"])
+    }
+
+    @Test func queueIsOrderedOldestFirst() async {
+        await backend.set(status: .success(status()))
+        await backend.set(jobs: .success([
+            Job(id: "new", state: .queued, created: launch + 20),
+            Job(id: "old", state: .queued, created: launch + 10),
+        ]))
+        let model = model()
+        await model.refresh()
+        #expect(model.queuedJobs.map(\.id) == ["old", "new"])
+    }
+
+    @Test func thisMacIsListedFirst() async {
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .success([Device(name: "vps"), Device(name: "desktop-pc"), Device(name: "macbook-pro")]))
+        let model = model()
+        await model.refresh()
+        #expect(model.sortedDevices.map(\.name) == ["macbook-pro", "desktop-pc", "vps"])
+    }
+
+    @Test func wakeTargetSkipsThisMacAndServers() async {
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .success([
+            Device(name: "vps", tags: ["vps"]), Device(name: "macbook-pro"), Device(name: "desktop-pc"), Device(name: "nas"),
+        ]))
+        let model = model()
+        await model.refresh()
+        #expect(model.wakeTarget(preferred: nil)?.name == "desktop-pc")
+        #expect(model.wakeTarget(preferred: "nas")?.name == "nas")
+        #expect(model.wakeTarget(preferred: "gone")?.name == "desktop-pc")
+    }
+
+    @Test func missingWakeRouteMarksWakeUnavailable() async {
+        await backend.set(status: .success(status()))
+        await backend.set(wake: .failure(.unavailable))
+        let model = model()
+        await model.refresh()
+        await model.wake("desktop-pc")
+        #expect(model.wakeUnavailable)
+        #expect(model.wakeRequest == .idle)
+    }
+
+    @Test func failedWakeIsReported() async {
+        await backend.set(status: .success(status()))
+        await backend.set(wake: .failure(.hubUnreachable))
+        let model = model()
+        await model.refresh()
+        await model.wake("desktop-pc")
+        #expect(!model.wakeUnavailable)
+        #expect(model.wakeRequest == .failed)
+    }
+
+    @Test func refusedPauseIsReverted() async {
+        await backend.set(status: .success(status()))
+        await backend.set(pause: .failure(.server(status: 500, code: "internal")))
+        let model = model()
+        await model.refresh()
+        await model.setPause(.now)
+        #expect(model.thisMac?.paused == .off)
+        #expect(model.pauseRequest == .failed)
+    }
+
+    @Test func acceptedPauseIsShown() async {
+        await backend.set(status: .success(status()))
+        await backend.set(pause: .success(Device(name: "macbook-pro", online: true, paused: .afterJob)))
+        let model = model()
+        await model.refresh()
+        await model.setPause(.afterJob)
+        #expect(model.thisMac?.paused == .afterJob)
+        #expect(model.thisMacDevice?.paused == .afterJob)
+        #expect(model.menuBarState == .paused)
+    }
+}

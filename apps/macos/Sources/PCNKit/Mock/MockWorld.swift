@@ -1,0 +1,274 @@
+import Foundation
+
+/// A small simulated network: a VPS, a desktop PC and this Mac, with jobs that
+/// are submitted, scheduled, run and finish over time. Used with `--mock` so
+/// the UI can be checked without a hub. Time is passed in, which keeps the
+/// simulation deterministic for tests.
+struct MockWorld {
+    static let thisMac = "macbook-pro"
+    static let vps = "vps"
+    static let pc = "desktop-pc"
+
+    var devices: [Device]
+    var jobs: [Job] = []
+    var blockedReason: String?
+    private var durations: [String: TimeInterval] = [:]
+    private var assignedAt: [String: Date] = [:]
+    private var nextSubmission: Date
+    private var wakeAt: Date?
+    /// The PC goes back to sleep after this long without work.
+    private static let pcSleepsAfter: TimeInterval = 240
+    private var pcIdleSince: Date?
+    private var rng: SplitMix64
+
+    init(now: Date, seed: UInt64 = UInt64(Date.now.timeIntervalSince1970), blockedReason: String? = nil) {
+        rng = SplitMix64(seed: seed)
+        self.blockedReason = blockedReason
+        nextSubmission = now.addingTimeInterval(15)
+        devices = [
+            Device(name: Self.vps, tags: ["vps"], os: "linux", arch: "amd64", online: true,
+                   limits: .init(maxJobs: 1, cpus: 4, memory: ByteCount(8 << 30)),
+                   load: .init(cpuPercent: 8, memFree: ByteCount(6 << 30), memTotal: ByteCount(8 << 30)),
+                   version: "0.2.0", lastSeen: now),
+            Device(name: Self.pc, os: "linux", arch: "amd64", online: false,
+                   limits: .init(maxJobs: 3, cpus: 16, memory: ByteCount(32 << 30), gpu: true),
+                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600)),
+            Device(name: Self.thisMac, os: "darwin", arch: "arm64", online: true, blocked: blockedReason,
+                   limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(16 << 30)),
+                   load: .init(cpuPercent: 12, memFree: ByteCount(9 << 30), memTotal: ByteCount(16 << 30)),
+                   version: "0.2.0", lastSeen: now),
+        ]
+        seedJobs(now: now)
+    }
+
+    /// A believable starting point: two jobs running, two waiting, a few finished.
+    private mutating func seedJobs(now: Date) {
+        add(job("api-tests", project: "example", kind: "test", timeout: 1800, state: .succeeded,
+                created: now - 1500, started: now - 1490, finished: now - 1260, on: Self.vps), duration: 0)
+        add(job("lint", project: "web", kind: "test", timeout: 600, state: .failed,
+                created: now - 900, started: now - 895, finished: now - 860, on: Self.thisMac), duration: 0)
+        add(job("api-tests", project: "example", kind: "test", timeout: 1800, state: .running,
+                created: now - 190, started: now - 184, on: Self.vps), duration: 330)
+        if blockedReason == nil {
+            add(job("build", project: "web", kind: "build", timeout: 1200, state: .running,
+                    created: now - 50, started: now - 42, on: Self.thisMac), duration: 150)
+        }
+        add(job("e2e", project: "web", kind: "test", timeout: 2700, state: .queued, created: now - 35), duration: 140)
+        add(job("render-intro", project: "channel", kind: "video", timeout: 7200, state: .queued,
+                created: now - 20, gpu: true), duration: 240)
+    }
+
+    // MARK: Simulation
+
+    /// Advances the world to `now` and returns the events for everything that changed.
+    mutating func advance(to now: Date) -> [Event] {
+        var changedJobs: Set<String> = []
+        var changedDevices: Set<String> = []
+
+        if let wakeAt, now >= wakeAt, let i = index(of: Self.pc) {
+            devices[i].online = true
+            devices[i].lastSeen = now
+            self.wakeAt = nil
+            pcIdleSince = now
+            changedDevices.insert(Self.pc)
+        }
+        if let i = index(of: Self.pc), devices[i].online {
+            if !devices[i].running.isEmpty {
+                pcIdleSince = nil
+            } else if let idle = pcIdleSince, now.timeIntervalSince(idle) >= Self.pcSleepsAfter {
+                devices[i].online = false
+                devices[i].load.cpuPercent = 0
+                pcIdleSince = nil
+                changedDevices.insert(Self.pc)
+            } else if pcIdleSince == nil {
+                pcIdleSince = now
+            }
+        }
+
+        for i in jobs.indices where jobs[i].state.isActive {
+            let id = jobs[i].id
+            if jobs[i].state == .assigned {
+                // Fetching snapshot and toolbox takes a moment.
+                if now.timeIntervalSince(assignedAt[id] ?? now) >= 2 {
+                    jobs[i].state = .running
+                    jobs[i].started = now
+                    changedJobs.insert(id)
+                }
+            } else if let started = jobs[i].started, now.timeIntervalSince(started) >= durations[id, default: 60] {
+                let failed = Double.random(in: 0..<1, using: &rng) < 0.15
+                jobs[i].state = failed ? .failed : .succeeded
+                jobs[i].exitCode = failed ? 1 : 0
+                jobs[i].finished = now
+                changedJobs.insert(id)
+                if let device = jobs[i].device, let d = index(of: device) {
+                    devices[d].running.removeAll { $0 == id }
+                    changedDevices.insert(device)
+                }
+            }
+        }
+
+        if now >= nextSubmission {
+            if jobs.filter({ $0.state == .queued }).count < 4 {
+                let submitted = randomJob(now: now)
+                changedJobs.insert(submitted)
+            }
+            nextSubmission = now.addingTimeInterval(.random(in: 10...24, using: &rng))
+        }
+
+        for (job, device) in schedule(now: now) {
+            changedJobs.insert(job)
+            changedDevices.insert(device)
+        }
+
+        updateLoads(now: now)
+        return changedDevices.compactMap { name in device(name).map { Event(kind: .deviceUpdated, at: now, device: $0) } }
+            + changedJobs.compactMap { id in jobs.first { $0.id == id }.map { Event(kind: .jobUpdated, at: now, job: $0) } }
+    }
+
+    /// Assigns waiting jobs to free devices, preferring home machines over the VPS.
+    private mutating func schedule(now: Date) -> [(job: String, device: String)] {
+        var assigned: [(String, String)] = []
+        for j in jobs.indices where jobs[j].state == .queued {
+            let candidates = devices.indices.filter { d in
+                let device = devices[d]
+                return device.online && !device.paused.isPaused && device.blocked == nil
+                    && device.running.count < device.limits.maxJobs
+                    && (!jobs[j].spec.gpu || device.limits.gpu)
+            }
+            guard let d = candidates.min(by: { devices[$0].isVPS == devices[$1].isVPS
+                ? devices[$0].running.count < devices[$1].running.count
+                : !devices[$0].isVPS }) else { continue }
+            jobs[j].state = .assigned
+            jobs[j].device = devices[d].name
+            devices[d].running.append(jobs[j].id)
+            assignedAt[jobs[j].id] = now
+            assigned.append((jobs[j].id, devices[d].name))
+        }
+        return assigned
+    }
+
+    private mutating func updateLoads(now: Date) {
+        for d in devices.indices where devices[d].online {
+            let busy = Double(devices[d].running.count) / Double(max(devices[d].limits.maxJobs, 1))
+            let target = 6 + busy * 78
+            let noise = Double.random(in: -4...4, using: &rng)
+            devices[d].load.cpuPercent = min(100, max(1, devices[d].load.cpuPercent * 0.6 + (target + noise) * 0.4))
+            devices[d].lastSeen = now
+        }
+    }
+
+    private mutating func randomJob(now: Date) -> String {
+        let templates: [(name: String, project: String, kind: String, timeout: TimeInterval, duration: ClosedRange<Double>)] = [
+            ("api-tests", "example", "test", 1800, 60...150),
+            ("unit", "web", "test", 900, 30...80),
+            ("e2e", "web", "test", 2700, 90...200),
+            ("build", "web", "build", 1200, 60...140),
+            ("release", "example", "build", 1800, 80...160),
+            ("render-intro", "channel", "video", 7200, 150...300),
+        ]
+        // Only one GPU job waits at a time, so a sleeping PC cannot clog the whole queue.
+        let gpuJobWaiting = jobs.contains { $0.state == .queued && $0.spec.gpu }
+        let choices = templates.filter { !gpuJobWaiting || $0.kind != "video" }
+        let t = choices[Int.random(in: 0..<choices.count, using: &rng)]
+        let new = job(t.name, project: t.project, kind: t.kind, timeout: t.timeout, state: .queued,
+                      created: now, gpu: t.kind == "video")
+        add(new, duration: .random(in: t.duration, using: &rng))
+        return new.id
+    }
+
+    // MARK: Actions
+
+    /// "now" sends this Mac's running jobs back to the queue; "after-job" lets them finish.
+    mutating func setPause(_ mode: PauseMode, now: Date) -> [Event] {
+        guard let d = index(of: Self.thisMac) else { return [] }
+        devices[d].paused = mode
+        var events: [Event] = []
+        if mode == .now {
+            for id in devices[d].running {
+                guard let j = jobs.firstIndex(where: { $0.id == id }) else { continue }
+                jobs[j].state = .queued
+                jobs[j].device = nil
+                jobs[j].started = nil
+                jobs[j].attempt += 1
+                events.append(Event(kind: .jobUpdated, at: now, job: jobs[j]))
+            }
+            devices[d].running = []
+        }
+        events.insert(Event(kind: .deviceUpdated, at: now, device: devices[d]), at: 0)
+        return events
+    }
+
+    /// The PC answers a wake-on-LAN packet a few seconds later.
+    mutating func wake(_ name: String, now: Date) {
+        guard name == Self.pc, device(name)?.online == false else { return }
+        wakeAt = now.addingTimeInterval(4)
+    }
+
+    var thisMacStatus: LocalStatus {
+        let me = device(Self.thisMac)
+        return LocalStatus(
+            device: Self.thisMac,
+            agentVersion: "0.2.0",
+            hubReachable: true,
+            paused: me?.paused ?? .off,
+            blocked: blockedReason,
+            power: blockedReason == nil ? .ac : .battery,
+            running: jobs.filter { $0.device == Self.thisMac && $0.state.isActive },
+            cacheUsed: ByteCount(3_400_000_000),
+            cacheLimit: ByteCount(20 << 30)
+        )
+    }
+
+    // MARK: Helpers
+
+    func device(_ name: String) -> Device? { devices.first { $0.name == name } }
+    private func index(of name: String) -> Int? { devices.firstIndex { $0.name == name } }
+
+    private mutating func add(_ job: Job, duration: TimeInterval) {
+        jobs.append(job)
+        durations[job.id] = duration
+        if job.state.isActive, let device = job.device, let d = index(of: device) {
+            devices[d].running.append(job.id)
+        }
+    }
+
+    private mutating func job(
+        _ name: String, project: String, kind: String, timeout: TimeInterval, state: JobState,
+        created: Date, started: Date? = nil, finished: Date? = nil, on device: String? = nil, gpu: Bool = false
+    ) -> Job {
+        Job(
+            id: newID(),
+            spec: .init(project: project, name: name, kind: kind, toolbox: kind == "video" ? "video" : "node",
+                        timeout: timeout, cpus: 4, memory: ByteCount(6 << 30), gpu: gpu),
+            state: state,
+            device: device,
+            attempt: 1,
+            submittedBy: Self.thisMac,
+            exitCode: state == .succeeded ? 0 : state == .failed ? 1 : nil,
+            created: created,
+            started: started,
+            finished: finished
+        )
+    }
+
+    /// Job IDs look like the hub's: "j-" and ten base32 characters.
+    private mutating func newID() -> String {
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+        return "j-" + String((0..<10).map { _ in alphabet[Int.random(in: 0..<32, using: &rng)] })
+    }
+}
+
+/// A tiny seedable random number generator, so the simulation can be replayed in tests.
+struct SplitMix64: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}

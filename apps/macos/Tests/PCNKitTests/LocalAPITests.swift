@@ -1,0 +1,61 @@
+import Foundation
+import Testing
+@testable import PCNKit
+
+@Suite("Local API config and errors")
+struct LocalAPITests {
+    @Test func readsConfig() throws {
+        let config = try LocalAPIConfig.parse(#"{"url": "http://127.0.0.1:7444", "token": "s3cr3t"}"#.data)
+        #expect(config.url.absoluteString == "http://127.0.0.1:7444")
+        #expect(config.token == "s3cr3t")
+    }
+
+    @Test(arguments: [
+        #"{"url": "http://127.0.0.1:7444"}"#,
+        #"{"url": "http://127.0.0.1:7444", "token": ""}"#,
+        #"{"url": "ftp://127.0.0.1", "token": "t"}"#,
+        #"{"url": "not a url", "token": "t"}"#,
+        "garbage",
+    ])
+    func rejectsInvalidConfig(json: String) {
+        #expect(throws: BackendError.notConfigured(.invalid)) { try LocalAPIConfig.parse(json.data) }
+    }
+
+    @Test func missingConfigFile() {
+        let file = URL(filePath: "/nonexistent-\(UUID().uuidString)/local-api.json")
+        #expect(throws: BackendError.notConfigured(.missing)) { try LocalAPIConfig.load(from: file) }
+    }
+
+    @Test func environmentOverridesConfigPath() {
+        let url = LocalAPIConfig.defaultFileURL(environment: ["PCN_LOCAL_API_CONFIG": "/tmp/x.json"])
+        #expect(url.path() == "/tmp/x.json")
+        let standard = LocalAPIConfig.defaultFileURL(environment: [:])
+        #expect(standard.path(percentEncoded: false).hasSuffix("Library/Application Support/Private Compute Network/config/local-api.json"))
+    }
+
+    @Test func requestCarriesTokenAndKeepsPathPrefix() throws {
+        let config = LocalAPIConfig(url: URL(string: "http://127.0.0.1:7444/pcn/")!, token: "abc")
+        let request = try LocalAPIBackend.makeRequest(
+            config: config, method: "POST", path: "/v1/devices/\(LocalAPIBackend.escape("my pc/2"))/wake")
+        #expect(request.url?.absoluteString == "http://127.0.0.1:7444/pcn/v1/devices/my%20pc%2F2/wake")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer abc")
+        #expect(request.httpMethod == "POST")
+    }
+
+    @Test func statusCodesMapToErrors() {
+        let hubDown = Fixtures.hubUnreachableError.data
+        #expect(BackendError.from(status: 502, body: hubDown) == .hubUnreachable)
+        #expect(BackendError.from(status: 502, body: Data()) == .hubUnreachable)
+        #expect(BackendError.from(status: 401, body: Data()) == .unauthorized)
+        #expect(BackendError.from(status: 404, body: "404 page not found".data) == .unavailable)
+        #expect(BackendError.from(status: 501, body: Data()) == .unavailable)
+        #expect(BackendError.from(status: 500, body: #"{"code":"internal","message":"boom"}"#.data)
+            == .server(status: 500, code: "internal"))
+    }
+
+    @Test func transportErrorsMeanTheAgentIsNotRunning() {
+        let refused = BackendError.from(transport: URLError(.cannotConnectToHost))
+        #expect(refused as? BackendError == .agentUnreachable)
+        #expect(BackendError.from(transport: URLError(.cancelled)) is CancellationError)
+    }
+}
