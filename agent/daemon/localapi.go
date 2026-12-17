@@ -1,0 +1,168 @@
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/pki"
+)
+
+// LocalAPIFile holds the address and token desktop apps use.
+const LocalAPIFile = "local-api.json"
+
+// LocalAPIInfo is the content of LocalAPIFile.
+type LocalAPIInfo struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+// serveLocal offers a small API on the loopback interface so desktop apps can show status and
+// pause the device without holding a certificate. Every request needs the token from LocalAPIFile.
+func (a *Agent) serveLocal(ctx context.Context) {
+	host, _, err := net.SplitHostPort(a.Cfg.LocalAPI)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		a.Log.Error("local_api must be a loopback address such as 127.0.0.1:7444", "value", a.Cfg.LocalAPI)
+		return
+	}
+	ln, err := net.Listen("tcp", a.Cfg.LocalAPI)
+	if err != nil {
+		a.Log.Error("local API", "err", err)
+		return
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		a.Log.Error("local API token", "err", err)
+		ln.Close()
+		return
+	}
+	token := hex.EncodeToString(b)
+	info, _ := json.Marshal(LocalAPIInfo{URL: "http://" + ln.Addr().String(), Token: token})
+	path := filepath.Join(a.ConfigDir, LocalAPIFile)
+	if err := pki.WriteFileAtomic(path, info, 0o600); err != nil {
+		a.Log.Error("write local API file", "err", err)
+		ln.Close()
+		return
+	}
+	defer os.Remove(path)
+
+	srv := &http.Server{Handler: a.localHandler(token), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(sctx)
+	}()
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		a.Log.Error("local API", "err", err)
+	}
+}
+
+func (a *Agent) localHandler(token string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/local/status", a.localStatus)
+	for _, route := range []string{
+		"GET /v1/devices",
+		"GET /v1/jobs",
+		"GET /v1/jobs/{id}/logs",
+		"GET /v1/events",
+		"POST /v1/devices/{name}/pause",
+		"POST /v1/jobs/{id}/cancel",
+	} {
+		mux.HandleFunc(route, a.forward)
+	}
+	want := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only loopback Host headers: a web page that rebinds a DNS name to 127.0.0.1 gets nothing.
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = r.Host
+		}
+		if host != "localhost" && !(net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()) {
+			localError(w, http.StatusForbidden, api.ErrCodeForbidden, "bad host")
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+			localError(w, http.StatusUnauthorized, api.ErrCodeUnauthorized, "token required")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func localError(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(api.APIError{Code: code, Message: msg})
+}
+
+func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	st := api.LocalStatus{
+		Device:       a.Cfg.Name,
+		AgentVersion: a.Version,
+		HubReachable: time.Since(a.lastHub) < hubStaleAfter,
+		Paused:       a.paused,
+		Blocked:      a.blocked,
+	}
+	a.mu.Unlock()
+	st.Running = a.RunningJobs()
+	st.CacheUsed = api.Bytes(a.Cache.Usage())
+	st.CacheLimit = api.Bytes(a.Cache.Limit())
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(st)
+}
+
+// forward passes a request to the hub with the agent's certificate and streams the answer back.
+func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	if r.URL.RawQuery != "" {
+		path += "?" + r.URL.RawQuery
+	}
+	var body io.Reader
+	if r.Method == http.MethodPost {
+		body = io.LimitReader(r.Body, 64<<10)
+	}
+	resp, err := a.Client.Do(r.Context(), r.Method, path, body)
+	if err != nil {
+		var he *client.Error
+		if errors.As(err, &he) {
+			localError(w, he.Status, he.Code, he.Message)
+			return
+		}
+		localError(w, http.StatusBadGateway, api.ErrCodeHubUnreachable, "hub unreachable")
+		return
+	}
+	defer resp.Body.Close()
+	for _, h := range []string{"Content-Type", "Cache-Control"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			_ = rc.Flush()
+		}
+		if err != nil {
+			return
+		}
+	}
+}

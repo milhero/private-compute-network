@@ -1,0 +1,223 @@
+// Command pcn-agent runs jobs from the hub on this device.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	goruntime "runtime"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/milhero/private-compute-network/agent/cache"
+	"github.com/milhero/private-compute-network/agent/daemon"
+	"github.com/milhero/private-compute-network/agent/runner"
+	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/paths"
+	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/version"
+)
+
+func main() {
+	root := &cobra.Command{
+		Use:           "pcn-agent",
+		Short:         "Run jobs from the Private Compute Network hub on this device",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE:          func(cmd *cobra.Command, args []string) error { return run() },
+	}
+	root.AddCommand(
+		&cobra.Command{Use: "run", Short: "Run the agent (default)", RunE: func(cmd *cobra.Command, args []string) error { return run() }},
+		enrollCmd(),
+		checkCmd(),
+		&cobra.Command{Use: "version", Short: "Print the version", Run: func(cmd *cobra.Command, args []string) { fmt.Println(version.Version) }},
+	)
+	if err := root.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "pcn-agent:", err)
+		os.Exit(1)
+	}
+}
+
+func enrollCmd() *cobra.Command {
+	var hub, name, code, ca string
+	var tags []string
+	cmd := &cobra.Command{
+		Use:   "enroll",
+		Short: "Join the hub with a one-time code from 'pcn-hub code'",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p, err := paths.ForOS()
+			if err != nil {
+				return err
+			}
+			id := config.Identity{Dir: p.Config, Role: "agent", Hub: hub, Name: name}
+			if id.Exists() {
+				return fmt.Errorf("already enrolled (%s exists); remove it first to enroll again", id.CertPath())
+			}
+			keyPEM, csrPEM, err := pki.NewKeyAndCSR(name)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			resp, err := client.Enroll(ctx, hub, ca, api.EnrollRequest{Code: code, Name: name, CSRPEM: string(csrPEM)})
+			if err != nil {
+				return err
+			}
+			if err := id.SaveEnrollment(keyPEM, resp); err != nil {
+				return err
+			}
+			cfg, err := config.LoadAgent(p.Config)
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				cfg = config.AgentDefaults()
+			case err != nil:
+				fmt.Fprintln(os.Stderr, "note: existing agent.yml has problems, keeping what could be read:", err)
+			}
+			cfg.Hub, cfg.Name = hub, name
+			if len(tags) > 0 {
+				cfg.Tags = tags
+			}
+			if err := config.SaveAgent(p.Config, cfg); err != nil {
+				return err
+			}
+			fmt.Printf("enrolled %q with roles %v\nsettings: %s\n", name, resp.Roles, filepath.Join(p.Config, "agent.yml"))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&hub, "hub", "", "hub URL, e.g. https://10.86.0.1:7443")
+	cmd.Flags().StringVar(&name, "name", "", "device name")
+	cmd.Flags().StringVar(&code, "code", "", "one-time code")
+	cmd.Flags().StringVar(&ca, "ca", "", "hub CA fingerprint (sha256:...)")
+	cmd.Flags().StringSliceVar(&tags, "tag", nil, "device tags: vps, away")
+	for _, f := range []string{"hub", "name", "code", "ca"} {
+		cmd.MarkFlagRequired(f)
+	}
+	return cmd
+}
+
+type setup struct {
+	paths  paths.Paths
+	cfg    config.Agent
+	id     config.Identity
+	client *client.Client
+	cache  *cache.Cache
+	runner *runner.Runner
+	log    *slog.Logger
+}
+
+func load() (*setup, error) {
+	p, err := paths.ForOS()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.LoadAgent(p.Config)
+	if err != nil {
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	if cfg.DataDir != "" {
+		p.Data = cfg.DataDir
+	}
+	id := config.Identity{Dir: p.Config, Role: "agent", Hub: cfg.Hub, Name: cfg.Name}
+	c, err := client.New(id)
+	if err != nil {
+		return nil, fmt.Errorf("not enrolled? %w", err)
+	}
+	pool, err := netip.ParsePrefix(cfg.NetworkPool)
+	if err != nil {
+		return nil, err
+	}
+	ch, err := cache.Open(filepath.Join(p.Data, "cache"), int64(cfg.CacheLimit))
+	if err != nil {
+		return nil, err
+	}
+	user := ""
+	if goruntime.GOOS == "linux" {
+		if os.Geteuid() == 0 {
+			return nil, errors.New("refusing to run as root; run pcn-agent as its own unprivileged user")
+		}
+		user = strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	r := &runner.Runner{
+		RT:      runtime.NewDocker(pool),
+		Cache:   ch,
+		JobsDir: filepath.Join(p.Data, "jobs"),
+		User:    user,
+		Log:     log,
+	}
+	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {
+		return nil, err
+	}
+	return &setup{paths: p, cfg: cfg, id: id, client: c, cache: ch, runner: r, log: log}, nil
+}
+
+func run() error {
+	s, err := load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	probe := &daemon.LoadProbe{Dir: s.paths.Data}
+	a := &daemon.Agent{
+		Cfg: s.cfg, ID: s.id, Client: s.client, Runner: s.runner, Cache: s.cache, Log: s.log,
+		Version: version.Version, ConfigDir: s.paths.Config, Load: probe.Read,
+	}
+	s.log.Info("agent starting", "device", s.cfg.Name, "hub", s.cfg.Hub, "version", version.Version)
+	return a.Run(ctx)
+}
+
+func checkCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check",
+		Short: "Check the hub connection, the container runtime and network isolation",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := load()
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			ok := true
+			if h, err := s.client.Health(ctx); err != nil {
+				fmt.Println("hub:       FAIL", err)
+				ok = false
+			} else {
+				fmt.Println("hub:       ok, version", h.Version)
+			}
+			if err := s.runner.RT.Ready(ctx); err != nil {
+				fmt.Println("runtime:   FAIL", err)
+				return errors.New("container runtime not ready")
+			}
+			fmt.Println("runtime:  ", s.runner.RT.Name(), "ok")
+			a := &daemon.Agent{Cfg: s.cfg}
+			iso, why, err := s.runner.CheckIsolation(ctx, runner.IsolationCheck{Image: s.cfg.ProbeImage, Targets: a.ProbeTargets()})
+			switch {
+			case err != nil:
+				fmt.Println("isolation: FAIL", err)
+				ok = false
+			case !iso:
+				fmt.Println("isolation: NOT VERIFIED,", why)
+				fmt.Println("           only jobs with network: none will run here")
+				ok = false
+			default:
+				fmt.Println("isolation: ok,", why)
+			}
+			if !ok {
+				return errors.New("some checks failed")
+			}
+			return nil
+		},
+	}
+}

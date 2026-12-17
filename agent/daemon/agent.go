@@ -1,0 +1,410 @@
+// Package daemon is the long-running part of pcn-agent: heartbeat, leasing jobs, running them,
+// shipping logs and results, certificate renewal and the local API for desktop apps.
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	goruntime "runtime"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/milhero/private-compute-network/agent/cache"
+	"github.com/milhero/private-compute-network/agent/runner"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/pki"
+)
+
+// Intervals.
+const (
+	isolationEvery = 30 * time.Minute
+	renewEvery     = 6 * time.Hour
+	hubStaleAfter  = 30 * time.Second
+)
+
+// Agent runs jobs for the hub.
+type Agent struct {
+	Cfg       config.Agent
+	ID        config.Identity
+	Client    *client.Client
+	Runner    *runner.Runner
+	Cache     *cache.Cache
+	Log       *slog.Logger
+	Version   string
+	ConfigDir string
+	// Load measures the device; tests replace it.
+	Load func() api.Load
+
+	mu       sync.Mutex
+	paused   api.PauseMode
+	blocked  string
+	running  map[string]*task
+	lastHub  time.Time
+	wake     chan struct{}
+	tasks    sync.WaitGroup
+	hbErrLog time.Time
+}
+
+type task struct {
+	job    api.Job
+	gen    int64
+	cancel context.CancelFunc
+}
+
+func (a *Agent) init() {
+	a.running = map[string]*task{}
+	a.wake = make(chan struct{}, 1)
+	if a.Log == nil {
+		a.Log = slog.Default()
+	}
+	if a.Load == nil {
+		a.Load = func() api.Load { return api.Load{} }
+	}
+}
+
+func (a *Agent) signal() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run works until ctx ends. Jobs still running then are stopped and cleaned up without a final
+// report, so the hub hands them to another device.
+func (a *Agent) Run(ctx context.Context) error {
+	a.init()
+	if err := a.Runner.Sweep(ctx); err != nil {
+		a.Log.Warn("startup sweep", "err", err)
+	}
+	a.checkRuntime(ctx)
+	a.checkIsolation(ctx)
+	a.heartbeat(ctx)
+
+	var loops sync.WaitGroup
+	start := func(f func(context.Context)) {
+		loops.Add(1)
+		go func() { defer loops.Done(); f(ctx) }()
+	}
+	start(a.heartbeatLoop)
+	start(a.leaseLoop)
+	start(a.every(isolationEvery, func(ctx context.Context) { a.checkRuntime(ctx); a.checkIsolation(ctx) }))
+	start(a.every(renewEvery, a.renew))
+	if a.Cfg.LocalAPI != "off" && a.Cfg.LocalAPI != "" {
+		start(a.serveLocal)
+	}
+	<-ctx.Done()
+	loops.Wait()
+	done := make(chan struct{})
+	go func() { a.tasks.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Minute):
+		a.Log.Warn("jobs did not stop in time")
+	}
+	return nil
+}
+
+func (a *Agent) every(d time.Duration, f func(context.Context)) func(context.Context) {
+	return func(ctx context.Context) {
+		t := time.NewTicker(d)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				f(ctx)
+			}
+		}
+	}
+}
+
+func (a *Agent) checkRuntime(ctx context.Context) {
+	err := a.Runner.RT.Ready(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err != nil {
+		if a.blocked == "" {
+			a.Log.Error("container runtime not ready", "runtime", a.Runner.RT.Name(), "err", err)
+		}
+		a.blocked = a.Runner.RT.Name() + " is not running"
+		return
+	}
+	a.blocked = ""
+}
+
+// ProbeTargets are the configured targets plus the hub itself, which every device must reach and
+// no job may.
+func (a *Agent) ProbeTargets() []string {
+	targets := append([]string{}, a.Cfg.ProbeTargets...)
+	if u, err := url.Parse(a.Cfg.Hub); err == nil {
+		host, port := u.Hostname(), u.Port()
+		if port == "" {
+			port = "443"
+		}
+		if ips, err := net.LookupIP(host); err == nil {
+			for _, ip := range ips {
+				if ip.To4() != nil {
+					targets = append(targets, net.JoinHostPort(ip.String(), port))
+				}
+			}
+		}
+	}
+	return targets
+}
+
+func (a *Agent) checkIsolation(ctx context.Context) {
+	ok, why, err := a.Runner.CheckIsolation(ctx, runner.IsolationCheck{Image: a.Cfg.ProbeImage, Targets: a.ProbeTargets()})
+	if err != nil {
+		a.Log.Warn("isolation check failed", "err", err)
+		ok = false
+	}
+	if ok != a.Runner.Isolated() || !ok {
+		a.Log.Info("network isolation", "verified", ok, "detail", why)
+	}
+	a.Runner.SetIsolated(ok)
+}
+
+func (a *Agent) hubReachable() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return time.Since(a.lastHub) < hubStaleAfter
+}
+
+func (a *Agent) heartbeatLoop(ctx context.Context) {
+	t := time.NewTicker(a.Cfg.Heartbeat.D())
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.heartbeat(ctx)
+		}
+	}
+}
+
+func (a *Agent) heartbeat(ctx context.Context) {
+	a.mu.Lock()
+	running := make(map[string]int64, len(a.running))
+	for id, t := range a.running {
+		running[id] = t.gen
+	}
+	blocked := a.blocked
+	a.mu.Unlock()
+	load := a.Load()
+	load.CacheUsed = api.Bytes(a.Cache.Usage())
+	hb := api.Heartbeat{
+		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
+		Isolated: a.Runner.Isolated(), Blocked: blocked, Limits: a.Cfg.Limits, Load: load,
+		Running: running, Version: a.Version,
+	}
+	resp, err := a.Client.Heartbeat(ctx, hb)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		a.mu.Lock()
+		if time.Since(a.hbErrLog) > time.Minute {
+			a.Log.Warn("heartbeat failed", "err", err)
+			a.hbErrLog = time.Now()
+		}
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Lock()
+	if time.Since(a.lastHub) > hubStaleAfter && !a.lastHub.IsZero() {
+		a.Log.Info("hub reachable again")
+	}
+	a.lastHub = time.Now()
+	a.paused = resp.Paused
+	for _, id := range resp.Cancel {
+		if t := a.running[id]; t != nil {
+			a.Log.Info("hub asked to stop job", "job", id)
+			t.cancel()
+		}
+	}
+	a.mu.Unlock()
+	a.signal()
+}
+
+func (a *Agent) canTake() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.paused == "" && a.blocked == "" && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
+}
+
+func (a *Agent) leaseLoop(ctx context.Context) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		if !a.canTake() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.wake:
+			case <-time.After(2 * time.Second):
+			}
+			continue
+		}
+		l, err := a.Client.Lease(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, 30*time.Second)
+			continue
+		}
+		backoff = time.Second
+		if l != nil {
+			a.startTask(ctx, l)
+		}
+	}
+}
+
+func (a *Agent) startTask(ctx context.Context, l *api.Lease) {
+	jobCtx, cancel := context.WithCancel(ctx)
+	job := l.Job
+	job.State = api.JobRunning
+	t := &task{job: job, gen: l.LeaseGen, cancel: cancel}
+	a.mu.Lock()
+	a.running[l.Job.ID] = t
+	a.mu.Unlock()
+	a.tasks.Add(1)
+	go func() {
+		defer a.tasks.Done()
+		defer func() {
+			cancel()
+			a.mu.Lock()
+			delete(a.running, l.Job.ID)
+			a.mu.Unlock()
+			if freed, err := a.Cache.Enforce(); err != nil || freed > 0 {
+				a.Log.Info("cache trimmed", "freed", api.Bytes(freed).String(), "err", err)
+			}
+			a.signal()
+		}()
+		a.runTask(ctx, jobCtx, cancel, l)
+	}()
+}
+
+func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelFunc, l *api.Lease) {
+	id, gen := l.Job.ID, l.LeaseGen
+	report := context.WithoutCancel(agentCtx)
+	log := a.Log.With("job", id, "project", l.Job.Spec.Project, "name", l.Job.Spec.Name)
+	if err := a.Client.Start(report, id, gen); err != nil {
+		log.Warn("could not start job", "err", err)
+		return
+	}
+	log.Info("job started", "attempt", l.Job.Attempt)
+	ship := newShipper(a.Client, id, gen, log, cancel)
+
+	var res runner.Result
+	snap, err := a.Client.Blob(jobCtx, l.Job.SnapshotBlob)
+	if err != nil {
+		res = runner.Result{State: api.JobFailed, Error: "download snapshot: " + err.Error()}
+		fmt.Fprintf(ship, "[pcn] error: %s\n", res.Error)
+	} else {
+		res = a.Runner.Run(jobCtx, runner.Job{
+			Lease:    *l,
+			Snapshot: snap,
+			Toolbox:  func(ctx context.Context) (io.ReadCloser, error) { return a.Client.Blob(ctx, l.Toolbox.Blob) },
+			Logs:     ship,
+		})
+		snap.Close()
+	}
+	if agentCtx.Err() != nil {
+		// Shutting down: no report, the hub requeues the job once the heartbeat stops.
+		ship.Close()
+		if res.Outputs != "" {
+			os.Remove(res.Outputs)
+		}
+		log.Info("job interrupted by agent shutdown")
+		return
+	}
+	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings}
+	if res.Outputs != "" {
+		sha, _, err := a.Client.PutFile(report, res.Outputs)
+		os.Remove(res.Outputs)
+		if err != nil {
+			log.Warn("upload outputs", "err", err)
+			fmt.Fprintf(ship, "[pcn] uploading outputs failed: %v\n", err)
+		} else {
+			rep.ResultBlob = sha
+		}
+	}
+	ship.Close()
+
+	backoff := time.Second
+	for attempt := 0; ; attempt++ {
+		err := a.Client.Finish(report, id, rep)
+		switch {
+		case err == nil:
+			log.Info("job finished", "state", rep.State, "run", rep.Timings.Run.D().Round(time.Second))
+			return
+		case client.IsCode(err, api.ErrCodeStaleLease):
+			log.Info("result dropped, the job was handed to another device")
+			return
+		case !client.IsUnreachable(err) || attempt >= 10:
+			log.Error("could not report result", "err", err)
+			return
+		}
+		time.Sleep(backoff)
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+// renew replaces the certificate with a new key well before it expires.
+func (a *Agent) renew(ctx context.Context) {
+	certPEM, err := os.ReadFile(a.ID.CertPath())
+	if err != nil {
+		a.Log.Error("read certificate", "err", err)
+		return
+	}
+	cert, err := pki.ParseCert(certPEM)
+	if err != nil || !pki.NeedsRenewal(cert, time.Now()) {
+		return
+	}
+	keyPEM, csrPEM, err := pki.NewKeyAndCSR(a.ID.Name)
+	if err != nil {
+		a.Log.Error("renewal key", "err", err)
+		return
+	}
+	resp, err := a.Client.Renew(ctx, csrPEM)
+	if err != nil {
+		a.Log.Warn("certificate renewal failed", "err", err)
+		return
+	}
+	if err := a.ID.SaveEnrollment(keyPEM, resp); err != nil {
+		a.Log.Error("save renewed certificate", "err", err)
+		return
+	}
+	if err := a.Client.SetCertificate([]byte(resp.CertPEM), keyPEM); err != nil {
+		a.Log.Error("load renewed certificate", "err", err)
+		return
+	}
+	a.Log.Info("certificate renewed")
+}
+
+// RunningJobs returns the jobs this agent is working on, oldest first.
+func (a *Agent) RunningJobs() []api.Job {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	jobs := make([]api.Job, 0, len(a.running))
+	for _, t := range a.running {
+		jobs = append(jobs, t.job)
+	}
+	sort.Slice(jobs, func(i, j int) bool { return jobs[i].Created.Before(jobs[j].Created) })
+	return jobs
+}

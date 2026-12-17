@@ -183,6 +183,28 @@ func TestAppendLogIdempotent(t *testing.T) {
 	}
 }
 
+func TestLogOfSecondAttemptIsKept(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	a, _ := s.Assign(j.ID, "pc")
+	s.Start(j.ID, "pc", a.LeaseGen)
+	s.AppendLog(j.ID, "pc", a.LeaseGen, 1, []byte("first "))
+	s.AppendLog(j.ID, "pc", a.LeaseGen, 2, []byte("attempt\n"))
+	s.Requeue(j.ID, "gone")
+	b, _ := s.Assign(j.ID, "mac")
+	s.Start(j.ID, "mac", b.LeaseGen)
+	if err := s.AppendLog(j.ID, "mac", b.LeaseGen, 1, []byte("second")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendLog(j.ID, "pc", a.LeaseGen, 3, []byte("late")); !errors.Is(err, ErrStaleLease) {
+		t.Fatal("late chunk of the first attempt accepted")
+	}
+	all, _ := s.Logs(j.ID, 0)
+	if string(all) != "first attempt\nsecond" {
+		t.Fatalf("log %q", all)
+	}
+}
+
 func TestSecretsEncryptedAtRest(t *testing.T) {
 	s, path := openTest(t)
 	value := "super-secret-token-value-1234"

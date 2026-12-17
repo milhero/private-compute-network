@@ -359,9 +359,12 @@ func (s *Store) AppendLog(id, device string, gen, seq int64, data []byte) error 
 	if err := checkLease(j, device, gen); err != nil {
 		return err
 	}
-	var lastSeq, bytes int64
-	if err := tx.QueryRow(`SELECT log_seq, log_bytes FROM jobs WHERE id = ?`, id).Scan(&lastSeq, &bytes); err != nil {
+	var lastGen, lastSeq, bytes int64
+	if err := tx.QueryRow(`SELECT log_gen, log_seq, log_bytes FROM jobs WHERE id = ?`, id).Scan(&lastGen, &lastSeq, &bytes); err != nil {
 		return err
+	}
+	if lastGen != gen {
+		lastSeq = 0 // a new attempt numbers its chunks from 1 again
 	}
 	if seq <= lastSeq {
 		return nil
@@ -376,11 +379,11 @@ func (s *Store) AppendLog(id, device string, gen, seq int64, data []byte) error 
 		data = append(data[:MaxLogBytes-bytes:MaxLogBytes-bytes], "\n[pcn: log truncated at 50 MB]\n"...)
 	}
 	if len(data) > 0 {
-		if _, err := tx.Exec(`INSERT INTO logs(job, seq, start, data) VALUES(?,?,?,?)`, id, seq, bytes, data); err != nil {
+		if _, err := tx.Exec(`INSERT INTO logs(job, gen, seq, start, data) VALUES(?,?,?,?,?)`, id, gen, seq, bytes, data); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`UPDATE jobs SET log_seq = ?, log_bytes = log_bytes + ? WHERE id = ?`, seq, len(data), id); err != nil {
+	if _, err := tx.Exec(`UPDATE jobs SET log_gen = ?, log_seq = ?, log_bytes = log_bytes + ? WHERE id = ?`, gen, seq, len(data), id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -388,7 +391,7 @@ func (s *Store) AppendLog(id, device string, gen, seq int64, data []byte) error 
 
 // Logs returns the log of a job from a byte offset.
 func (s *Store) Logs(id string, offset int64) ([]byte, error) {
-	rows, err := s.db.Query(`SELECT start, data FROM logs WHERE job = ? AND start + length(data) > ? ORDER BY seq`, id, offset)
+	rows, err := s.db.Query(`SELECT start, data FROM logs WHERE job = ? AND start + length(data) > ? ORDER BY start`, id, offset)
 	if err != nil {
 		return nil, err
 	}

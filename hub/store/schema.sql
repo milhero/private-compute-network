@@ -52,6 +52,7 @@ CREATE TABLE jobs (
     local            INTEGER NOT NULL DEFAULT 0,
     cancel_requested INTEGER NOT NULL DEFAULT 0,
     timings          TEXT NOT NULL DEFAULT '{}',
+    log_gen          INTEGER NOT NULL DEFAULT 0,
     log_seq          INTEGER NOT NULL DEFAULT 0,
     log_bytes        INTEGER NOT NULL DEFAULT 0,
     created          INTEGER NOT NULL,
@@ -62,12 +63,15 @@ CREATE TABLE jobs (
 CREATE INDEX jobs_state ON jobs(state, created);
 CREATE INDEX jobs_device ON jobs(device, state);
 
+-- Chunks are numbered per lease generation; start is the byte offset in the whole log, across
+-- attempts, and orders the chunks.
 CREATE TABLE logs (
     job   TEXT NOT NULL,
+    gen   INTEGER NOT NULL,
     seq   INTEGER NOT NULL,
     start INTEGER NOT NULL,
     data  BLOB NOT NULL,
-    PRIMARY KEY (job, seq)
+    PRIMARY KEY (job, gen, seq)
 );
 
 CREATE TABLE audit (

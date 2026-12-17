@@ -196,8 +196,18 @@ type ToolboxRef struct {
 	Blob    string `json:"blob"`
 }
 
-// Image is the local image reference agents tag a loaded toolbox with.
-func (t ToolboxRef) Image() string { return "pcn-toolbox/" + t.Name + ":" + t.Version }
+// LocalVersion tags a toolbox image built on the device itself instead of loaded from the hub.
+const LocalVersion = "local"
+
+// Image is the local image reference agents tag a loaded toolbox with. A toolbox the hub does not
+// have yet resolves to the locally built image.
+func (t ToolboxRef) Image() string {
+	v := t.Version
+	if v == "" {
+		v = LocalVersion
+	}
+	return "pcn-toolbox/" + t.Name + ":" + v
+}
 
 // Lease hands a job to an agent.
 type Lease struct {
