@@ -8,10 +8,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,70 +24,10 @@ import (
 	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
-	"github.com/milhero/private-compute-network/hub/blobs"
-	"github.com/milhero/private-compute-network/hub/server"
-	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
-	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/testhub"
 )
-
-type hubEnv struct {
-	srv    *server.Server
-	url    string
-	fp     string
-	offset atomic.Int64 // added to the hub clock
-}
-
-func newHub(t *testing.T) *hubEnv {
-	t.Helper()
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "hub.db"), bytes.Repeat([]byte{7}, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &hubEnv{}
-	st.Now = func() time.Time { return time.Now().Add(time.Duration(h.offset.Load())) }
-	bl, _ := blobs.New(filepath.Join(dir, "blobs"), 1<<30)
-	ca, _ := pki.NewCA("test", pki.CAValidity)
-	h.srv = server.New(st, bl, ca, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	h.srv.LeasePoll = time.Second
-	certPEM, keyPEM, _ := ca.IssueServer([]string{"127.0.0.1"}, pki.ServerValidity)
-	tlsCfg, _ := pki.ServerTLS(certPEM, keyPEM, ca.CertPEM)
-	ts := httptest.NewUnstartedServer(h.srv.Handler())
-	ts.Config.ErrorLog = log.New(io.Discard, "", 0)
-	ts.TLS = tlsCfg
-	ts.StartTLS()
-	ctx, cancel := context.WithCancel(context.Background())
-	go h.srv.Sched.Run(ctx)
-	t.Cleanup(func() { cancel(); ts.Close(); st.Close() })
-	h.url = ts.URL
-	h.fp, _ = pki.Fingerprint(ca.CertPEM)
-	return h
-}
-
-// enroll joins a device through the real enrollment path, CA pinning included.
-func (h *hubEnv) enroll(t *testing.T, name, hubURL string, roles ...api.Role) config.Identity {
-	t.Helper()
-	code, err := h.srv.Store.CreateCode(name, roles, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyPEM, csr, _ := pki.NewKeyAndCSR(name)
-	resp, err := client.Enroll(context.Background(), h.url, h.fp, api.EnrollRequest{Code: code, Name: name, CSRPEM: string(csr)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	role := "client"
-	if roles[0] == api.RoleAgent {
-		role = "agent"
-	}
-	id := config.Identity{Dir: t.TempDir(), Role: role, Hub: hubURL, Name: name}
-	if err := id.SaveEnrollment(keyPEM, resp); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
 
 // proxy forwards TCP to the hub and can cut the line, like a device losing its network.
 type proxy struct {
@@ -218,8 +156,8 @@ func waitJob(t *testing.T, c *client.Client, id string, timeout time.Duration, o
 func probeOK(s runtime.RunSpec) bool { return strings.HasPrefix(s.JobID, "probe-") }
 
 func TestJobRoundTrip(t *testing.T) {
-	h := newHub(t)
-	cliID := h.enroll(t, "laptop", h.url, api.RoleClient)
+	h := testhub.New(t)
+	cliID := h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient)
 	cli, err := client.New(cliID)
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +175,7 @@ func TestJobRoundTrip(t *testing.T) {
 		os.WriteFile(filepath.Join(s.Mounts[0].Source, "report.txt"), []byte("1 passed"), 0o644)
 		return 0, nil
 	}
-	startAgent(t, h.enroll(t, "box", h.url, api.RoleAgent), fake)
+	startAgent(t, h.Enroll(t, t.TempDir(), "box", h.URL, api.RoleAgent), fake)
 
 	j := submit(t, cli, snapshotBlob(t, cli))
 	j = waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State.Terminal() })
@@ -259,8 +197,8 @@ func TestJobRoundTrip(t *testing.T) {
 }
 
 func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
-	h := newHub(t)
-	cli, _ := client.New(h.enroll(t, "laptop", h.url, api.RoleClient))
+	h := testhub.New(t)
+	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
 
 	release := make(chan struct{})
 	fakeA := runtime.NewFake()
@@ -273,8 +211,8 @@ func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 		fmt.Fprintln(out, "a late")
 		return 0, nil
 	}
-	px := newProxy(t, strings.TrimPrefix(h.url, "https://"))
-	startAgent(t, h.enroll(t, "a", "https://"+px.ln.Addr().String(), api.RoleAgent), fakeA)
+	px := newProxy(t, strings.TrimPrefix(h.URL, "https://"))
+	startAgent(t, h.Enroll(t, t.TempDir(), "a", "https://"+px.ln.Addr().String(), api.RoleAgent), fakeA)
 
 	j := submit(t, cli, snapshotBlob(t, cli))
 	waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State == api.JobRunning && j.Device == "a" })
@@ -288,9 +226,9 @@ func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 		}
 		return 0, nil
 	}
-	startAgent(t, h.enroll(t, "b", h.url, api.RoleAgent), fakeB)
+	startAgent(t, h.Enroll(t, t.TempDir(), "b", h.URL, api.RoleAgent), fakeB)
 	time.Sleep(500 * time.Millisecond)
-	h.offset.Store(int64(time.Minute))
+	h.Offset.Store(int64(time.Minute))
 
 	done := waitJob(t, cli, j.ID, 20*time.Second, func(j api.Job) bool { return j.State.Terminal() })
 	if done.State != api.JobSucceeded || done.Device != "b" || done.Attempt != 2 {
