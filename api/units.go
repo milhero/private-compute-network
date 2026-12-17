@@ -49,8 +49,8 @@ func ParseBytes(s string) (Bytes, error) {
 
 func (b Bytes) String() string {
 	switch {
-	case b >= GiB && b%(GiB/10) == 0:
-		return strconv.FormatFloat(float64(b)/float64(GiB), 'f', -1, 64) + "G"
+	case b >= GiB && b%GiB == 0:
+		return strconv.FormatInt(int64(b/GiB), 10) + "G"
 	case b >= MiB && b%MiB == 0:
 		return strconv.FormatInt(int64(b/MiB), 10) + "M"
 	default:
@@ -66,6 +66,9 @@ func (b *Bytes) UnmarshalYAML(n *yaml.Node) error {
 	*b = v
 	return nil
 }
+
+// MarshalYAML writes sizes the way people write them, e.g. "20G".
+func (b Bytes) MarshalYAML() (any, error) { return b.String(), nil }
 
 // Sizes travel as plain integers on the wire.
 func (b Bytes) MarshalJSON() ([]byte, error) { return json.Marshal(int64(b)) }
@@ -100,6 +103,9 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	*d = Duration(v)
 	return nil
 }
+
+// MarshalYAML writes durations as Go duration strings.
+func (d Duration) MarshalYAML() (any, error) { return d.String(), nil }
 
 // Durations travel as strings on the wire so they stay readable in --json output.
 func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(d).String()) }

@@ -1,0 +1,51 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/milhero/private-compute-network/api"
+)
+
+func TestAgentRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	a := AgentDefaults()
+	a.Hub = "https://10.86.0.1:7443"
+	a.Name = "vps"
+	a.Tags = []string{api.TagVPS}
+	a.CacheLimit = 15 * api.GiB
+	if err := SaveAgent(dir, a); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "agent.yml"))
+	if !strings.Contains(string(b), "cache_limit: 15G") || !strings.Contains(string(b), "heartbeat: 10s") {
+		t.Fatalf("not human readable:\n%s", b)
+	}
+	got, err := LoadAgent(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CacheLimit != a.CacheLimit || got.Name != "vps" || got.Limits != a.Limits {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAgentValidation(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "agent.yml"), []byte("hub: http://x\nname: a\nnetwork_pool: 8.8.0.0/16\n"), 0o600)
+	if _, err := LoadAgent(dir); err == nil || !strings.Contains(err.Error(), "https") || !strings.Contains(err.Error(), "network_pool") {
+		t.Fatalf("err %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "agent.yml"), []byte("hub: https://x:7443\nnam: typo\n"), 0o600)
+	if _, err := LoadAgent(dir); err == nil {
+		t.Fatal("unknown key accepted")
+	}
+}
+
+func TestClientIdentityMissing(t *testing.T) {
+	if _, err := ClientIdentity(t.TempDir()); err == nil || !strings.Contains(err.Error(), "pcn enroll") {
+		t.Fatalf("err %v", err)
+	}
+}
