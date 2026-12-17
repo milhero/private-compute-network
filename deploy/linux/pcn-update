@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# Installs new pcn binaries from the staging folder named in /etc/pcn-update.conf and restarts
-# the agent. Root-owned; the admin user may run it through sudo without a password, which grants
-# nothing beyond what membership in the docker group already does.
+# Root-owned helper the admin user may run through sudo without a password. It does two narrow things
+# from the staging folder named in /etc/pcn-update.conf, and nothing else:
+#   - installs new pcn-agent / pcn binaries found there and restarts the agent
+#   - completes the pcn tunnel when hub-wg.pub (the hub's WireGuard public key) is there
+# Membership in the docker group already allows more than this.
 set -euo pipefail
 conf=/etc/pcn-update.conf
 [[ -f "$conf" && "$(stat -c %U "$conf")" == root ]] || { echo "$conf missing" >&2; exit 1; }
-# shellcheck source=/dev/null
-source "$conf"
-[[ -n "${STAGING:-}" && -d "$STAGING" ]] || { echo "staging folder missing" >&2; exit 1; }
+STAGING="" WG_IP="" WG_PORT="" HUB_IP=""
+while IFS='=' read -r k v; do
+	case "$k" in
+		STAGING) STAGING="$v" ;;
+		WG_IP) WG_IP="$v" ;;
+		WG_PORT) WG_PORT="$v" ;;
+		HUB_IP) HUB_IP="$v" ;;
+	esac
+done < "$conf"
+[[ -n "$STAGING" && -d "$STAGING" ]] || { echo "staging folder missing" >&2; exit 1; }
 
 changed=false
 for b in pcn-agent pcn; do
@@ -17,12 +26,37 @@ for b in pcn-agent pcn; do
 	if ! cmp -s "$src" "/usr/local/bin/$b"; then
 		install -m 0755 -o root -g root "$src" "/usr/local/bin/$b.new"
 		mv -f "/usr/local/bin/$b.new" "/usr/local/bin/$b"
-		echo "updated /usr/local/bin/$b ($(/usr/local/bin/$b version 2>/dev/null || echo '?'))"
+		echo "updated /usr/local/bin/$b"
 		changed=true
 	fi
 done
 if $changed && systemctl is-enabled --quiet pcn-agent 2>/dev/null; then
 	systemctl restart pcn-agent
 	echo "restarted pcn-agent"
+fi
+
+if [[ -f "$STAGING/hub-wg.pub" && -n "$WG_IP" && -n "$WG_PORT" && -n "$HUB_IP" && -f /etc/wireguard/pcn0.key ]]; then
+	hub_pub="$(tr -d ' \r\n' < "$STAGING/hub-wg.pub")"
+	[[ "$hub_pub" =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]] || { echo "hub-wg.pub is not a WireGuard key" >&2; exit 1; }
+	tmp="$(mktemp)"
+	trap 'rm -f "$tmp"' EXIT
+	cat > "$tmp" <<CONF
+# pcn tunnel. The hub at home dials in; only its API is reachable through it.
+[Interface]
+Address = $WG_IP/32
+ListenPort = $WG_PORT
+PrivateKey = $(cat /etc/wireguard/pcn0.key)
+
+[Peer]
+PublicKey = $hub_pub
+AllowedIPs = $HUB_IP/32
+CONF
+	if ! cmp -s "$tmp" /etc/wireguard/pcn0.conf; then
+		install -m 0600 -o root -g root "$tmp" /etc/wireguard/pcn0.conf
+		systemctl enable --quiet wg-quick@pcn0.service
+		systemctl restart wg-quick@pcn0.service
+		echo "tunnel configured"
+		changed=true
+	fi
 fi
 $changed || echo "nothing to update"

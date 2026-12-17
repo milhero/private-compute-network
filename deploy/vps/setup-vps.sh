@@ -5,11 +5,12 @@
 #
 # What it does, nothing else:
 #   1. installs pcn-agent and pcn, the service and the job isolation firewall (install-agent.sh)
-#   2. creates the WireGuard tunnel pcn0 that the hub dials from home, and opens its UDP port
+#   2. prepares the WireGuard tunnel pcn0 that the hub dials from home, and opens its UDP port
 #   3. restricts the tunnel: this server may only reach the hub's API through it, the hub
 #      cannot reach anything on this server, nothing is routed
-#   4. lets the admin user run pcn-agent as pcn, restart the agent and install new binaries from
-#      a staging folder, without a password (all of it is already possible through the docker group)
+#   4. lets the admin user run pcn-agent as pcn, restart the agent, install new binaries from a
+#      staging folder and complete the tunnel with the hub's key (pcn-update), without a password;
+#      all of it is already possible through the docker group
 #
 # Options (defaults in brackets):
 #   --bin DIR             folder with the Linux pcn-agent and pcn binaries
@@ -98,26 +99,7 @@ if [[ ! -f /etc/wireguard/pcn0.key ]]; then
 	fi
 	echo "created tunnel key"
 fi
-if [[ -n "$hub_pub" ]]; then
-	key="$(cat /etc/wireguard/pcn0.key 2>/dev/null || echo '<new key>')"
-	if put /etc/wireguard/pcn0.conf 0600 <<CONF; then tunnel_changed=true; else tunnel_changed=false; fi
-# pcn tunnel. The hub at home dials in; only its API is reachable through it.
-[Interface]
-Address = $wg_ip/32
-ListenPort = $wg_port
-PrivateKey = $key
-
-[Peer]
-PublicKey = $hub_pub
-AllowedIPs = $hub_ip/32
-CONF
-	run systemctl enable wg-quick@pcn0.service
-	if $tunnel_changed; then
-		run systemctl restart wg-quick@pcn0.service
-	fi
-else
-	echo "tunnel prepared; run again with --hub-pubkey once the hub exists"
-fi
+echo "the tunnel is completed by pcn-update once the hub's key is known (section 4)"
 
 echo "== 3. tunnel firewall"
 if put /etc/pcn-tunnel.nft 0644 <<NFT; then fw_changed=true; else fw_changed=false; fi
@@ -175,9 +157,13 @@ staging="$(getent passwd "$admin" | cut -d: -f6)/pcn-staging"
 run install -d -o "$admin" -g "$admin" -m 0755 "$staging"
 put /etc/pcn-update.conf 0644 <<CONF || true
 STAGING=$staging
+WG_IP=$wg_ip
+WG_PORT=$wg_port
+HUB_IP=$hub_ip
 CONF
-if [[ -f "$here/../linux/pcn-update" ]]; then
-	put /usr/local/sbin/pcn-update 0755 < "$here/../linux/pcn-update" || true
+put /usr/local/sbin/pcn-update 0755 < "$here/../linux/pcn-update" || true
+if [[ -f /etc/wireguard/pcn0.pub ]] && ! $dry; then
+	install -m 0644 -o "$admin" -g "$admin" /etc/wireguard/pcn0.pub "$staging/vps-wg.pub"
 fi
 sudoers="$(mktemp)"
 cat > "$sudoers" <<SUDO
@@ -191,9 +177,19 @@ fi
 put /etc/sudoers.d/pcn 0440 < "$sudoers" || true
 rm -f "$sudoers"
 
+if [[ -n "$hub_pub" ]]; then
+	if $dry; then
+		echo "would write $staging/hub-wg.pub and run pcn-update"
+	else
+		echo "$hub_pub" > "$staging/hub-wg.pub"
+		chown "$admin:" "$staging/hub-wg.pub"
+		/usr/local/sbin/pcn-update
+	fi
+fi
+
 echo
 echo "== done"
 if [[ -f /etc/wireguard/pcn0.pub ]]; then
 	echo "tunnel public key of this server: $(cat /etc/wireguard/pcn0.pub)"
 fi
-echo "binaries for updates go to $staging, then: sudo pcn-update"
+echo "binaries for updates (and hub-wg.pub, the hub's tunnel key) go to $staging, then: sudo pcn-update"
