@@ -167,6 +167,18 @@ func (s *Store) remaining() int64 {
 }
 
 // Open returns a reader for a blob.
+// Size returns a blob's size, or 0 when it is missing.
+func (s *Store) Size(sha string) int64 {
+	if !s.Has(sha) {
+		return 0
+	}
+	fi, err := os.Stat(s.path(sha))
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
 func (s *Store) Open(sha string) (*os.File, error) {
 	if !Valid(sha) {
 		return nil, ErrInvalid

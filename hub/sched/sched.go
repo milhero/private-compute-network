@@ -1,5 +1,6 @@
 // Package sched assigns queued jobs to devices and recovers jobs from devices that disappeared.
-// Stage 1 uses a simple rule (fewest running jobs, prefer non-VPS); the forecast replaces it later.
+// The device is the one the forecast expects to finish first; Pick is the plain eligibility rule
+// used to explain why a job waits.
 package sched
 
 import (
@@ -7,9 +8,11 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/forecast"
 	"github.com/milhero/private-compute-network/hub/store"
 )
 
@@ -134,6 +137,11 @@ type Scheduler struct {
 	Log    *slog.Logger
 	// Wake is signalled to run a pass at once (after a submit or heartbeat).
 	Wake chan struct{}
+	// BlobSize returns the size of a stored blob, for transfer times; nil counts as 0.
+	BlobSize func(sha string) int64
+
+	bwMu    sync.Mutex
+	bwCache map[string]bwEntry
 }
 
 // New creates a scheduler.
@@ -182,6 +190,7 @@ func (s *Scheduler) Pass() error {
 		return err
 	}
 	usage := map[string]Usage{}
+	active := map[string][]forecast.Active{}
 	var queued []store.JobRow
 	for _, j := range jobs {
 		switch j.State {
@@ -198,28 +207,144 @@ func (s *Scheduler) Pass() error {
 			s.apply(s.Store.Requeue(j.ID, "device "+j.Device+" stopped responding"))
 			continue
 		}
-		u := usage[j.Device]
-		u.Jobs++
-		u.CPUs += j.Spec.Resources.CPUs
-		u.Memory += j.Spec.Resources.Memory + serviceMemory(j.Spec)
-		usage[j.Device] = u
+		addUsage(usage, j.Device, j.Spec)
+		active[j.Device] = append(active[j.Device], forecast.Active{Forecast: j.Forecast.D(), Elapsed: now.Sub(j.Assigned)})
 	}
 	for _, j := range queued {
-		name, _, ok := Pick(j, devices, usage)
+		var size int64
+		if s.BlobSize != nil && j.SnapshotBlob != "" {
+			size = s.BlobSize(j.SnapshotBlob)
+		}
+		est, err := s.estimate(j, size, devices, usage, active)
+		if err != nil {
+			return err
+		}
+		name, run, ok := decide(est, now.Sub(j.Created))
 		if !ok {
 			continue
 		}
-		job, err := s.Store.Assign(j.ID, name)
+		job, err := s.Store.Assign(j.ID, name, run)
 		s.apply(job, err)
 		if err == nil {
-			u := usage[name]
-			u.Jobs++
-			u.CPUs += j.Spec.Resources.CPUs
-			u.Memory += j.Spec.Resources.Memory + serviceMemory(j.Spec)
-			usage[name] = u
+			addUsage(usage, name, j.Spec)
+			active[name] = append(active[name], forecast.Active{Forecast: run})
 		}
 	}
 	return nil
+}
+
+func addUsage(usage map[string]Usage, device string, spec api.JobSpec) {
+	u := usage[device]
+	u.Jobs++
+	u.CPUs += spec.Resources.CPUs
+	u.Memory += spec.Resources.Memory + serviceMemory(spec)
+	usage[device] = u
+}
+
+// Holding a job for a busy device: only when it is clearly faster there, and not for long.
+const (
+	HoldShare = 0.75
+	HoldMax   = 5 * time.Minute
+)
+
+// decide picks the device for a queued job from its estimate. It returns ok=false to keep the job
+// queued: nothing fits, or the best device is busy but clearly worth waiting for.
+func decide(est api.Estimate, waited time.Duration) (string, time.Duration, bool) {
+	var best, free *api.DeviceEstimate
+	for i := range est.Devices {
+		d := &est.Devices[i]
+		if !d.Eligible {
+			continue
+		}
+		if best == nil {
+			best = d
+		}
+		if !d.Busy && free == nil {
+			free = d
+		}
+	}
+	if free == nil {
+		return "", 0, false
+	}
+	if best != free && waited < HoldMax && float64(best.Finish) < HoldShare*float64(free.Finish) {
+		return "", 0, false
+	}
+	return free.Device, free.Run.D(), true
+}
+
+// estimate builds the forecast for one job from the current state.
+func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active) (api.Estimate, error) {
+	history, err := s.Store.History(j.Spec.Project, j.Spec.Name, forecast.HistoryRuns)
+	if err != nil {
+		return api.Estimate{}, err
+	}
+	in := forecast.Input{Spec: j.Spec, History: history, SnapshotBytes: snapshotBytes}
+	for _, d := range devices {
+		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name)}
+		switch r := ineligible(j, d, usage[d.Name]); r {
+		case "":
+		case "busy":
+			st.Busy = true
+		default:
+			st.Reason = r
+		}
+		if !slices.Contains(d.Roles, api.RoleAgent) {
+			continue
+		}
+		in.Devices = append(in.Devices, st)
+	}
+	return forecast.Estimate(in), nil
+}
+
+// Estimate answers where a job that is not submitted yet would finish first.
+func (s *Scheduler) Estimate(req api.EstimateRequest) (api.Estimate, error) {
+	now := s.Store.Now()
+	devices, err := s.Store.Devices()
+	if err != nil {
+		return api.Estimate{}, err
+	}
+	jobs, err := s.Store.ActiveJobs()
+	if err != nil {
+		return api.Estimate{}, err
+	}
+	usage := map[string]Usage{}
+	active := map[string][]forecast.Active{}
+	for _, j := range jobs {
+		if j.State == api.JobQueued {
+			continue
+		}
+		addUsage(usage, j.Device, j.Spec)
+		active[j.Device] = append(active[j.Device], forecast.Active{Forecast: j.Forecast.D(), Elapsed: now.Sub(j.Assigned)})
+	}
+	return s.estimate(store.JobRow{Job: api.Job{Spec: req.Spec}}, int64(req.SnapshotBytes), devices, usage, active)
+}
+
+// bandwidth is the median snapshot download speed of a device, cached for a minute.
+func (s *Scheduler) bandwidth(device string) float64 {
+	s.bwMu.Lock()
+	defer s.bwMu.Unlock()
+	if c, ok := s.bwCache[device]; ok && time.Since(c.at) < time.Minute {
+		return c.v
+	}
+	var v float64
+	if ts, err := s.Store.Transfers(device, 10); err == nil && len(ts) > 0 {
+		speeds := make([]float64, 0, len(ts))
+		for _, t := range ts {
+			speeds = append(speeds, float64(t.Snapshot)/t.Fetch.D().Seconds())
+		}
+		sort.Float64s(speeds)
+		v = speeds[len(speeds)/2]
+	}
+	if s.bwCache == nil {
+		s.bwCache = map[string]bwEntry{}
+	}
+	s.bwCache[device] = bwEntry{v, time.Now()}
+	return v
+}
+
+type bwEntry struct {
+	v  float64
+	at time.Time
 }
 
 // QueueReason explains why a queued job waits, for the CLI and apps.

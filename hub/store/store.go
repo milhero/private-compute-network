@@ -18,6 +18,13 @@ import (
 //go:embed schema.sql
 var schemaV1 string
 
+// schemaV2 adds what the forecast needs.
+const schemaV2 = `
+ALTER TABLE jobs ADD COLUMN forecast INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN score REAL NOT NULL DEFAULT 0;
+CREATE INDEX jobs_history ON jobs(project, name, finished);
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -67,7 +74,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1}
+	migrations := []string{schemaV1, schemaV2}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

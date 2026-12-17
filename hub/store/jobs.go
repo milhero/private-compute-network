@@ -14,7 +14,38 @@ import (
 )
 
 const jobColumns = `id, spec, state, device, attempt, lease_gen, snapshot_blob, result_blob, commit_hash, dirty,
-	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned`
+	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned,
+	forecast, timings`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+// scanJob reads one row selected with jobColumns.
+func scanJob(r rowScanner) (JobRow, error) {
+	var j JobRow
+	var spec, state, timings string
+	var exit sql.NullInt64
+	var created, started, finished, assigned, forecast int64
+	if err := r.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
+		&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
+		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings); err != nil {
+		return j, err
+	}
+	if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
+		return j, err
+	}
+	j.State = api.JobState(state)
+	if exit.Valid {
+		v := int(exit.Int64)
+		j.ExitCode = &v
+	}
+	j.Created, j.Started, j.Finished, j.Assigned = fromMS(created), fromMS(started), fromMS(finished), fromMS(assigned)
+	j.Forecast = api.Duration(time.Duration(forecast) * time.Millisecond)
+	var t api.Timings
+	if json.Unmarshal([]byte(timings), &t) == nil && (t.Run > 0 || t.Fetch > 0) {
+		j.Timings = &t
+	}
+	return j, nil
+}
 
 // JobRow is a job plus the scheduling fields that are not part of the public contract.
 type JobRow struct {
@@ -145,24 +176,10 @@ func (s *Store) queryJobs(where string, args ...any) ([]JobRow, error) {
 	defer rows.Close()
 	var out []JobRow
 	for rows.Next() {
-		var j JobRow
-		var spec, state string
-		var exit sql.NullInt64
-		var created, started, finished, assigned int64
-		if err := rows.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
-			&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
-			&j.Pinned, &j.CancelRequested, &assigned); err != nil {
+		j, err := scanJob(rows)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
-			return nil, err
-		}
-		j.State = api.JobState(state)
-		if exit.Valid {
-			v := int(exit.Int64)
-			j.ExitCode = &v
-		}
-		j.Created, j.Started, j.Finished, j.Assigned = fromMS(created), fromMS(started), fromMS(finished), fromMS(assigned)
 		out = append(out, j)
 	}
 	return out, rows.Err()
@@ -196,33 +213,18 @@ func (s *Store) transition(id string, fn func(tx *sql.Tx, j JobRow) (api.JobStat
 }
 
 func (s *Store) queryJobsTx(tx *sql.Tx, id string) (JobRow, error) {
-	var j JobRow
-	var spec, state string
-	var exit sql.NullInt64
-	var created, started, finished, assigned int64
-	err := tx.QueryRow(`SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id).Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt,
-		&j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob, &j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local,
-		&created, &started, &finished, &j.Pinned, &j.CancelRequested, &assigned)
-	if err != nil {
-		return j, err
-	}
-	_ = json.Unmarshal([]byte(spec), &j.Spec)
-	j.State = api.JobState(state)
-	if exit.Valid {
-		v := int(exit.Int64)
-		j.ExitCode = &v
-	}
-	j.Created, j.Started, j.Finished, j.Assigned = fromMS(created), fromMS(started), fromMS(finished), fromMS(assigned)
-	return j, nil
+	return scanJob(tx.QueryRow(`SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id))
 }
 
-// Assign hands a queued job to a device and starts a new lease generation.
-func (s *Store) Assign(id, device string) (api.Job, error) {
+// Assign hands a queued job to a device and starts a new lease generation. forecast is the run time
+// expected there, kept to measure the forecast's accuracy.
+func (s *Store) Assign(id, device string, forecast time.Duration) (api.Job, error) {
 	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
 		if j.State != api.JobQueued {
 			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
 		}
-		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=? WHERE id=?`, device, ms(s.Now()), id)
+		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=? WHERE id=?`,
+			device, ms(s.Now()), forecast.Milliseconds(), id)
 		return api.JobAssigned, err
 	})
 }
@@ -415,4 +417,62 @@ func (s *Store) Logs(id string, offset int64) ([]byte, error) {
 func (s *Store) PruneLogs(before time.Time) error {
 	_, err := s.db.Exec(`DELETE FROM logs WHERE job IN (SELECT id FROM jobs WHERE finished > 0 AND finished < ?)`, ms(before))
 	return err
+}
+
+// Run is one finished attempt of a job, as forecast history.
+type Run struct {
+	Device   string
+	State    api.JobState
+	Timings  api.Timings
+	Forecast time.Duration
+	Finished time.Time
+}
+
+// History returns the latest finished runs of a project's job, newest first. Cancelled runs and
+// local fallback runs are left out: they say nothing about how long the job takes on a device.
+func (s *Store) History(project, name string, limit int) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT device, state, timings, forecast, finished FROM jobs
+		WHERE project = ? AND name = ? AND local = 0 AND state IN ('succeeded','failed','timed_out') AND finished > 0
+		ORDER BY finished DESC LIMIT ?`, project, name, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		var r Run
+		var state, timings string
+		var forecast, finished int64
+		if err := rows.Scan(&r.Device, &state, &timings, &forecast, &finished); err != nil {
+			return nil, err
+		}
+		r.State = api.JobState(state)
+		_ = json.Unmarshal([]byte(timings), &r.Timings)
+		r.Forecast = time.Duration(forecast) * time.Millisecond
+		r.Finished = fromMS(finished)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Transfers returns recent snapshot sizes and fetch times of a device, to estimate its bandwidth.
+func (s *Store) Transfers(device string, limit int) ([]api.Timings, error) {
+	rows, err := s.db.Query(`SELECT timings FROM jobs WHERE device = ? AND local = 0 AND finished > 0
+		ORDER BY finished DESC LIMIT ?`, device, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []api.Timings
+	for rows.Next() {
+		var timings string
+		if err := rows.Scan(&timings); err != nil {
+			return nil, err
+		}
+		var t api.Timings
+		if json.Unmarshal([]byte(timings), &t) == nil && t.Snapshot > 0 && t.Fetch > 0 {
+			out = append(out, t)
+		}
+	}
+	return out, rows.Err()
 }

@@ -273,6 +273,11 @@ func (c *Client) Submit(ctx context.Context, req api.SubmitRequest) (j api.Job, 
 	return j, c.call(ctx, http.MethodPost, "/v1/jobs", req, &j)
 }
 
+// Estimate asks where a job would finish first, without submitting it.
+func (c *Client) Estimate(ctx context.Context, req api.EstimateRequest) (e api.Estimate, err error) {
+	return e, c.call(ctx, http.MethodPost, "/v1/estimate", req, &e)
+}
+
 func (c *Client) Cancel(ctx context.Context, id string) (j api.Job, err error) {
 	return j, c.call(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(id)+"/cancel", nil, &j)
 }

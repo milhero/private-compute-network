@@ -369,7 +369,7 @@ func TestMCPTools(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "pcn_cancel pcn_devices pcn_job pcn_jobs pcn_logs pcn_run"
+	want := "pcn_cancel pcn_devices pcn_estimate pcn_job pcn_jobs pcn_logs pcn_run"
 	got := strings.Join(sortStrings(names), " ")
 	if got != want {
 		t.Fatalf("tools %s", got)
@@ -401,4 +401,34 @@ func sortStrings(s []string) []string {
 		}
 	}
 	return out
+}
+
+func TestEstimate(t *testing.T) {
+	h := testhub.New(t)
+	vpsRT := runtime.NewFake()
+	startAgent(t, h, "vps", vpsRT, api.TagVPS)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	waitOnline(t, h, "vps")
+	if code := app.Execute(context.Background(), []string{"estimate", "test"}); code != 0 {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	out := app.out.String()
+	if !strings.Contains(out, "vps") || !strings.Contains(out, "<- best") || !strings.Contains(out, "no history") {
+		t.Fatalf("estimate output:\n%s", out)
+	}
+	app.out.Reset()
+	if code := app.Execute(context.Background(), []string{"estimate", "test", "--offload", "--json"}); code != 0 {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	var est api.Estimate
+	if err := json.Unmarshal(app.out.Bytes(), &est); err != nil {
+		t.Fatal(err)
+	}
+	if est.Best != "" || len(est.Devices) != 1 || est.Devices[0].Reason != "avoided" {
+		t.Fatalf("offload estimate %+v", est)
+	}
+	if jobs, _ := h.Server.Store.Jobs(store.JobFilter{}); len(jobs) != 0 {
+		t.Fatal("estimate submitted a job")
+	}
 }

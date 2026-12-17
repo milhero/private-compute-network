@@ -213,3 +213,22 @@ func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 	s.Sched.Kick()
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// estimate is read-only: it answers where a job would finish first without queueing it.
+func (s *Server) estimate(w http.ResponseWriter, r *http.Request) {
+	var req api.EstimateRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	req.Spec.ApplyDefaults()
+	if err := req.Spec.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
+		return
+	}
+	est, err := s.Sched.Estimate(req)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, est)
+}

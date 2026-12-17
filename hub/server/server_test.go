@@ -144,6 +144,14 @@ func TestEnrollAndAuthorization(t *testing.T) {
 	if st := do(t, observer, "POST", e.ts.URL+"/v1/devices/vps/pause", api.PauseRequest{Mode: api.PauseAfterJob}, nil); st != 200 {
 		t.Fatalf("observer pause: %d", st)
 	}
+	var est api.Estimate
+	if st := do(t, observer, "POST", e.ts.URL+"/v1/estimate", api.EstimateRequest{Spec: spec()}, &est); st != 200 || len(est.Devices) != 2 || est.Best != "" {
+		t.Fatalf("observer estimate: %d %+v", st, est)
+	}
+	agentOnly := e.enroll(t, "pc2", api.RoleAgent)
+	if st := do(t, agentOnly, "POST", e.ts.URL+"/v1/estimate", api.EstimateRequest{Spec: spec()}, nil); st != 403 {
+		t.Fatalf("agent estimate: %d", st)
+	}
 
 	if err := e.srv.Store.Revoke("vps"); err != nil {
 		t.Fatal(err)

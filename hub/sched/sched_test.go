@@ -129,7 +129,7 @@ func TestLoopUnassignsUnpickedJobs(t *testing.T) {
 	spec := api.JobSpec{Project: "p", Name: "j", Run: "true"}
 	spec.ApplyDefaults()
 	j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
-	st.Assign(j.ID, "pc")
+	st.Assign(j.ID, "pc", 0)
 	now = now.Add(PickupTimeout + time.Second)
 	// keep the device alive so only the pickup rule applies
 	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64"})
@@ -137,5 +137,58 @@ func TestLoopUnassignsUnpickedJobs(t *testing.T) {
 	got, _ := st.Job(j.ID)
 	if got.State != api.JobQueued || got.Attempt != 0 {
 		t.Fatalf("state %s attempt %d", got.State, got.Attempt)
+	}
+}
+
+func TestDecideHoldsOnlyForClearlyFasterBusyDevice(t *testing.T) {
+	est := func(busyFinish, freeFinish time.Duration) api.Estimate {
+		return api.Estimate{Devices: []api.DeviceEstimate{
+			{Device: "pc", Eligible: true, Busy: true, Finish: api.Duration(busyFinish), Run: api.Duration(busyFinish)},
+			{Device: "vps", Eligible: true, Finish: api.Duration(freeFinish), Run: api.Duration(freeFinish)},
+		}}
+	}
+	if _, _, ok := decide(est(2*time.Minute, 10*time.Minute), time.Minute); ok {
+		t.Fatal("did not wait for a much faster busy device")
+	}
+	if name, run, ok := decide(est(9*time.Minute, 10*time.Minute), time.Minute); !ok || name != "vps" || run != 10*time.Minute {
+		t.Fatalf("waited for a barely faster device: %s %v", name, ok)
+	}
+	if name, _, ok := decide(est(2*time.Minute, 10*time.Minute), HoldMax+time.Second); !ok || name != "vps" {
+		t.Fatal("held a job longer than HoldMax")
+	}
+	if _, _, ok := decide(api.Estimate{Devices: []api.DeviceEstimate{{Device: "pc", Eligible: true, Busy: true}}}, time.Hour); ok {
+		t.Fatal("assigned to a busy device")
+	}
+}
+
+func TestPassUsesHistory(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	for _, n := range []string{"a-slow", "b-fast"} {
+		st.RegisterDevice(n, []api.Role{api.RoleAgent})
+		st.ApplyHeartbeat(n, api.Heartbeat{Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}})
+	}
+	spec := api.JobSpec{Project: "p", Name: "j", Run: "true"}
+	spec.ApplyDefaults()
+	// One finished run on each device: b-fast took a minute, a-slow ten.
+	for dev, d := range map[string]time.Duration{"a-slow": 10 * time.Minute, "b-fast": time.Minute} {
+		j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
+		a, _ := st.Assign(j.ID, dev, 0)
+		st.Start(j.ID, dev, a.LeaseGen)
+		st.Finish(j.ID, dev, api.FinishReport{LeaseGen: a.LeaseGen, State: api.JobSucceeded, Timings: api.Timings{Run: api.Duration(d)}})
+	}
+	j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
+	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := s.Pass(); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.Job(j.ID)
+	if got.Device != "b-fast" || got.Forecast.D() != time.Minute {
+		t.Fatalf("device %s forecast %s", got.Device, got.Forecast.D())
+	}
+	// b-fast's only slot is taken now, but waiting a minute for it still beats ten minutes on a-slow.
+	est, err := s.Estimate(api.EstimateRequest{Spec: spec})
+	if err != nil || est.Best != "b-fast" || !est.Devices[0].Busy || est.Devices[0].Wait.D() < 55*time.Second || est.Devices[0].Wait.D() > time.Minute {
+		t.Fatalf("estimate %+v %v", est, err)
 	}
 }

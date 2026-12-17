@@ -38,6 +38,7 @@ type Server struct {
 func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server {
 	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute)}
 	s.Sched = sched.New(st, s, log)
+	s.Sched.BlobSize = bl.Size
 	return s
 }
 
@@ -72,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/jobs/{id}/logs", s.auth(any, s.getLogs))
 	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth(client, s.cancelJob))
 	mux.Handle("POST /v1/jobs/report-local", s.auth(client, s.reportLocal))
+	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.estimate))
 
 	mux.Handle("POST /v1/agent/heartbeat", s.auth(agent, s.heartbeat))
 	mux.Handle("POST /v1/agent/lease", s.auth(agent, s.lease))

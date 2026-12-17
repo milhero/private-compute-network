@@ -1,0 +1,53 @@
+package api
+
+// Confidence says how much a forecast is based on.
+type Confidence string
+
+const (
+	ConfidenceHigh   Confidence = "high"
+	ConfidenceMedium Confidence = "medium"
+	ConfidenceLow    Confidence = "low"
+)
+
+// EstimateRequest asks where a job would finish first.
+type EstimateRequest struct {
+	Spec          JobSpec `json:"spec"`
+	SnapshotBytes Bytes   `json:"snapshot_bytes"`
+}
+
+// DeviceEstimate is the forecast for one device. Durations count from now.
+type DeviceEstimate struct {
+	Device   string `json:"device"`
+	Eligible bool   `json:"eligible"`
+	// Reason says why the device is left out, e.g. "offline" or "gaming".
+	Reason string `json:"reason,omitempty"`
+	// Busy is set when the device could take the job but has no free slot right now.
+	Busy        bool       `json:"busy,omitempty"`
+	Finish      Duration   `json:"finish,omitempty"`
+	Low         Duration   `json:"low,omitempty"`
+	High        Duration   `json:"high,omitempty"`
+	Wait        Duration   `json:"wait,omitempty"`
+	Wake        Duration   `json:"wake,omitempty"`
+	TransferIn  Duration   `json:"transfer_in,omitempty"`
+	Run         Duration   `json:"run,omitempty"`
+	TransferOut Duration   `json:"transfer_out,omitempty"`
+	Confidence  Confidence `json:"confidence,omitempty"`
+	// Basis explains the run time, e.g. "8 runs here" or "no history".
+	Basis string `json:"basis,omitempty"`
+}
+
+// Accuracy compares past forecasts with what happened.
+type Accuracy struct {
+	Runs int `json:"runs"`
+	// MedianError is the median of |actual - forecast| / actual, e.g. 0.12 for 12 %.
+	MedianError float64 `json:"median_error"`
+}
+
+// Estimate lists every device, best first.
+type Estimate struct {
+	Project  string           `json:"project"`
+	Job      string           `json:"job"`
+	Best     string           `json:"best,omitempty"`
+	Devices  []DeviceEstimate `json:"devices"`
+	Accuracy *Accuracy        `json:"accuracy,omitempty"`
+}

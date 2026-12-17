@@ -44,6 +44,11 @@ type runArgs struct {
 	Device string `json:"device,omitempty" jsonschema:"run on this device only"`
 }
 
+type estimateArgs struct {
+	Dir string `json:"dir" jsonschema:"absolute path of the project (a git repository with .pcn.yml)"`
+	Job string `json:"job" jsonschema:"job name from .pcn.yml"`
+}
+
 type runResult struct {
 	Job      api.Job `json:"job"`
 	ExitCode int     `json:"exit_code" jsonschema:"what pcn run would exit with: the job's code, 124 timeout, 125 pcn error, 130 cancelled"`
@@ -123,6 +128,16 @@ func (a *App) mcpServer() *mcp.Server {
 			}
 			jobs, err := c.Jobs(ctx, q)
 			return nil, jobs, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_estimate", Description: "Forecast for a job from the project's .pcn.yml: for every device the expected time until done, " +
+		"its range and confidence, or why the device is left out. Use it before pcn_run to see where and how fast a job would run."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in estimateArgs) (*mcp.CallToolResult, any, error) {
+			if in.Dir == "" || in.Job == "" {
+				return nil, nil, errors.New("dir and job are required")
+			}
+			est, err := a.estimate(ctx, in.Dir, in.Job, false)
+			return nil, est, err
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "pcn_run", Description: "Run a job from the project's .pcn.yml (tests, build or video render) on the network. " + preferPCN +

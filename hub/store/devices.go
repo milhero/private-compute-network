@@ -103,8 +103,10 @@ func (s *Store) Revoke(name string) error {
 func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	limits, _ := json.Marshal(hb.Limits)
 	load, _ := json.Marshal(hb.Load)
-	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?, tags=?, isolated=?, blocked=?, limits=?, load=?, last_seen=? WHERE name=?`,
-		hb.OS, hb.Arch, hb.Runtime, hb.Version, strings.Join(hb.Tags, ","), hb.Isolated, hb.Blocked, string(limits), string(load), ms(s.Now()), name)
+	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?, tags=?, isolated=?, blocked=?, limits=?, load=?, last_seen=?,
+		score = CASE WHEN ? > 0 THEN ? ELSE score END WHERE name=?`,
+		hb.OS, hb.Arch, hb.Runtime, hb.Version, strings.Join(hb.Tags, ","), hb.Isolated, hb.Blocked, string(limits), string(load), ms(s.Now()),
+		hb.Score, hb.Score, name)
 	return err
 }
 
@@ -138,7 +140,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 }
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
-	rows, err := s.db.Query(`SELECT name, roles, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen FROM devices `+where, args...)
+	rows, err := s.db.Query(`SELECT name, roles, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen, score FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		var d api.Device
 		var roles, tags, paused, limits, load string
 		var lastSeen int64
-		if err := rows.Scan(&d.Name, &roles, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen); err != nil {
+		if err := rows.Scan(&d.Name, &roles, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen, &d.Score); err != nil {
 			return nil, err
 		}
 		d.Roles = splitList[api.Role](roles)

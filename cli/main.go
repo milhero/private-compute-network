@@ -103,7 +103,7 @@ func (a *App) root() *cobra.Command {
 	root.SetErr(a.Err)
 	root.SetIn(a.In)
 	root.AddCommand(
-		a.enrollCmd(), a.runCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
+		a.enrollCmd(), a.runCmd(), a.estimateCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
 		a.pauseCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
 	)
 	return root

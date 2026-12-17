@@ -42,6 +42,8 @@ type Agent struct {
 	ConfigDir string
 	// Load measures the device; tests replace it.
 	Load func() api.Load
+	// Score is the benchmark result sent with every heartbeat (see Benchmark).
+	Score float64
 
 	mu       sync.Mutex
 	paused   api.PauseMode
@@ -205,7 +207,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
 		Isolated: a.Runner.Isolated(), Blocked: blocked, Limits: a.Cfg.Limits, Load: load,
-		Running: running, Version: a.Version,
+		Running: running, Version: a.Version, Score: a.Score,
 	}
 	resp, err := a.Client.Heartbeat(ctx, hb)
 	if err != nil {

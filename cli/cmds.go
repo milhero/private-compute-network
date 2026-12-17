@@ -122,6 +122,13 @@ func (a *App) jobCmd() *cobra.Command {
 			fmt.Fprintf(tw, "id\t%s\nstate\t%s\njob\t%s/%s (%s)\ndevice\t%s\nattempt\t%d\nexit\t%s\ncommit\t%s\ncreated\t%s\ntook\t%s\n",
 				j.ID, j.State, j.Spec.Project, j.Spec.Name, j.Spec.Kind, orDash(deviceLabel(j)), j.Attempt, exit(j),
 				commitLabel(j), j.Created.Local().Format(time.DateTime), took(j))
+			if j.Forecast > 0 {
+				fmt.Fprintf(tw, "forecast\t%s run time\n", short(j.Forecast.D()))
+			}
+			if j.Timings != nil && j.Timings.Run > 0 {
+				fmt.Fprintf(tw, "run time\t%s (fetch %s, prepare %s, collect %s)\n", short(j.Timings.Run.D()),
+					short(j.Timings.Fetch.D()), short(j.Timings.Prepare.D()), short(j.Timings.Collect.D()))
+			}
 			if j.Error != "" {
 				fmt.Fprintf(tw, "error\t%s\n", j.Error)
 			}

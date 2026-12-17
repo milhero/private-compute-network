@@ -188,6 +188,7 @@ func run() error {
 	a := &daemon.Agent{
 		Cfg: s.cfg, ID: s.id, Client: s.client, Runner: s.runner, Cache: s.cache, Log: s.log,
 		Version: version.Version, ConfigDir: s.paths.Config, Load: probe.Read,
+		Score: daemon.Benchmark(300 * time.Millisecond),
 	}
 	s.log.Info("agent starting", "device", s.cfg.Name, "hub", s.cfg.Hub, "version", version.Version)
 	return a.Run(ctx)

@@ -113,23 +113,26 @@ type JobSpec struct {
 
 // Job is a submitted job and its current state.
 type Job struct {
-	ID           string    `json:"id"`
-	Spec         JobSpec   `json:"spec"`
-	State        JobState  `json:"state"`
-	Device       string    `json:"device,omitempty"`
-	Attempt      int       `json:"attempt"`
-	LeaseGen     int64     `json:"lease_gen"`
-	SnapshotBlob string    `json:"snapshot_blob,omitempty"`
-	ResultBlob   string    `json:"result_blob,omitempty"`
-	Commit       string    `json:"commit,omitempty"`
-	Dirty        bool      `json:"dirty,omitempty"`
-	SubmittedBy  string    `json:"submitted_by"`
-	ExitCode     *int      `json:"exit_code,omitempty"`
-	Error        string    `json:"error,omitempty"`
-	Local        bool      `json:"local,omitempty"`
-	Created      time.Time `json:"created"`
-	Started      time.Time `json:"started,omitzero"`
-	Finished     time.Time `json:"finished,omitzero"`
+	ID           string   `json:"id"`
+	Spec         JobSpec  `json:"spec"`
+	State        JobState `json:"state"`
+	Device       string   `json:"device,omitempty"`
+	Attempt      int      `json:"attempt"`
+	LeaseGen     int64    `json:"lease_gen"`
+	SnapshotBlob string   `json:"snapshot_blob,omitempty"`
+	ResultBlob   string   `json:"result_blob,omitempty"`
+	Commit       string   `json:"commit,omitempty"`
+	Dirty        bool     `json:"dirty,omitempty"`
+	SubmittedBy  string   `json:"submitted_by"`
+	ExitCode     *int     `json:"exit_code,omitempty"`
+	Error        string   `json:"error,omitempty"`
+	Local        bool     `json:"local,omitempty"`
+	// Forecast is the run time expected when the job was assigned.
+	Forecast Duration  `json:"forecast,omitempty"`
+	Timings  *Timings  `json:"timings,omitempty"`
+	Created  time.Time `json:"created"`
+	Started  time.Time `json:"started,omitzero"`
+	Finished time.Time `json:"finished,omitzero"`
 }
 
 // Limits caps what a device accepts at once.
@@ -161,11 +164,13 @@ type Device struct {
 	Paused   PauseMode `json:"paused,omitempty"`
 	Isolated bool      `json:"isolated"`
 	// Blocked explains why the device takes no work right now, e.g. "gaming" or "on battery".
-	Blocked  string    `json:"blocked,omitempty"`
-	Limits   Limits    `json:"limits"`
-	Load     Load      `json:"load"`
-	Running  []string  `json:"running,omitempty"`
-	Version  string    `json:"version,omitempty"`
+	Blocked string   `json:"blocked,omitempty"`
+	Limits  Limits   `json:"limits"`
+	Load    Load     `json:"load"`
+	Running []string `json:"running,omitempty"`
+	Version string   `json:"version,omitempty"`
+	// Score is the device's benchmark (SHA-256 MB/s on one core), used to convert run times.
+	Score    float64   `json:"score,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
 }
 
@@ -182,6 +187,7 @@ type Heartbeat struct {
 	// Running maps job IDs to the lease generation the agent holds.
 	Running map[string]int64 `json:"running,omitempty"`
 	Version string           `json:"version,omitempty"`
+	Score   float64          `json:"score,omitempty"`
 }
 
 // HeartbeatResponse tells the agent what to do besides leasing.

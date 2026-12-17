@@ -203,3 +203,9 @@ func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 		t.Fatal("agent a left containers behind")
 	}
 }
+
+func TestBenchmarkGivesAScore(t *testing.T) {
+	if s := Benchmark(20 * time.Millisecond); s <= 0 {
+		t.Fatalf("score %f", s)
+	}
+}
