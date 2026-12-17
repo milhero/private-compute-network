@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"slices"
 	"testing"
@@ -86,5 +87,59 @@ func TestSaveLoadAndTLS(t *testing.T) {
 	cert, _ := ParseCert(certPEM)
 	if len(cert.IPAddresses) != 1 || len(cert.DNSNames) != 1 {
 		t.Fatalf("SANs: %v %v", cert.IPAddresses, cert.DNSNames)
+	}
+}
+
+func TestEnrollTLSPinsCA(t *testing.T) {
+	ca, err := NewCA("test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM, keyPEM, err := ca.IssueServer([]string{"127.0.0.1"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvCfg, err := ServerTLS(certPEM, keyPEM, ca.CertPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", srvCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.(*tls.Conn).Handshake()
+			c.Close()
+		}
+	}()
+	fp, _ := Fingerprint(ca.CertPEM)
+	dial := func(fp string) error {
+		cfg, err := EnrollTLS(fp)
+		if err != nil {
+			return err
+		}
+		cfg.ServerName = "127.0.0.1"
+		c, err := tls.Dial("tcp", ln.Addr().String(), cfg)
+		if err == nil {
+			c.Close()
+		}
+		return err
+	}
+	if err := dial(fp); err != nil {
+		t.Fatalf("right fingerprint refused: %v", err)
+	}
+	other, _ := NewCA("other", time.Hour)
+	ofp, _ := Fingerprint(other.CertPEM)
+	if err := dial(ofp); err == nil {
+		t.Fatal("wrong fingerprint accepted")
+	}
+	if err := dial("sha256:abc"); err == nil {
+		t.Fatal("malformed fingerprint accepted")
 	}
 }

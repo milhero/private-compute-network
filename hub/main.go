@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -161,7 +163,26 @@ func main() {
 				return err
 			}
 			_ = st.Audit("hub-admin", "code", codeName, codeRoles)
-			fmt.Printf("%s\nvalid for %s, once, for device %q with roles %s\n", code, codeTTL, codeName, codeRoles)
+			caPEM, err := os.ReadFile(filepath.Join(c.path("ca"), "ca.crt"))
+			if err != nil {
+				return err
+			}
+			fp, err := pki.Fingerprint(caPEM)
+			if err != nil {
+				return err
+			}
+			host := "<hub address>"
+			if len(c.Hosts) > 0 {
+				host = c.Hosts[0]
+			}
+			_, port, _ := net.SplitHostPort(c.Listen)
+			hubURL := "https://" + net.JoinHostPort(host, port)
+			tool := "pcn-agent"
+			if !slices.Contains(roles, api.RoleAgent) {
+				tool = "pcn"
+			}
+			fmt.Printf("code:  %s\nca:    %s\nvalid: %s, once, for device %q with roles %s\n\nOn the device:\n  %s enroll --hub %s --name %s --code %s --ca %s\n",
+				code, fp, codeTTL, codeName, codeRoles, tool, hubURL, codeName, code, fp)
 			return nil
 		},
 	}
