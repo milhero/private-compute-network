@@ -1,0 +1,256 @@
+package server
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/blobs"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/pki"
+)
+
+type env struct {
+	srv *Server
+	ts  *httptest.Server
+	ca  *pki.CA
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "hub.db"), bytes.Repeat([]byte{3}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bl, _ := blobs.New(filepath.Join(dir, "blobs"), 1<<30)
+	ca, _ := pki.NewCA("test", pki.CAValidity)
+	srv := New(st, bl, ca, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv.LeasePoll = 2 * time.Second
+	certPEM, keyPEM, _ := ca.IssueServer([]string{"127.0.0.1"}, pki.ServerValidity)
+	tlsCfg, err := pki.ServerTLS(certPEM, keyPEM, ca.CertPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewUnstartedServer(srv.Handler())
+	ts.TLS = tlsCfg
+	ts.StartTLS()
+	ctx, cancel := context.WithCancel(context.Background())
+	go srv.Sched.Run(ctx)
+	t.Cleanup(func() { cancel(); ts.Close(); st.Close() })
+	return &env{srv: srv, ts: ts, ca: ca}
+}
+
+// enroll joins a device and returns an HTTP client using its certificate.
+func (e *env) enroll(t *testing.T, name string, roles ...api.Role) *http.Client {
+	t.Helper()
+	code, err := e.srv.Store.CreateCode(name, roles, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM, csr, _ := pki.NewKeyAndCSR(name)
+	anon := e.client(t, nil, nil)
+	var resp api.EnrollResponse
+	if st := do(t, anon, "POST", e.ts.URL+"/v1/enroll", api.EnrollRequest{Code: code, Name: name, CSRPEM: string(csr)}, &resp); st != 200 {
+		t.Fatalf("enroll %s: %d", name, st)
+	}
+	return e.client(t, []byte(resp.CertPEM), keyPEM)
+}
+
+func (e *env) client(t *testing.T, certPEM, keyPEM []byte) *http.Client {
+	cfg, err := pki.ClientTLS(certPEM, keyPEM, e.ca.CertPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: cfg}, Timeout: 10 * time.Second}
+}
+
+func do(t *testing.T, c *http.Client, method, url string, body, out any) int {
+	t.Helper()
+	var rd io.Reader
+	if b, ok := body.([]byte); ok {
+		rd = bytes.NewReader(b)
+	} else if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, url, rd)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, url, err)
+	}
+	defer resp.Body.Close()
+	if out != nil && resp.StatusCode < 300 {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func uploadSnapshot(t *testing.T, e *env, c *http.Client) string {
+	data := []byte("snapshot")
+	h := sha256.Sum256(data)
+	sha := hex.EncodeToString(h[:])
+	if st := do(t, c, "PUT", e.ts.URL+"/v1/blobs/"+sha, data, nil); st != 201 {
+		t.Fatalf("upload: %d", st)
+	}
+	return sha
+}
+
+func spec() api.JobSpec {
+	s := api.JobSpec{Project: "p", Name: "tests", Run: "true", Network: api.NetworkNone}
+	s.ApplyDefaults()
+	return s
+}
+
+func TestEnrollAndAuthorization(t *testing.T) {
+	e := newEnv(t)
+	client := e.enroll(t, "vps", api.RoleClient, api.RoleAgent)
+	var devs []api.Device
+	if st := do(t, client, "GET", e.ts.URL+"/v1/devices", nil, &devs); st != 200 || len(devs) != 1 {
+		t.Fatalf("devices: %d %v", st, devs)
+	}
+	if st := do(t, e.client(t, nil, nil), "GET", e.ts.URL+"/v1/devices", nil, nil); st != 401 {
+		t.Fatalf("no cert: %d", st)
+	}
+
+	code, _ := e.srv.Store.CreateCode("pc", []api.Role{api.RoleAgent}, time.Minute)
+	_, csr, _ := pki.NewKeyAndCSR("pc")
+	req := api.EnrollRequest{Code: code, Name: "pc", CSRPEM: string(csr)}
+	do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", req, nil)
+	if st := do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", req, nil); st != 403 {
+		t.Fatalf("reused code: %d", st)
+	}
+
+	observer := e.enroll(t, "ha", api.RoleObserver)
+	sha := uploadSnapshot(t, e, client)
+	if st := do(t, observer, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, nil); st != 403 {
+		t.Fatalf("observer submit: %d", st)
+	}
+	if st := do(t, observer, "POST", e.ts.URL+"/v1/devices/vps/pause", api.PauseRequest{Mode: api.PauseAfterJob}, nil); st != 200 {
+		t.Fatalf("observer pause: %d", st)
+	}
+
+	if err := e.srv.Store.Revoke("vps"); err != nil {
+		t.Fatal(err)
+	}
+	if st := do(t, client, "GET", e.ts.URL+"/v1/devices", nil, nil); st != 401 {
+		t.Fatalf("revoked: %d", st)
+	}
+}
+
+func TestJobFlowAndLeaseOwnership(t *testing.T) {
+	e := newEnv(t)
+	vps := e.enroll(t, "vps", api.RoleClient)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	other := e.enroll(t, "other", api.RoleAgent)
+	hb := api.Heartbeat{OS: "linux", Arch: "amd64", Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}}
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", hb, nil)
+
+	sha := uploadSnapshot(t, e, vps)
+	var job api.Job
+	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha, Device: "pc"}, &job); st != 201 {
+		t.Fatalf("submit: %d", st)
+	}
+	var lease api.Lease
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease); st != 200 || lease.Job.ID != job.ID {
+		t.Fatalf("lease: %d %+v", st, lease.Job.ID)
+	}
+	if st := do(t, other, "GET", e.ts.URL+"/v1/blobs/"+sha, nil, nil); st != 403 {
+		t.Fatalf("foreign agent read snapshot: %d", st)
+	}
+	if st := do(t, pc, "GET", e.ts.URL+"/v1/blobs/"+sha, nil, nil); st != 200 {
+		t.Fatalf("own snapshot: %d", st)
+	}
+	gen := leaseRef{LeaseGen: lease.LeaseGen}
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/start", gen, nil); st != 204 {
+		t.Fatalf("start: %d", st)
+	}
+	logURL := e.ts.URL + "/v1/jobs/" + job.ID + "/logs?seq=1&lease_gen=" + itoa(lease.LeaseGen)
+	if st := do(t, pc, "POST", logURL, []byte("line one\n"), nil); st != 204 {
+		t.Fatalf("log: %d", st)
+	}
+	zero := 0
+	rep := api.FinishReport{LeaseGen: lease.LeaseGen, State: api.JobSucceeded, ExitCode: &zero}
+	if st := do(t, other, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/finish", rep, nil); st != 409 {
+		t.Fatalf("foreign finish: %d", st)
+	}
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/finish", rep, nil); st != 204 {
+		t.Fatalf("finish: %d", st)
+	}
+	var done api.Job
+	do(t, vps, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &done)
+	if done.State != api.JobSucceeded || *done.ExitCode != 0 {
+		t.Fatalf("job %+v", done)
+	}
+	resp, _ := vps.Get(e.ts.URL + "/v1/jobs/" + job.ID + "/logs?follow=1")
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "line one\n" {
+		t.Fatalf("logs %q", body)
+	}
+}
+
+func TestEventsStream(t *testing.T) {
+	e := newEnv(t)
+	vps := e.enroll(t, "vps", api.RoleClient)
+	req, _ := http.NewRequest("GET", e.ts.URL+"/v1/events", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := vps.Do(req.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	sha := uploadSnapshot(t, e, vps)
+	do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, nil)
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		if strings.HasPrefix(sc.Text(), "event: "+api.EventJob) {
+			return
+		}
+	}
+	t.Fatal("no job event received")
+}
+
+func TestHeartbeatRequeuesJobsAgentLost(t *testing.T) {
+	e := newEnv(t)
+	vps := e.enroll(t, "vps", api.RoleClient)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	hb := api.Heartbeat{Arch: "amd64", Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}}
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", hb, nil)
+	sha := uploadSnapshot(t, e, vps)
+	var job api.Job
+	do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, &job)
+	var lease api.Lease
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease)
+	do(t, pc, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/start", leaseRef{LeaseGen: lease.LeaseGen}, nil)
+	e.srv.Store.Now = func() time.Time { return time.Now() }
+	time.Sleep(5100 * time.Millisecond)
+	// The agent restarted and reports no running jobs.
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", hb, nil)
+	var got api.Job
+	do(t, vps, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &got)
+	if got.State != api.JobQueued && got.State != api.JobAssigned {
+		t.Fatalf("job not handed on: %s", got.State)
+	}
+	if got.LeaseGen == lease.LeaseGen {
+		t.Fatal("lease generation not advanced")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

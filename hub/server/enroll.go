@@ -1,0 +1,90 @@
+package server
+
+import (
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/version"
+)
+
+var deviceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+
+// ValidDeviceName reports whether a device name is acceptable.
+func ValidDeviceName(n string) bool { return deviceName.MatchString(n) }
+
+func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
+	if !s.enrollLimit.allow() {
+		writeError(w, http.StatusTooManyRequests, api.ErrCodeForbidden, "too many attempts, try again in a minute")
+		return
+	}
+	var req api.EnrollRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if !ValidDeviceName(req.Name) {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes")
+		return
+	}
+	roles, err := s.Store.RedeemCode(req.Code, req.Name)
+	if err != nil {
+		_ = s.Store.Audit(req.Name, "enroll-denied", req.Name, r.RemoteAddr)
+		s.storeError(w, err)
+		return
+	}
+	s.issue(w, req.Name, roles, req.CSRPEM, "enroll")
+}
+
+func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	var req api.RenewRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	s.issue(w, id.Name, id.Roles, req.CSRPEM, "renew")
+}
+
+func (s *Server) issue(w http.ResponseWriter, name string, roles []api.Role, csr, action string) {
+	certPEM, serial, notAfter, err := s.CA.Issue([]byte(csr), name, roles, pki.ClientValidity)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
+		return
+	}
+	if err := s.Store.RegisterDevice(name, roles); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if err := s.Store.RecordCert(name, serial, notAfter); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	_ = s.Store.Audit(name, action, name, "roles "+joinRoles(roles))
+	s.deviceChanged(name)
+	writeJSON(w, http.StatusOK, api.EnrollResponse{CertPEM: string(certPEM), CAPEM: string(s.CA.CertPEM), Roles: roles})
+}
+
+func joinRoles(roles []api.Role) string {
+	parts := make([]string, len(roles))
+	for i, r := range roles {
+		parts[i] = string(r)
+	}
+	return strings.Join(parts, ",")
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	used, quota := s.Blobs.Usage()
+	h := api.Health{Version: version.Version, BlobsUsed: api.Bytes(used), BlobQuota: api.Bytes(quota)}
+	if jobs, err := s.Store.ActiveJobs(); err == nil {
+		for _, j := range jobs {
+			if j.State == api.JobQueued {
+				h.Queued++
+			} else {
+				h.Running++
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, h)
+}

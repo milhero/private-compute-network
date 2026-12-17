@@ -1,0 +1,313 @@
+// Command pcn-hub is the central queue, scheduler and certificate authority of a pcn network.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/blobs"
+	"github.com/milhero/private-compute-network/hub/server"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/version"
+)
+
+// Config is hub.yml.
+type Config struct {
+	Listen            string       `yaml:"listen"`
+	DataDir           string       `yaml:"data_dir"`
+	Hosts             []string     `yaml:"hosts"`
+	BlobQuota         api.Bytes    `yaml:"blob_quota"`
+	SnapshotRetention api.Duration `yaml:"snapshot_retention"`
+	ResultRetention   api.Duration `yaml:"result_retention"`
+	LogRetention      api.Duration `yaml:"log_retention"`
+
+	dir string
+}
+
+func defaults() Config {
+	return Config{
+		Listen:            ":7443",
+		DataDir:           "/var/lib/pcn",
+		BlobQuota:         40 * api.GiB,
+		SnapshotRetention: api.Duration(time.Hour),
+		ResultRetention:   api.Duration(7 * 24 * time.Hour),
+		LogRetention:      api.Duration(30 * 24 * time.Hour),
+	}
+}
+
+func loadConfig(path string) (Config, error) {
+	c := defaults()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	c.dir = filepath.Dir(path)
+	return c, nil
+}
+
+func (c Config) path(name string) string { return filepath.Join(c.dir, name) }
+
+func openStore(c Config) (*store.Store, error) {
+	key, err := store.LoadOrCreateMasterKey(c.path("master.key"))
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(c.DataDir, 0o750); err != nil {
+		return nil, err
+	}
+	return store.Open(filepath.Join(c.DataDir, "hub.db"), key)
+}
+
+func main() {
+	var configPath string
+	root := &cobra.Command{Use: "pcn-hub", Short: "Queue, scheduler and certificate authority of a pcn network", SilenceUsage: true, Version: version.Version}
+	root.PersistentFlags().StringVar(&configPath, "config", "/etc/pcn/hub.yml", "config file")
+
+	var initHosts []string
+	var initData string
+	initCmd := &cobra.Command{
+		Use:   "init",
+		Short: "Create CA, server certificate, master key and config",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir := filepath.Dir(configPath)
+			if _, err := os.Stat(filepath.Join(dir, "ca", "ca.key")); err == nil {
+				return errors.New("a CA already exists in " + dir + "; refusing to overwrite it")
+			}
+			if len(initHosts) == 0 {
+				return errors.New("--hosts is required (names and addresses clients use to reach the hub)")
+			}
+			ca, err := pki.NewCA("pcn CA", pki.CAValidity)
+			if err != nil {
+				return err
+			}
+			if err := ca.Save(filepath.Join(dir, "ca")); err != nil {
+				return err
+			}
+			c := defaults()
+			c.Hosts, c.DataDir, c.dir = initHosts, initData, dir
+			if err := writeServerCert(c, ca); err != nil {
+				return err
+			}
+			if _, err := store.LoadOrCreateMasterKey(c.path("master.key")); err != nil {
+				return err
+			}
+			b, _ := yaml.Marshal(map[string]any{"listen": c.Listen, "data_dir": c.DataDir, "hosts": c.Hosts, "blob_quota": "40G",
+				"snapshot_retention": "1h", "result_retention": "168h", "log_retention": "720h"})
+			if err := pki.WriteFileAtomic(configPath, b, 0o640); err != nil {
+				return err
+			}
+			fmt.Println("created", configPath, "and CA in", filepath.Join(dir, "ca"))
+			return nil
+		},
+	}
+	initCmd.Flags().StringSliceVar(&initHosts, "hosts", nil, "host names and IP addresses for the server certificate")
+	initCmd.Flags().StringVar(&initData, "data-dir", "/var/lib/pcn", "data directory")
+
+	serveCmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the hub",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return serve(configPath)
+		},
+	}
+
+	var codeName, codeRoles string
+	var codeTTL time.Duration
+	codeCmd := &cobra.Command{
+		Use:   "code",
+		Short: "Create a one-time join code for a device",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := loadConfig(configPath)
+			if err != nil {
+				return err
+			}
+			if !server.ValidDeviceName(codeName) {
+				return errors.New("--name must be lowercase letters, digits and dashes")
+			}
+			var roles []api.Role
+			for _, r := range strings.Split(codeRoles, ",") {
+				switch api.Role(r) {
+				case api.RoleAgent, api.RoleClient, api.RoleObserver:
+					roles = append(roles, api.Role(r))
+				default:
+					return fmt.Errorf("unknown role %q", r)
+				}
+			}
+			st, err := openStore(c)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			code, err := st.CreateCode(codeName, roles, codeTTL)
+			if err != nil {
+				return err
+			}
+			_ = st.Audit("hub-admin", "code", codeName, codeRoles)
+			fmt.Printf("%s\nvalid for %s, once, for device %q with roles %s\n", code, codeTTL, codeName, codeRoles)
+			return nil
+		},
+	}
+	codeCmd.Flags().StringVar(&codeName, "name", "", "device name")
+	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer")
+	codeCmd.Flags().DurationVar(&codeTTL, "ttl", 15*time.Minute, "validity")
+
+	revokeCmd := &cobra.Command{
+		Use:   "revoke <device>",
+		Short: "Revoke a device and all its certificates",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := loadConfig(configPath)
+			if err != nil {
+				return err
+			}
+			st, err := openStore(c)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			if err := st.Revoke(args[0]); err != nil {
+				return err
+			}
+			_ = st.Audit("hub-admin", "revoke", args[0], "")
+			fmt.Println("revoked", args[0])
+			return nil
+		},
+	}
+
+	devicesCmd := &cobra.Command{
+		Use:   "devices",
+		Short: "List registered devices",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := loadConfig(configPath)
+			if err != nil {
+				return err
+			}
+			st, err := openStore(c)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			devs, err := st.Devices()
+			if err != nil {
+				return err
+			}
+			tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+			fmt.Fprintln(tw, "NAME\tROLES\tONLINE\tLAST SEEN")
+			for _, d := range devs {
+				fmt.Fprintf(tw, "%s\t%v\t%v\t%s\n", d.Name, d.Roles, d.Online, d.LastSeen.Format(time.RFC3339))
+			}
+			return tw.Flush()
+		},
+	}
+
+	root.AddCommand(initCmd, serveCmd, codeCmd, revokeCmd, devicesCmd)
+	if err := root.Execute(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func writeServerCert(c Config, ca *pki.CA) error {
+	certPEM, keyPEM, err := ca.IssueServer(c.Hosts, pki.ServerValidity)
+	if err != nil {
+		return err
+	}
+	if err := pki.WriteFileAtomic(c.path("server.key"), keyPEM, 0o600); err != nil {
+		return err
+	}
+	return pki.WriteFileAtomic(c.path("server.crt"), certPEM, 0o644)
+}
+
+func serve(configPath string) error {
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	c, err := loadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	ca, err := pki.LoadCA(c.path("ca"))
+	if err != nil {
+		return fmt.Errorf("load CA (run pcn-hub init first): %w", err)
+	}
+	// Renew the server certificate well before it expires, e.g. after host names changed in hub.yml.
+	if cert, err := os.ReadFile(c.path("server.crt")); err != nil || needsServerRenewal(cert, c.Hosts) {
+		if err := writeServerCert(c, ca); err != nil {
+			return err
+		}
+		log.Info("server certificate renewed")
+	}
+	certPEM, _ := os.ReadFile(c.path("server.crt"))
+	keyPEM, _ := os.ReadFile(c.path("server.key"))
+	tlsCfg, err := pki.ServerTLS(certPEM, keyPEM, ca.CertPEM)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(c)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	bl, err := blobs.New(filepath.Join(c.DataDir, "blobs"), int64(c.BlobQuota))
+	if err != nil {
+		return err
+	}
+	srv := server.New(st, bl, ca, log)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go srv.Sched.Run(ctx)
+	go srv.Maintain(ctx, c.SnapshotRetention.D(), c.ResultRetention.D(), c.LogRetention.D())
+
+	hs := &http.Server{Addr: c.Listen, Handler: srv.Handler(), TLSConfig: tlsCfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	errc := make(chan error, 1)
+	go func() { errc <- hs.ListenAndServeTLS("", "") }()
+	log.Info("pcn-hub listening", "addr", c.Listen, "version", version.Version)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return hs.Shutdown(shutdown)
+}
+
+// needsServerRenewal is true when the certificate expires within 90 days or its names differ from hub.yml.
+func needsServerRenewal(certPEM []byte, hosts []string) bool {
+	cert, err := pki.ParseCert(certPEM)
+	if err != nil || time.Until(cert.NotAfter) < 90*24*time.Hour {
+		return true
+	}
+	have := map[string]bool{}
+	for _, n := range cert.DNSNames {
+		have[n] = true
+	}
+	for _, ip := range cert.IPAddresses {
+		have[ip.String()] = true
+	}
+	if len(have) != len(hosts) {
+		return true
+	}
+	for _, h := range hosts {
+		if !have[h] {
+			return true
+		}
+	}
+	return false
+}

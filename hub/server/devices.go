@@ -1,0 +1,154 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/store"
+)
+
+func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
+	devs, err := s.Store.Devices()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if devs == nil {
+		devs = []api.Device{}
+	}
+	writeJSON(w, http.StatusOK, devs)
+}
+
+func (s *Server) pauseDevice(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req api.PauseRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	switch req.Mode {
+	case api.PauseOff, api.PauseNow, api.PauseAfterJob:
+	default:
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "mode must be now, after-job or empty")
+		return
+	}
+	if err := s.Store.SetPause(name, req.Mode); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if req.Mode == api.PauseNow {
+		// Pausing at once hands the running jobs to other devices; the agent stops them on its next heartbeat.
+		jobs, _ := s.Store.Jobs(store.JobFilter{Device: name, States: []api.JobState{api.JobAssigned, api.JobRunning}})
+		for _, j := range jobs {
+			if jj, err := s.Store.Requeue(j.ID, "device "+name+" paused"); err == nil {
+				s.JobChanged(jj)
+			}
+		}
+	}
+	_ = s.Store.Audit(identity(r).Name, "pause", name, string(req.Mode))
+	s.deviceChanged(name)
+	s.Sched.Kick()
+	d, err := s.Store.Device(name)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	var hb api.Heartbeat
+	if !readJSON(w, r, &hb) {
+		return
+	}
+	if err := s.Store.ApplyHeartbeat(id.Name, hb); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	resp := api.HeartbeatResponse{}
+	active, err := s.Store.Jobs(store.JobFilter{Device: id.Name, States: []api.JobState{api.JobRunning}})
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	for _, j := range active {
+		if _, ok := hb.Running[j.ID]; !ok && time.Since(j.Started) > 5*time.Second {
+			// The agent no longer runs a job it started: it restarted or lost it. Hand it on at once.
+			if jj, err := s.Store.Requeue(j.ID, "agent on "+id.Name+" lost the job"); err == nil {
+				s.JobChanged(jj)
+			}
+		}
+	}
+	for jobID, gen := range hb.Running {
+		j, err := s.Store.Job(jobID)
+		if err != nil || j.Device != id.Name || j.LeaseGen != gen || j.State.Terminal() || j.State == api.JobQueued {
+			resp.Cancel = append(resp.Cancel, jobID)
+		}
+	}
+	cancel, err := s.Store.CancelRequested(id.Name)
+	if err == nil {
+		resp.Cancel = append(resp.Cancel, cancel...)
+	}
+	if d, err := s.Store.Device(id.Name); err == nil {
+		resp.Paused = d.Paused
+		s.Events.Publish(api.Event{Type: api.EventDevice, At: time.Now().UTC(), Device: &d})
+	}
+	s.Sched.Kick()
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// lease waits up to LeasePoll for a job assigned to the calling agent.
+func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	s.Sched.Kick()
+	deadline := time.NewTimer(s.LeasePoll)
+	defer deadline.Stop()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		j, err := s.Store.NextLease(id.Name)
+		if err == nil {
+			lease, ok := s.buildLease(j)
+			if ok {
+				writeJSON(w, http.StatusOK, lease)
+				return
+			}
+			continue
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			s.storeError(w, err)
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-deadline.C:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// buildLease resolves toolbox and secrets. A job whose secrets are missing fails at once.
+func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
+	dev, _ := s.Store.Device(j.Device)
+	tb, err := s.Store.CurrentToolbox(j.Spec.Toolbox, dev.Arch)
+	if err != nil {
+		// Not published on the hub: the agent may have a local image for it, or fails the job itself.
+		tb = api.ToolboxRef{Name: j.Spec.Toolbox, Arch: dev.Arch}
+	}
+	secrets := map[string]string{}
+	if len(j.Spec.Secrets) > 0 {
+		secrets, err = s.Store.Secrets(j.Spec.Project, j.Spec.Secrets)
+		if err != nil {
+			if jj, ferr := s.Store.Finish(j.ID, j.Device, api.FinishReport{LeaseGen: j.LeaseGen, State: api.JobFailed, Error: err.Error()}); ferr == nil {
+				s.JobChanged(jj)
+			}
+			return api.Lease{}, false
+		}
+	}
+	return api.Lease{Job: j.Job, LeaseGen: j.LeaseGen, Toolbox: tb, Secrets: secrets}, true
+}

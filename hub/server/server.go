@@ -1,0 +1,153 @@
+// Package server is the hub's HTTPS API.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/blobs"
+	"github.com/milhero/private-compute-network/hub/sched"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/pki"
+)
+
+// LeasePoll is how long a lease request waits for work.
+const LeasePoll = 25 * time.Second
+
+// Server serves the v1 API.
+type Server struct {
+	Store  *store.Store
+	Blobs  *blobs.Store
+	CA     *pki.CA
+	Sched  *sched.Scheduler
+	Events *Broker
+	Log    *slog.Logger
+	// LeasePoll can be shortened in tests.
+	LeasePoll time.Duration
+
+	enrollLimit *rateLimiter
+}
+
+// New wires a server; it also becomes the scheduler's notifier.
+func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server {
+	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute)}
+	s.Sched = sched.New(st, s, log)
+	return s
+}
+
+// JobChanged publishes a job update.
+func (s *Server) JobChanged(j api.Job) {
+	s.Events.Publish(api.Event{Type: api.EventJob, At: time.Now().UTC(), Job: &j})
+}
+
+func (s *Server) deviceChanged(name string) {
+	if d, err := s.Store.Device(name); err == nil {
+		s.Events.Publish(api.Event{Type: api.EventDevice, At: time.Now().UTC(), Device: &d})
+	}
+}
+
+// Handler returns the routed API.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	any := []api.Role{api.RoleAgent, api.RoleClient, api.RoleObserver}
+	client := []api.Role{api.RoleClient}
+	agent := []api.Role{api.RoleAgent}
+
+	mux.HandleFunc("POST /v1/enroll", s.enroll)
+	mux.Handle("POST /v1/renew", s.auth(any, s.renew))
+	mux.Handle("GET /v1/health", s.auth(any, s.health))
+
+	mux.Handle("GET /v1/devices", s.auth(any, s.listDevices))
+	mux.Handle("POST /v1/devices/{name}/pause", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.pauseDevice))
+
+	mux.Handle("POST /v1/jobs", s.auth(client, s.submit))
+	mux.Handle("GET /v1/jobs", s.auth(any, s.listJobs))
+	mux.Handle("GET /v1/jobs/{id}", s.auth(any, s.getJob))
+	mux.Handle("GET /v1/jobs/{id}/logs", s.auth(any, s.getLogs))
+	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth(client, s.cancelJob))
+	mux.Handle("POST /v1/jobs/report-local", s.auth(client, s.reportLocal))
+
+	mux.Handle("POST /v1/agent/heartbeat", s.auth(agent, s.heartbeat))
+	mux.Handle("POST /v1/agent/lease", s.auth(agent, s.lease))
+	mux.Handle("POST /v1/jobs/{id}/start", s.auth(agent, s.startJob))
+	mux.Handle("POST /v1/jobs/{id}/logs", s.auth(agent, s.appendLogs))
+	mux.Handle("POST /v1/jobs/{id}/finish", s.auth(agent, s.finishJob))
+
+	mux.Handle("PUT /v1/blobs/{sha}", s.auth([]api.Role{api.RoleClient, api.RoleAgent}, s.putBlob))
+	mux.Handle("GET /v1/blobs/{sha}", s.auth([]api.Role{api.RoleClient, api.RoleAgent}, s.getBlob))
+
+	mux.Handle("PUT /v1/secrets/{project}/{name}", s.auth(client, s.putSecret))
+	mux.Handle("GET /v1/toolboxes", s.auth(any, s.listToolboxes))
+	mux.Handle("PUT /v1/toolboxes/{name}/{version}/{arch}", s.auth(client, s.putToolbox))
+	mux.Handle("GET /v1/audit", s.auth(client, s.listAudit))
+	mux.Handle("GET /v1/events", s.auth(any, s.events))
+	return mux
+}
+
+// Maintain runs periodic cleanup of blobs and old logs until ctx ends.
+func (s *Server) Maintain(ctx context.Context, snapshotKeep, resultKeep, logKeep time.Duration) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		keep, err := s.Store.ReferencedBlobs(snapshotKeep.Milliseconds(), resultKeep.Milliseconds())
+		if err == nil {
+			if n, err := s.Blobs.GC(func(sha string) bool { return keep[sha] }, time.Hour); err != nil {
+				s.Log.Error("blob gc", "err", err)
+			} else if n > 0 {
+				s.Log.Info("blob gc", "removed", n)
+			}
+		}
+		if err := s.Store.PruneLogs(time.Now().Add(-logKeep)); err != nil {
+			s.Log.Error("log prune", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, api.APIError{Code: code, Message: msg})
+}
+
+// storeError maps store errors to HTTP responses.
+func (s *Server) storeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, blobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, api.ErrCodeNotFound, err.Error())
+	case errors.Is(err, store.ErrStaleLease):
+		writeError(w, http.StatusConflict, api.ErrCodeStaleLease, err.Error())
+	case errors.Is(err, store.ErrInvalidState), errors.Is(err, blobs.ErrMismatch), errors.Is(err, blobs.ErrInvalid):
+		writeError(w, http.StatusConflict, api.ErrCodeConflict, err.Error())
+	case errors.Is(err, store.ErrCodeInvalid):
+		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, err.Error())
+	case errors.Is(err, blobs.ErrQuota):
+		writeError(w, http.StatusInsufficientStorage, api.ErrCodeQuota, err.Error())
+	default:
+		s.Log.Error("request failed", "err", err)
+		writeError(w, http.StatusInternalServerError, api.ErrCodeInternal, "internal error")
+	}
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid JSON: "+err.Error())
+		return false
+	}
+	return true
+}
