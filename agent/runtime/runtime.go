@@ -1,0 +1,88 @@
+// Package runtime adapts container engines (Docker on Linux and WSL2, Apple container on macOS) to
+// what the agent needs: per-job networks, helper services, one main container, and thorough cleanup.
+package runtime
+
+import (
+	"context"
+	"io"
+)
+
+// Labels set on every object the agent creates. Nothing without LabelManaged is ever touched.
+const (
+	LabelManaged = "pcn.managed"
+	LabelJob     = "pcn.job"
+)
+
+// Mount binds a host directory into a container.
+type Mount struct {
+	Source   string
+	Target   string
+	ReadOnly bool
+}
+
+// RunSpec describes the main job container.
+type RunSpec struct {
+	JobID   string
+	Image   string
+	Command []string
+	WorkDir string
+	// EnvFile holds KEY=VALUE lines; a file keeps secrets out of process listings.
+	EnvFile string
+	Mounts  []Mount
+	User    string
+	CPUs    float64
+	Memory  int64
+	Pids    int
+	GPU     bool
+	Network string
+	Tmpfs   []string
+}
+
+// ServiceSpec describes a helper container next to the job.
+type ServiceSpec struct {
+	JobID   string
+	Name    string
+	Image   string
+	Command []string
+	EnvFile string
+	Tmpfs   []string
+	Memory  int64
+	Network string
+}
+
+// Network is a private per-job network.
+type Network struct {
+	Name   string
+	Subnet string
+}
+
+// Runtime is a container engine.
+type Runtime interface {
+	// Name identifies the engine, e.g. "docker".
+	Name() string
+	// Ready checks that the engine answers.
+	Ready(ctx context.Context) error
+	// HasImage reports whether an image reference exists locally.
+	HasImage(ctx context.Context, ref string) bool
+	// PullImage fetches a public image (helper services).
+	PullImage(ctx context.Context, ref string) error
+	// LoadImage imports an uncompressed image archive.
+	LoadImage(ctx context.Context, r io.Reader) error
+	// CreateNetwork creates the job's network; internal networks have no route outside.
+	CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error)
+	// StartService starts a helper container and returns its ID.
+	StartService(ctx context.Context, s ServiceSpec) (string, error)
+	// Exec runs a command in a running container and returns its exit code.
+	Exec(ctx context.Context, id string, cmd []string) (int, error)
+	// Run runs the main container to completion, streaming its output. When ctx ends the
+	// container is killed.
+	Run(ctx context.Context, s RunSpec, out io.Writer) (int, error)
+	// RemoveJob deletes every container and network of a job.
+	RemoveJob(ctx context.Context, jobID string) error
+	// Sweep deletes every object created by pcn (after a crash or power loss).
+	Sweep(ctx context.Context) (int, error)
+	// ToolboxImages lists local toolbox image references.
+	ToolboxImages(ctx context.Context) ([]string, error)
+	// RemoveImage deletes a local image.
+	RemoveImage(ctx context.Context, ref string) error
+}

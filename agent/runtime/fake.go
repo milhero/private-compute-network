@@ -1,0 +1,153 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+)
+
+// Fake is an in-memory runtime for tests. RunFunc decides what the main container does.
+type Fake struct {
+	mu       sync.Mutex
+	Images   map[string]bool
+	Objects  map[string][]string // job ID -> object names still present
+	Networks []Network
+	Runs     []RunSpec
+	Services []ServiceSpec
+	// RunFunc simulates the main container. Default: print "ok" and exit 0.
+	RunFunc func(ctx context.Context, s RunSpec, out io.Writer) (int, error)
+	// ExecFunc simulates readiness checks. Default: success.
+	ExecFunc func(id string, cmd []string) int
+	next     int
+}
+
+// NewFake creates an empty fake runtime.
+func NewFake() *Fake {
+	return &Fake{Images: map[string]bool{}, Objects: map[string][]string{}}
+}
+
+func (f *Fake) Name() string                    { return "fake" }
+func (f *Fake) Ready(ctx context.Context) error { return nil }
+
+func (f *Fake) HasImage(ctx context.Context, ref string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Images[ref]
+}
+
+func (f *Fake) PullImage(ctx context.Context, ref string) error {
+	f.mu.Lock()
+	f.Images[ref] = true
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *Fake) LoadImage(ctx context.Context, r io.Reader) error {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.Images[string(b)] = true
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *Fake) CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.next++
+	n := Network{Name: "pcn-" + jobID, Subnet: fmt.Sprintf("10.213.%d.0/24", f.next)}
+	f.Networks = append(f.Networks, n)
+	f.Objects[jobID] = append(f.Objects[jobID], n.Name)
+	return n, nil
+}
+
+func (f *Fake) StartService(ctx context.Context, s ServiceSpec) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Services = append(f.Services, s)
+	id := "pcn-" + s.JobID + "-svc-" + s.Name
+	f.Objects[s.JobID] = append(f.Objects[s.JobID], id)
+	return id, nil
+}
+
+func (f *Fake) Exec(ctx context.Context, id string, cmd []string) (int, error) {
+	if f.ExecFunc != nil {
+		return f.ExecFunc(id, cmd), nil
+	}
+	return 0, nil
+}
+
+func (f *Fake) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error) {
+	f.mu.Lock()
+	f.Runs = append(f.Runs, s)
+	f.Objects[s.JobID] = append(f.Objects[s.JobID], "pcn-"+s.JobID+"-main")
+	fn := f.RunFunc
+	f.mu.Unlock()
+	if fn == nil {
+		fmt.Fprintln(out, "ok")
+		return 0, nil
+	}
+	return fn(ctx, s, out)
+}
+
+func (f *Fake) RemoveJob(ctx context.Context, jobID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.Objects, jobID)
+	return nil
+}
+
+func (f *Fake) Sweep(ctx context.Context) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for id, objs := range f.Objects {
+		n += len(objs)
+		delete(f.Objects, id)
+	}
+	return n, nil
+}
+
+func (f *Fake) ToolboxImages(ctx context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for ref := range f.Images {
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
+func (f *Fake) RemoveImage(ctx context.Context, ref string) error {
+	f.mu.Lock()
+	delete(f.Images, ref)
+	f.mu.Unlock()
+	return nil
+}
+
+// Leftovers returns how many objects are still present.
+func (f *Fake) Leftovers() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, objs := range f.Objects {
+		n += len(objs)
+	}
+	return n
+}
+
+// SleepRun is a RunFunc that waits for d or until the context ends.
+func SleepRun(d time.Duration, code int) func(ctx context.Context, s RunSpec, out io.Writer) (int, error) {
+	return func(ctx context.Context, s RunSpec, out io.Writer) (int, error) {
+		select {
+		case <-time.After(d):
+			return code, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	}
+}

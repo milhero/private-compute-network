@@ -1,0 +1,105 @@
+package runtime
+
+import (
+	"context"
+	"io"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestRunArgsAreLockedDown(t *testing.T) {
+	args := RunArgs(RunSpec{JobID: "j-1", Image: "img", Command: []string{"sh", "-lc", "pnpm test"}, Network: "pcn-j-1",
+		User: "1000:1000", CPUs: 4, Memory: 4 << 30, GPU: false,
+		Mounts:  []Mount{{Source: "/var/lib/pcn/jobs/j-1/work", Target: "/work"}, {Source: "/var/lib/pcn/cache/p/pnpm", Target: "/cache/pnpm"}},
+		EnvFile: "/var/lib/pcn/jobs/j-1/env"})
+	joined := strings.Join(args, " ")
+	for _, banned := range []string{"--privileged", "--pid", "--ipc", "--cap-add", "--gpus", "--device", "--userns"} {
+		if slices.Contains(args, banned) {
+			t.Errorf("unexpected %q in %s", banned, joined)
+		}
+	}
+	for _, banned := range []string{"--network host", "docker.sock"} {
+		if strings.Contains(joined, banned) {
+			t.Errorf("unexpected %q in %s", banned, joined)
+		}
+	}
+	for _, want := range []string{"--cap-drop ALL", "--security-opt no-new-privileges", "--label pcn.managed=true", "--label pcn.job=j-1",
+		"--network pcn-j-1", "--memory-swap 4294967296", "--pids-limit 4096", "--user 1000:1000", "--env-file /var/lib/pcn/jobs/j-1/env"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %s", want, joined)
+		}
+	}
+	mounts := 0
+	for i, a := range args {
+		if a == "--mount" || a == "-v" || a == "--volume" {
+			mounts++
+			if !strings.Contains(args[i+1], "/var/lib/pcn/") {
+				t.Errorf("host path outside pcn folders: %s", args[i+1])
+			}
+		}
+	}
+	if mounts != 2 {
+		t.Errorf("%d mounts", mounts)
+	}
+	if !slices.Contains(RunArgs(RunSpec{JobID: "j", GPU: true}), "--gpus") {
+		t.Error("gpu flag missing when requested")
+	}
+}
+
+func TestServiceArgs(t *testing.T) {
+	args := ServiceArgs(ServiceSpec{JobID: "j-1", Name: "db", Image: "mariadb:10.11", Network: "pcn-j-1", Tmpfs: []string{"/var/lib/mysql"}})
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--network-alias db", "--label pcn.managed=true", "--tmpfs /var/lib/mysql", "--cap-drop NET_RAW"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "--privileged") {
+		t.Error("privileged service")
+	}
+}
+
+func TestCreateNetworkSkipsOverlaps(t *testing.T) {
+	var calls [][]string
+	d := &Docker{Pool: netip.MustParsePrefix("10.213.0.0/22")}
+	d.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		calls = append(calls, args)
+		if len(calls) < 3 {
+			return &CLIError{Args: args, Code: 1, Stderr: "Pool overlaps with other one on this address space"}
+		}
+		return nil
+	}
+	n, err := d.CreateNetwork(context.Background(), "j-1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 || !strings.HasPrefix(n.Subnet, "10.213.") || !strings.HasSuffix(n.Subnet, ".0/24") {
+		t.Fatalf("calls %d subnet %s", len(calls), n.Subnet)
+	}
+	if !slices.Contains(calls[2], "--internal") || !slices.Contains(calls[2], "pcn.managed=true") {
+		t.Fatalf("args %v", calls[2])
+	}
+}
+
+func TestSweepOnlyTouchesLabelledObjects(t *testing.T) {
+	var calls [][]string
+	d := &Docker{Pool: netip.MustParsePrefix("10.213.0.0/16")}
+	d.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		calls = append(calls, args)
+		if stdout != nil && args[0] == "ps" {
+			io.WriteString(stdout, "abc\ndef\n")
+		}
+		return nil
+	}
+	n, err := d.Sweep(context.Background())
+	if err != nil || n != 2 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	for _, c := range calls {
+		if (c[0] == "ps" || (c[0] == "network" && c[1] == "ls")) && !slices.Contains(c, "label=pcn.managed=true") {
+			t.Fatalf("listing without label filter: %v", c)
+		}
+	}
+}
