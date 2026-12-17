@@ -7,6 +7,8 @@ public enum MockScenario: String, Sendable, CaseIterable {
     case normal
     /// This Mac runs on battery and takes no work.
     case battery
+    /// This Mac is paused.
+    case paused
     /// The agent runs, but the hub cannot be reached.
     case hubDown = "hub-down"
     /// Nothing answers on the local API.
@@ -38,7 +40,11 @@ public actor MockBackend: Backend {
 
     public init(scenario: MockScenario = .normal) {
         self.scenario = scenario
-        world = MockWorld(now: .now, blockedReason: scenario == .battery ? "on battery" : nil)
+        world = MockWorld(
+            now: .now,
+            blockedReason: scenario == .battery ? "on battery" : nil,
+            paused: scenario == .paused ? .now : .off
+        )
     }
 
     public func status() async throws -> LocalStatus {

@@ -21,7 +21,7 @@ struct MockWorld {
     private var pcIdleSince: Date?
     private var rng: SplitMix64
 
-    init(now: Date, seed: UInt64 = UInt64(Date.now.timeIntervalSince1970), blockedReason: String? = nil) {
+    init(now: Date, seed: UInt64 = UInt64(Date.now.timeIntervalSince1970), blockedReason: String? = nil, paused: PauseMode = .off) {
         rng = SplitMix64(seed: seed)
         self.blockedReason = blockedReason
         nextSubmission = now.addingTimeInterval(15)
@@ -33,23 +33,23 @@ struct MockWorld {
             Device(name: Self.pc, os: "linux", arch: "amd64", online: false,
                    limits: .init(maxJobs: 3, cpus: 16, memory: ByteCount(32 << 30), gpu: true),
                    version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600)),
-            Device(name: Self.thisMac, os: "darwin", arch: "arm64", online: true, blocked: blockedReason,
+            Device(name: Self.thisMac, os: "darwin", arch: "arm64", online: true, paused: paused, blocked: blockedReason,
                    limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(16 << 30)),
                    load: .init(cpuPercent: 12, memFree: ByteCount(9 << 30), memTotal: ByteCount(16 << 30)),
                    version: "0.2.0", lastSeen: now),
         ]
-        seedJobs(now: now)
+        seedJobs(now: now, macIsFree: blockedReason == nil && !paused.isPaused)
     }
 
     /// A believable starting point: two jobs running, two waiting, a few finished.
-    private mutating func seedJobs(now: Date) {
+    private mutating func seedJobs(now: Date, macIsFree: Bool) {
         add(job("api-tests", project: "example", kind: "test", timeout: 1800, state: .succeeded,
                 created: now - 1500, started: now - 1490, finished: now - 1260, on: Self.vps), duration: 0)
         add(job("lint", project: "web", kind: "test", timeout: 600, state: .failed,
                 created: now - 900, started: now - 895, finished: now - 860, on: Self.thisMac), duration: 0)
         add(job("api-tests", project: "example", kind: "test", timeout: 1800, state: .running,
                 created: now - 190, started: now - 184, on: Self.vps), duration: 330)
-        if blockedReason == nil {
+        if macIsFree {
             add(job("build", project: "web", kind: "build", timeout: 1200, state: .running,
                     created: now - 50, started: now - 42, on: Self.thisMac), duration: 150)
         }
