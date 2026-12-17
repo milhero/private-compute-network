@@ -3,7 +3,8 @@
 # compressed archive that `pcn toolbox publish` uploads to the hub.
 #
 #   images/build.sh base                 version defaults to today's date, e.g. 2026.12.17
-#   images/build.sh node 2026.12.17      node builds on base with the same version (BASE_VERSION)
+#   images/build.sh node 2026.12.17      node builds on base with the same version (BASE_VERSION);
+#                                        the chain is base, node, browser, video; base, python; base, java
 #   images/build.sh base --local         tag as :local only, for `pcn run --local` on this machine
 #
 # Environment: ENGINE (docker or container for Apple container, default docker), BASE_VERSION,
@@ -40,8 +41,10 @@ esac
 
 tag="pcn-toolbox/$name:$version"
 args=(--label "pcn.toolbox=$name" --label "pcn.version=$version" -t "$tag")
-if [[ "$name" != base ]]; then
-	args+=(--build-arg "BASE=pcn-toolbox/base:${BASE_VERSION:-$version}")
+# Every toolbox but base names the one it builds on in its first ARG BASE line.
+parent="$(sed -nE 's#^ARG BASE=pcn-toolbox/([a-z0-9-]+):.*#\1#p' "$here/$name/Dockerfile" | head -n1)"
+if [[ -n "$parent" ]]; then
+	args+=(--build-arg "BASE=pcn-toolbox/$parent:${BASE_VERSION:-$version}")
 fi
 
 echo "building $tag for $arch with $engine"

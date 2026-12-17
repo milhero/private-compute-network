@@ -1,0 +1,246 @@
+# Home Assistant
+
+The integration in `custom_components/pcn` shows every pcn device in Home Assistant, lets you pause and
+wake devices, and fires an event when a job ends. It talks to the hub directly over mutual TLS with its
+own certificate and the `observer` role: it reads devices and jobs (without commands, environment and
+logs), pauses and resumes devices, sends Wake-on-LAN through the hub and switches automatic waking. It
+cannot submit, cancel or read logs.
+
+It polls the hub every 10 seconds. Nothing in the integration is fixed to a network: address, CA and
+name come from the setup dialog.
+
+## Requirements
+
+- Home Assistant 2026.x (Python 3.13). No extra Python packages; `cryptography` and `aiohttp` ship
+  with Home Assistant.
+- The hub API port (default 7443) reachable from Home Assistant. `install-hub.sh` opens it for the
+  home network.
+- For the install script: the "Terminal & SSH" add-on with a key or password you can log in with.
+
+## Install
+
+From the repository on your computer:
+
+```sh
+deploy/homeassistant/install.sh --host HA_HOST --user SSH_USER [--port 22] [--identity ~/.ssh/KEY]
+```
+
+The script packs `custom_components/pcn`, copies it over ssh to
+`/config/custom_components/pcn` and moves the previous copy to `/config/.pcn-backup/<time>/` (the
+newest three stay, `--keep N` changes that). It needs neither rsync nor SFTP on the add-on.
+`--dry-run` shows what it would do. Run it again to update.
+
+Restart Home Assistant afterwards (Settings > System > Restart, or `ha core restart` in the add-on).
+New code is loaded only on restart.
+
+Without the script, copy the folder `custom_components/pcn` into `custom_components` of the Home
+Assistant configuration by any means (Samba, File editor) and restart.
+
+## Join code
+
+Home Assistant joins the hub like any device, with a one-time code. On the hub:
+
+```sh
+runuser -u pcn-hub -- pcn-hub code --name homeassistant --roles observer
+```
+
+The output contains the code and the CA fingerprint (`sha256:...`). The code works once and expires
+after 15 minutes (`--ttl`). The name in the code and the name entered in Home Assistant must match.
+
+## Setup dialog
+
+Settings > Devices & services > Add integration > Private Compute Network.
+
+| Field | Content |
+|---|---|
+| Hub URL | `https://HUB:7443`, the address under which the hub certificate was issued (the host name or IP given to `install-hub.sh`) |
+| CA fingerprint | `sha256:<64 hex>` from `pcn-hub code` |
+| Join code | the one-time code |
+| Device name | `homeassistant` unless the code was made for another name |
+
+The dialog creates an ECDSA P-256 key and a certificate request, sends the request with the code and
+stores certificate, key and CA in the config entry. The key never leaves Home Assistant.
+
+Before it sends the code, it checks the hub: it reads the certificate chain the hub presents without
+trusting it, picks the CA certificate whose SHA-256 matches the fingerprint, and then makes the
+enrollment request over a second connection that trusts only that CA and checks the host name of the
+URL. A wrong fingerprint or an impostor therefore never sees the code. The CA in the answer must have
+the same fingerprint.
+
+Errors the dialog reports:
+
+| Message | Cause |
+|---|---|
+| CA does not match the fingerprint | wrong fingerprint, or another server at that address |
+| secure connection failed | the hub certificate does not cover the host name or IP of the URL |
+| hub cannot be reached | wrong address or port, firewall, hub down |
+| join code unknown, used or expired | make a new code; also shown when the name differs from the code |
+| too many attempts | the hub limits enrollments per minute |
+| already configured | this hub (identified by its CA) has an entry already |
+
+Each hub can be added once. A second hub with its own CA becomes a second entry.
+
+## Certificate
+
+Client certificates are valid for 90 days. When fewer than 30 days remain, the integration renews
+the certificate with the same key and stores the new one; a failed renewal is retried every hour. The
+hub keeps the old certificate valid, so a lost answer does no harm. If the hub refuses the certificate
+(revoked, or the name was enrolled again elsewhere) or it has expired, Home Assistant asks for a new
+join code under Settings > Devices & services; make one with the same `--name`.
+
+Certificate and key are stored in the config entry (`.storage/core.config_entries`) and are part of
+Home Assistant backups. They are never written to the log or to entity attributes.
+
+## Entities
+
+One Home Assistant device per pcn device with the `agent` role, named `pcn <name>`, and one device
+`pcn hub`. Entity IDs below use `pc` as the pcn device name.
+
+| Entity | Content |
+|---|---|
+| `sensor.pcn_pc_state` | `offline`, `paused`, `blocked`, `running` or `idle`; the first that applies, in this order. Attributes: pause mode, block reason, running jobs, isolated, tags, last seen |
+| `sensor.pcn_pc_current_job` | `project/job` of the first running job (`job 2/4` for a part), `none` when idle. Attributes: job ID, project, job, kind, attempt, started |
+| `sensor.pcn_pc_cpu_load` | CPU load in %, unknown while offline |
+| `binary_sensor.pcn_pc_blocked` | on while the device refuses work; attribute `reason` (e.g. `gaming`, `on battery`) |
+| `switch.pcn_pc_pause` | on: finish the current job, then take no new one (`after-job`); off: take work again. Also on after "Pause now" |
+| `button.pcn_pc_pause_now` | pause at once; the hub hands running jobs to other devices |
+| `button.pcn_pc_wake` | send Wake-on-LAN through the hub. Only for devices with a MAC address on the hub |
+| `switch.pcn_pc_wake_automatically` | let the hub wake the device when queued work finishes clearly sooner there. Attributes: woken by hub, boot time, idle time before shutdown, last wake. Only for wakeable devices |
+| `sensor.pcn_hub_queued_jobs` | jobs waiting |
+| `sensor.pcn_hub_running_jobs` | jobs assigned or running |
+| `sensor.pcn_hub_online_devices` | agents online; attributes list them |
+| `binary_sensor.pcn_hub_reachable` | off while the hub does not answer; attribute: certificate expiry |
+
+While the hub is unreachable every entity except `binary_sensor.pcn_hub_reachable` is unavailable.
+A device that the hub no longer lists turns unavailable and can be deleted on its device page. New
+agents appear on their own; so do the wake entities once the hub has a MAC address for a device.
+
+Pause and wake controls are created only if the certificate carries the `observer` or `client` role.
+
+## Events
+
+| Event | When |
+|---|---|
+| `pcn_job_finished` | a job reached `succeeded` |
+| `pcn_job_failed` | a job reached `failed`, `timed_out`, `cancelled` or `lost` |
+
+Event data:
+
+| Key | Content |
+|---|---|
+| `id` | job ID |
+| `project` | project name |
+| `job` | job name from `.pcn.yml` |
+| `label` | job name with the part for split jobs, e.g. `api 2/4` |
+| `device` | device that ran it, empty if it never left the queue |
+| `state` | final state |
+| `exit_code` | exit code of the command, `null` if it did not end on its own |
+| `duration` | seconds from start to finish, `null` if it never started |
+| `error` | the hub's error text, empty on success |
+
+Events come from comparing polls: each job fires once, when it is first seen in a final state. Jobs that
+had already ended when Home Assistant started do not fire. A job that ends while the hub is
+unreachable fires once the hub answers again, provided it is still among the 50 newest jobs.
+
+Push notification on failure, skipping jobs someone cancelled on purpose (replace `PHONE` with
+the name of your mobile app notifier):
+
+```yaml
+alias: pcn job failed
+triggers:
+  - trigger: event
+    event_type: pcn_job_failed
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.state != 'cancelled' }}"
+actions:
+  - action: notify.mobile_app_PHONE
+    data:
+      title: "{{ trigger.event.data.project }}/{{ trigger.event.data.label }}: {{ trigger.event.data.state }}"
+      message: >-
+        {{ trigger.event.data.device or 'no device' }},
+        exit code {{ trigger.event.data.exit_code if trigger.event.data.exit_code is not none else '-' }},
+        {{ (trigger.event.data.duration or 0) | round(0) | int }} s.
+        {{ trigger.event.data.error }}
+mode: queued
+```
+
+## Dashboard
+
+One card per device plus the hub. Replace `pc` with the device name; drop the two wake tiles for
+devices that cannot be woken.
+
+```yaml
+type: vertical-stack
+cards:
+  - type: heading
+    heading: pc
+    heading_style: subtitle
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: tile
+        entity: sensor.pcn_pc_state
+        name: State
+      - type: tile
+        entity: sensor.pcn_pc_current_job
+        name: Job
+      - type: tile
+        entity: sensor.pcn_pc_cpu_load
+        name: CPU
+      - type: tile
+        entity: binary_sensor.pcn_pc_blocked
+        name: Blocked
+      - type: tile
+        entity: switch.pcn_pc_pause
+        name: Pause after job
+      - type: tile
+        entity: button.pcn_pc_pause_now
+        name: Pause now
+        icon_tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.pcn_pc_pause_now
+          confirmation:
+            text: Pause pc now? Running jobs move to other devices.
+      - type: tile
+        entity: button.pcn_pc_wake
+        name: Wake
+        icon_tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.pcn_pc_wake
+      - type: tile
+        entity: switch.pcn_pc_wake_automatically
+        name: Wake automatically
+  - type: entities
+    title: Hub
+    entities:
+      - entity: binary_sensor.pcn_hub_reachable
+        name: Reachable
+      - entity: sensor.pcn_hub_queued_jobs
+        name: Queued
+      - entity: sensor.pcn_hub_running_jobs
+        name: Running
+      - entity: sensor.pcn_hub_online_devices
+        name: Devices online
+```
+
+## Troubleshooting
+
+More detail in the log:
+
+```yaml
+logger:
+  logs:
+    custom_components.pcn: debug
+```
+
+- Entities unavailable, `binary_sensor.pcn_hub_reachable` off: the hub does not answer. Check
+  `pcn doctor` on another device and the hub's firewall for the Home Assistant address.
+- Wake fails with "no MAC address": give the hub one from a client, `pcn wake pc --mac ...`.
+- Removing the integration does not revoke the certificate on the hub; enrolling the name
+  `homeassistant` again ends the old certificates.

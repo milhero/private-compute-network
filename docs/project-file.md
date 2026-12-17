@@ -22,7 +22,7 @@ jobs:
       gpu: false
     network: internet        # internet | none                              [internet]
     locality: anywhere       # anywhere | home | vps-only                   [anywhere]
-    cache: [pnpm]            # pnpm, npm, maven, gradle, pip, go
+    cache: [pnpm]            # pnpm, npm, maven, gradle, pip, go, playwright
     env:
       TZ: Europe/Berlin
     secrets: [NPM_TOKEN]     # stored with `pcn secret set <project> <name>`
@@ -60,6 +60,31 @@ SETUID, SETGID, DAC_OVERRIDE, FOWNER), get one CPU unless `cpus` says otherwise,
 paths are mounted without exec, setuid or device files. Service images come from public registries
 only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com, public.ecr.aws and
 registry.gitlab.com (`registries` in agent.yml changes the list).
+
+## Browsers and video
+
+The `browser` toolbox has Chromium for the Playwright version named in `images/README.md`. A project
+on another Playwright version adds `playwright` to `cache` and runs `pnpm exec playwright install
+chromium` first; the browser is then downloaded once per device and kept.
+
+Jobs of `kind: video` get the device's NVIDIA GPU where the agent allows GPU jobs, without needing
+one: the hub may still place them on a machine without. In the `video` toolbox,
+`ffmpeg -c:v "$(pcn-encoder)"` encodes with NVENC on the PC and with libx264 elsewhere.
+
+```yaml
+jobs:
+  film:
+    kind: video
+    toolbox: video
+    run: |
+      pnpm install --frozen-lockfile
+      pnpm exec playwright test record.spec.ts
+      ffmpeg -y -i out/raw.webm -c:v "$(pcn-encoder)" -b:v 8M out/film.mp4
+    resources: {cpus: 6, memory: 8G}
+    cache: [pnpm]
+    outputs:
+      artifacts: [out/film.mp4]
+```
 
 ## Splitting a job into parts
 

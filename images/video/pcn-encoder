@@ -1,0 +1,18 @@
+#!/bin/sh
+# Prints the H.264 encoder to use on this device: h264_nvenc when an NVIDIA GPU is passed to the
+# job and can encode, libx264 otherwise.
+#   ffmpeg -i in.mkv -c:v "$(pcn-encoder)" out.mp4
+# With --hevc it chooses between hevc_nvenc and libx265.
+set -eu
+hw=h264_nvenc
+sw=libx264
+if [ "${1:-}" = --hevc ]; then
+	hw=hevc_nvenc
+	sw=libx265
+fi
+if ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=256x256:d=0.2 \
+	-c:v "$hw" -f null - >/dev/null 2>&1; then
+	echo "$hw"
+else
+	echo "$sw"
+fi

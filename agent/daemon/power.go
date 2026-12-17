@@ -22,7 +22,7 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	a.mu.Lock()
 	ownGPU := false
 	for _, t := range a.running {
-		ownGPU = ownGPU || t.job.Spec.Resources.GPU
+		ownGPU = ownGPU || a.Runner.UsesGPU(t.job.Spec)
 	}
 	a.mu.Unlock()
 	st := a.Presence.Check(ctx, ownGPU)

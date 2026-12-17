@@ -9,12 +9,16 @@ first time a job needs it.
 | `base` | Debian, bash, git, curl, build-essential, python3, jq, zstd, MariaDB client |
 | `node` | `base` plus the newest Node.js 22 and pnpm 9 |
 | `python` | `base` plus Python 3 (Debian, currently 3.13) with venv, pip and headers |
+| `java` | `base` plus OpenJDK 21 and Maven; Gradle projects use their wrapper |
+| `browser` | `node` plus Chromium for Playwright 1.64.1 and its system libraries |
+| `video` | `browser` plus ffmpeg (with NVENC on amd64) and `pcn-encoder` |
 
 Build on a machine whose container engine has the target architecture, then publish:
 
 ```sh
 images/build.sh base 2026.12.17
 images/build.sh node 2026.12.17          # builds on base 2026.12.17
+images/build.sh browser 2026.12.17       # builds on node 2026.12.17, video on browser
 pcn toolbox publish node 2026.12.17 amd64 images/dist/node-2026.12.17-amd64.tar.zst
 ```
 

@@ -159,7 +159,8 @@ func TestThrottleAndRestore(t *testing.T) {
 	if strings.Join(calls[1:], "|") != strings.Join(want, "|") {
 		t.Fatalf("restore: %q", calls)
 	}
-	if !strings.Contains(strings.Join(RunArgs(RunSpec{JobID: "j", Image: "x", CPUs: 6}), " "), "--label pcn.cpus=6") {
-		t.Fatal("main container does not record its CPU limit")
+	args := strings.Join(RunArgs(RunSpec{JobID: "j", Image: "x", CPUs: 6, Memory: 6 << 30}), " ")
+	if !strings.Contains(args, "--label pcn.cpus=6") || !strings.Contains(args, "--shm-size 1610612736") {
+		t.Fatalf("main container args: %s", args)
 	}
 }

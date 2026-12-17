@@ -51,6 +51,9 @@ type Runner struct {
 	DNS []string
 	// Registries are the hosts service images may be pulled from; empty means api.DefaultRegistries.
 	Registries []string
+	// GPU is set when this device may pass its GPU to jobs. Video jobs then get it without asking,
+	// so they can encode in hardware here and in software elsewhere.
+	GPU bool
 	// MaxSnapshot and MaxResult bound unpacked snapshots and collected outputs.
 	MaxSnapshot int64
 	MaxResult   int64
@@ -59,6 +62,11 @@ type Runner struct {
 	isolated  atomic.Bool
 	imageMu   sync.Mutex
 	imageLock map[string]*sync.Mutex
+}
+
+// UsesGPU reports whether a job gets the device's GPU.
+func (r *Runner) UsesGPU(spec api.JobSpec) bool {
+	return spec.Resources.GPU || (r.GPU && spec.Kind == api.KindVideo)
 }
 
 // SetIsolated records the result of the last isolation check.
@@ -235,7 +243,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		User:    r.User,
 		CPUs:    spec.Resources.CPUs,
 		Memory:  int64(spec.Resources.Memory),
-		GPU:     spec.Resources.GPU,
+		GPU:     r.UsesGPU(spec),
 		Network: netw.Name,
 		Tmpfs:   []string{"/tmp:rw,exec,nosuid,nodev"},
 		DNS:     r.DNS,
@@ -466,6 +474,8 @@ func cacheEnv(kind, dir string) map[string]string {
 		return map[string]string{"PIP_CACHE_DIR": dir}
 	case "go":
 		return map[string]string{"GOMODCACHE": dir + "/mod", "GOCACHE": dir + "/build"}
+	case "playwright":
+		return map[string]string{"PLAYWRIGHT_BROWSERS_PATH": dir}
 	}
 	return nil
 }

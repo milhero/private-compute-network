@@ -232,7 +232,7 @@ func RunArgs(s RunSpec) []string {
 	if pids <= 0 {
 		pids = 4096
 	}
-	args = append(args, "--pids-limit", strconv.Itoa(pids))
+	args = append(args, "--pids-limit", strconv.Itoa(pids), "--shm-size", strconv.FormatInt(shmSize(s.Memory), 10))
 	if s.GPU {
 		args = append(args, "--gpus", "all")
 	}
@@ -254,6 +254,15 @@ func RunArgs(s RunSpec) []string {
 	}
 	args = append(args, s.Image)
 	return append(args, s.Command...)
+}
+
+// shmSize gives browsers room in /dev/shm (Docker's 64 MB default makes Chromium crash): a quarter
+// of the job's memory, between 64 MB and 2 GB. Only what is used counts against the memory limit.
+func shmSize(memory int64) int64 {
+	if memory <= 0 {
+		return 1 << 30
+	}
+	return min(max(memory/4, 64<<20), 2<<30)
 }
 
 // Run starts the container detached, follows its logs and waits for it. Detaching first means a
