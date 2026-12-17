@@ -128,16 +128,18 @@ public final class NetworkModel {
         }
     }
 
-    /// Reconnects with exponential backoff; a stream that opened resets the delay.
+    /// Reconnects with exponential backoff. Only a stream that stayed open for a
+    /// while resets the delay, so an agent that accepts and drops at once is not hammered.
     private func liveLoop() async {
         var attempt = 0
         while !Task.isCancelled {
+            var openedAt: Date?
             do {
                 for try await update in backend.liveUpdates() {
                     switch update {
                     case .opened:
                         isLive = true
-                        attempt = 0
+                        openedAt = .now
                         // Catch up on anything missed while the stream was down.
                         await refresh()
                     case .event(let event):
@@ -150,6 +152,7 @@ public final class NetworkModel {
                 // Expected while the agent or hub is down; the poll loop reports the state.
             }
             isLive = false
+            if let openedAt, Date.now.timeIntervalSince(openedAt) > 30 { attempt = 0 }
             let delay = Backoff.delay(attempt: attempt) * Double.random(in: 0.8...1.2)
             attempt += 1
             try? await Task.sleep(for: .seconds(delay))

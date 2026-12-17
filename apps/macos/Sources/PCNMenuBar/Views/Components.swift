@@ -78,28 +78,36 @@ struct LoadBar: View {
 
 /// A full-width row that highlights under the pointer, like an item in a system menu.
 struct MenuRowStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovering = false
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Metrics.inset - Metrics.rowInset)
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(.primary.opacity(highlight(configuration)))
-            )
-            .padding(.horizontal, Metrics.rowInset)
-            .opacity(isEnabled ? 1 : 0.45)
-            .onHover { hovering = $0 }
+        MenuRow(configuration: configuration)
     }
 
-    private func highlight(_ configuration: Configuration) -> Double {
-        guard isEnabled else { return 0 }
-        if configuration.isPressed { return 0.14 }
-        return hovering ? 0.08 : 0
+    /// A separate view, because hover state belongs in a view rather than in the style.
+    private struct MenuRow: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Metrics.inset - Metrics.rowInset)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(.primary.opacity(highlight))
+                )
+                .padding(.horizontal, Metrics.rowInset)
+                .opacity(isEnabled ? 1 : 0.45)
+                .onHover { hovering = $0 }
+        }
+
+        private var highlight: Double {
+            guard isEnabled else { return 0 }
+            if configuration.isPressed { return 0.14 }
+            return hovering ? 0.08 : 0
+        }
     }
 }
 
