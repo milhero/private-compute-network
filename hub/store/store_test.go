@@ -1,0 +1,239 @@
+package store
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+)
+
+func openTest(t *testing.T) (*Store, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s, err := Open(path, bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, path
+}
+
+func submit(t *testing.T, s *Store) api.Job {
+	t.Helper()
+	spec := api.JobSpec{Project: "p", Name: "tests", Run: "true"}
+	spec.ApplyDefaults()
+	j, err := s.CreateJob(api.SubmitRequest{Spec: spec, SnapshotBlob: "abc"}, "vps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+func TestRedeemCodeOnce(t *testing.T) {
+	s, _ := openTest(t)
+	code, err := s.CreateCode("mac", []api.Role{api.RoleAgent, api.RoleClient}, 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedeemCode(code, "pc"); !errors.Is(err, ErrCodeInvalid) {
+		t.Fatalf("code for mac redeemed as pc: %v", err)
+	}
+	roles, err := s.RedeemCode(code, "mac")
+	if err != nil || len(roles) != 2 {
+		t.Fatalf("redeem: %v %v", roles, err)
+	}
+	if _, err := s.RedeemCode(code, "mac"); !errors.Is(err, ErrCodeInvalid) {
+		t.Fatal("code redeemed twice")
+	}
+}
+
+func TestRedeemExpired(t *testing.T) {
+	s, _ := openTest(t)
+	code, _ := s.CreateCode("mac", []api.Role{api.RoleAgent}, time.Minute)
+	s.Now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+	if _, err := s.RedeemCode(code, "mac"); !errors.Is(err, ErrCodeInvalid) {
+		t.Fatal("expired code accepted")
+	}
+}
+
+func TestFinishStaleLease(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	a, err := s.Assign(j.ID, "pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Start(j.ID, "pc", a.LeaseGen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Requeue(j.ID, "heartbeat lost"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Assign(j.ID, "pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	if _, err := s.Finish(j.ID, "pc", api.FinishReport{LeaseGen: a.LeaseGen, State: api.JobSucceeded, ExitCode: &zero}); !errors.Is(err, ErrStaleLease) {
+		t.Fatalf("stale finish accepted: %v", err)
+	}
+	if got, _ := s.Job(j.ID); got.State != api.JobAssigned {
+		t.Fatalf("state changed by stale finish: %s", got.State)
+	}
+	if _, err := s.Finish(j.ID, "vps", api.FinishReport{LeaseGen: b.LeaseGen, State: api.JobSucceeded}); !errors.Is(err, ErrStaleLease) {
+		t.Fatal("finish from another device accepted")
+	}
+	if _, err := s.Start(j.ID, "pc", b.LeaseGen); err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.Finish(j.ID, "pc", api.FinishReport{LeaseGen: b.LeaseGen, State: api.JobSucceeded, ExitCode: &zero})
+	if err != nil || done.State != api.JobSucceeded {
+		t.Fatalf("finish: %v %v", done.State, err)
+	}
+}
+
+func TestRequeueLostAfterThree(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	for i := 0; i < MaxAttempts; i++ {
+		a, err := s.Assign(j.ID, "pc")
+		if err != nil {
+			t.Fatalf("attempt %d assign: %v", i, err)
+		}
+		if _, err := s.Start(j.ID, "pc", a.LeaseGen); err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.Requeue(j.ID, "gone")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := api.JobQueued
+		if i == MaxAttempts-1 {
+			want = api.JobLost
+		}
+		if r.State != want {
+			t.Fatalf("attempt %d: state %s, want %s", i, r.State, want)
+		}
+	}
+}
+
+func TestUnassignDoesNotCountAttempt(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	for i := 0; i < 5; i++ {
+		if _, err := s.Assign(j.ID, "pc"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Unassign(j.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := s.Job(j.ID); got.State != api.JobQueued || got.Attempt != 0 {
+		t.Fatalf("got %s attempt %d", got.State, got.Attempt)
+	}
+}
+
+func TestCancelRunningEndsOnRequeue(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	a, _ := s.Assign(j.ID, "pc")
+	s.Start(j.ID, "pc", a.LeaseGen)
+	if _, err := s.Cancel(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := s.CancelRequested("pc")
+	if len(ids) != 1 {
+		t.Fatalf("cancel not requested: %v", ids)
+	}
+	r, _ := s.Requeue(j.ID, "gone")
+	if r.State != api.JobCancelled {
+		t.Fatalf("state %s", r.State)
+	}
+}
+
+func TestAppendLogIdempotent(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	a, _ := s.Assign(j.ID, "pc")
+	for _, c := range []struct {
+		seq  int64
+		data string
+	}{{1, "hello "}, {1, "hello "}, {2, "world"}} {
+		if err := s.AppendLog(j.ID, "pc", a.LeaseGen, c.seq, []byte(c.data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AppendLog(j.ID, "pc", a.LeaseGen, 4, []byte("x")); err == nil {
+		t.Fatal("out of order chunk accepted")
+	}
+	all, _ := s.Logs(j.ID, 0)
+	if string(all) != "hello world" {
+		t.Fatalf("log %q", all)
+	}
+	tail, _ := s.Logs(j.ID, 8)
+	if string(tail) != "rld" {
+		t.Fatalf("tail %q", tail)
+	}
+	if err := s.AppendLog(j.ID, "pc", a.LeaseGen+1, 3, []byte("x")); !errors.Is(err, ErrStaleLease) {
+		t.Fatal("log with wrong lease accepted")
+	}
+}
+
+func TestSecretsEncryptedAtRest(t *testing.T) {
+	s, path := openTest(t)
+	value := "super-secret-token-value-1234"
+	if err := s.PutSecret("p", "TOKEN", []byte(value)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Secrets("p", []string{"TOKEN"})
+	if err != nil || got["TOKEN"] != value {
+		t.Fatalf("secret: %v %v", got, err)
+	}
+	if _, err := s.Secrets("p", []string{"MISSING"}); err == nil {
+		t.Fatal("missing secret not reported")
+	}
+	s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	for _, f := range []string{path, path + "-wal"} {
+		raw, _ := os.ReadFile(f)
+		if bytes.Contains(raw, []byte(value)) {
+			t.Fatalf("plain secret found in %s", f)
+		}
+	}
+}
+
+func TestRevokedSerial(t *testing.T) {
+	s, _ := openTest(t)
+	s.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	s.RecordCert("pc", "01ab", time.Now().Add(time.Hour))
+	if s.CertRevoked("01ab") {
+		t.Fatal("fresh cert revoked")
+	}
+	if !s.CertRevoked("ffff") {
+		t.Fatal("unknown serial accepted")
+	}
+	s.Revoke("pc")
+	if !s.CertRevoked("01ab") {
+		t.Fatal("revoked cert accepted")
+	}
+}
+
+func TestDevicesOnlineAndRunning(t *testing.T) {
+	s, _ := openTest(t)
+	s.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	s.ApplyHeartbeat("pc", api.Heartbeat{OS: "linux", Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 2}})
+	j := submit(t, s)
+	s.Assign(j.ID, "pc")
+	d, err := s.Device("pc")
+	if err != nil || !d.Online || !d.Isolated || len(d.Running) != 1 || d.Limits.MaxJobs != 2 {
+		t.Fatalf("device %+v %v", d, err)
+	}
+	s.Now = func() time.Time { return time.Now().Add(OnlineAfter + time.Second) }
+	d, _ = s.Device("pc")
+	if d.Online {
+		t.Fatal("device still online without heartbeat")
+	}
+}

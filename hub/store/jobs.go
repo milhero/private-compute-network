@@ -1,0 +1,415 @@
+package store
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/base32"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+)
+
+const jobColumns = `id, spec, state, device, attempt, lease_gen, snapshot_blob, result_blob, commit_hash, dirty,
+	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned`
+
+// JobRow is a job plus the scheduling fields that are not part of the public contract.
+type JobRow struct {
+	api.Job
+	Pinned          string
+	CancelRequested bool
+	Assigned        time.Time
+}
+
+func newJobID() string {
+	b := make([]byte, 7)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return "j-" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b))[:10]
+}
+
+// CreateJob queues a new job.
+func (s *Store) CreateJob(req api.SubmitRequest, by string) (api.Job, error) {
+	spec, err := json.Marshal(req.Spec)
+	if err != nil {
+		return api.Job{}, err
+	}
+	id := newJobID()
+	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, snapshot_blob, commit_hash, dirty, submitted_by, created)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device,
+		req.SnapshotBlob, req.Commit, req.Dirty, by, ms(s.Now()))
+	if err != nil {
+		return api.Job{}, err
+	}
+	return s.Job(id)
+}
+
+// RecordLocal stores a job that ran locally while the hub was unreachable.
+func (s *Store) RecordLocal(r api.LocalReport, by string) (api.Job, error) {
+	if !r.State.Terminal() {
+		return api.Job{}, fmt.Errorf("%w: local report must be terminal", ErrInvalidState)
+	}
+	spec, err := json.Marshal(r.Spec)
+	if err != nil {
+		return api.Job{}, err
+	}
+	id := newJobID()
+	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, device, attempt, commit_hash, dirty, submitted_by, exit_code, local, created, started, finished)
+		VALUES(?,?,?,?,?,?,1,?,?,?,?,1,?,?,?)`, id, r.Spec.Project, r.Spec.Name, string(spec), string(r.State), by,
+		r.Commit, r.Dirty, by, r.ExitCode, ms(r.Started), ms(r.Started), ms(r.Finished))
+	if err != nil {
+		return api.Job{}, err
+	}
+	return s.Job(id)
+}
+
+// Job returns one job.
+func (s *Store) Job(id string) (api.Job, error) {
+	r, err := s.JobRow(id)
+	return r.Job, err
+}
+
+// JobRow returns one job with scheduling fields.
+func (s *Store) JobRow(id string) (JobRow, error) {
+	rows, err := s.queryJobs(`WHERE id = ?`, id)
+	if err != nil {
+		return JobRow{}, err
+	}
+	if len(rows) == 0 {
+		return JobRow{}, ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// JobFilter selects jobs for listing.
+type JobFilter struct {
+	States  []api.JobState
+	Project string
+	Device  string
+	Limit   int
+}
+
+// Jobs lists jobs, newest first.
+func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
+	var where []string
+	var args []any
+	if len(f.States) > 0 {
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(f.States)), ",")
+		where = append(where, "state IN ("+ph+")")
+		for _, st := range f.States {
+			args = append(args, string(st))
+		}
+	}
+	if f.Project != "" {
+		where = append(where, "project = ?")
+		args = append(args, f.Project)
+	}
+	if f.Device != "" {
+		where = append(where, "device = ?")
+		args = append(args, f.Device)
+	}
+	q := ""
+	if len(where) > 0 {
+		q = "WHERE " + strings.Join(where, " AND ")
+	}
+	if f.Limit <= 0 || f.Limit > 1000 {
+		f.Limit = 100
+	}
+	q += " ORDER BY created DESC LIMIT ?"
+	args = append(args, f.Limit)
+	rows, err := s.queryJobs(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Job, len(rows))
+	for i, r := range rows {
+		out[i] = r.Job
+	}
+	return out, nil
+}
+
+// ActiveJobs returns queued, assigned and running jobs, oldest first, for the scheduler.
+func (s *Store) ActiveJobs() ([]JobRow, error) {
+	return s.queryJobs(`WHERE state IN ('queued','assigned','running') ORDER BY created`)
+}
+
+func (s *Store) queryJobs(where string, args ...any) ([]JobRow, error) {
+	rows, err := s.db.Query(`SELECT `+jobColumns+` FROM jobs `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []JobRow
+	for rows.Next() {
+		var j JobRow
+		var spec, state string
+		var exit sql.NullInt64
+		var created, started, finished, assigned int64
+		if err := rows.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
+			&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
+			&j.Pinned, &j.CancelRequested, &assigned); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
+			return nil, err
+		}
+		j.State = api.JobState(state)
+		if exit.Valid {
+			v := int(exit.Int64)
+			j.ExitCode = &v
+		}
+		j.Created, j.Started, j.Finished, j.Assigned = fromMS(created), fromMS(started), fromMS(finished), fromMS(assigned)
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// transition runs fn inside a transaction after loading the job, and checks the state change.
+func (s *Store) transition(id string, fn func(tx *sql.Tx, j JobRow) (api.JobState, error)) (api.Job, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return api.Job{}, err
+	}
+	defer tx.Rollback()
+	rows, err := s.queryJobsTx(tx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return api.Job{}, ErrNotFound
+	}
+	if err != nil {
+		return api.Job{}, err
+	}
+	to, err := fn(tx, rows)
+	if err != nil {
+		return api.Job{}, err
+	}
+	if to != rows.State && !api.ValidTransition(rows.State, to) {
+		return api.Job{}, fmt.Errorf("%w: %s -> %s", ErrInvalidState, rows.State, to)
+	}
+	if err := tx.Commit(); err != nil {
+		return api.Job{}, err
+	}
+	return s.Job(id)
+}
+
+func (s *Store) queryJobsTx(tx *sql.Tx, id string) (JobRow, error) {
+	var j JobRow
+	var spec, state string
+	var exit sql.NullInt64
+	var created, started, finished, assigned int64
+	err := tx.QueryRow(`SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id).Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt,
+		&j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob, &j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local,
+		&created, &started, &finished, &j.Pinned, &j.CancelRequested, &assigned)
+	if err != nil {
+		return j, err
+	}
+	_ = json.Unmarshal([]byte(spec), &j.Spec)
+	j.State = api.JobState(state)
+	if exit.Valid {
+		v := int(exit.Int64)
+		j.ExitCode = &v
+	}
+	j.Created, j.Started, j.Finished, j.Assigned = fromMS(created), fromMS(started), fromMS(finished), fromMS(assigned)
+	return j, nil
+}
+
+// Assign hands a queued job to a device and starts a new lease generation.
+func (s *Store) Assign(id, device string) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if j.State != api.JobQueued {
+			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
+		}
+		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=? WHERE id=?`, device, ms(s.Now()), id)
+		return api.JobAssigned, err
+	})
+}
+
+// Unassign returns an assigned job that was never started to the queue without counting an attempt.
+func (s *Store) Unassign(id string) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if j.State != api.JobAssigned {
+			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
+		}
+		_, err := tx.Exec(`UPDATE jobs SET state='queued', device='', lease_gen=lease_gen+1, assigned=0 WHERE id=?`, id)
+		return api.JobQueued, err
+	})
+}
+
+func checkLease(j JobRow, device string, gen int64) error {
+	if j.Device != device || j.LeaseGen != gen || (j.State != api.JobAssigned && j.State != api.JobRunning) {
+		return ErrStaleLease
+	}
+	return nil
+}
+
+// NextLease returns the oldest job assigned to a device that it has not started yet.
+func (s *Store) NextLease(device string) (JobRow, error) {
+	rows, err := s.queryJobs(`WHERE device = ? AND state = 'assigned' ORDER BY assigned LIMIT 1`, device)
+	if err != nil {
+		return JobRow{}, err
+	}
+	if len(rows) == 0 {
+		return JobRow{}, ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// Start marks a leased job as running and counts the attempt.
+func (s *Store) Start(id, device string, gen int64) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if err := checkLease(j, device, gen); err != nil {
+			return "", err
+		}
+		if j.State == api.JobRunning {
+			return api.JobRunning, nil
+		}
+		_, err := tx.Exec(`UPDATE jobs SET state='running', started=?, attempt=attempt+1 WHERE id=?`, ms(s.Now()), id)
+		return api.JobRunning, err
+	})
+}
+
+// Finish closes a lease with a terminal state. A report for an outdated lease returns ErrStaleLease.
+func (s *Store) Finish(id, device string, r api.FinishReport) (api.Job, error) {
+	if !r.State.Terminal() || r.State == api.JobLost {
+		return api.Job{}, fmt.Errorf("%w: finish state %s", ErrInvalidState, r.State)
+	}
+	timings, _ := json.Marshal(r.Timings)
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if err := checkLease(j, device, r.LeaseGen); err != nil {
+			return "", err
+		}
+		_, err := tx.Exec(`UPDATE jobs SET state=?, exit_code=?, error=?, result_blob=?, timings=?, finished=?,
+			started=CASE WHEN started=0 THEN ? ELSE started END WHERE id=?`,
+			string(r.State), r.ExitCode, r.Error, r.ResultBlob, string(timings), ms(s.Now()), ms(s.Now()), id)
+		return r.State, err
+	})
+}
+
+// Requeue puts an assigned or running job back into the queue after its device was lost. After
+// MaxAttempts started attempts, or when cancellation was requested, the job ends instead.
+func (s *Store) Requeue(id, reason string) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if j.State != api.JobAssigned && j.State != api.JobRunning {
+			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
+		}
+		switch {
+		case j.CancelRequested:
+			_, err := tx.Exec(`UPDATE jobs SET state='cancelled', error=?, finished=?, lease_gen=lease_gen+1 WHERE id=?`, reason, ms(s.Now()), id)
+			return api.JobCancelled, err
+		case j.Attempt >= MaxAttempts:
+			_, err := tx.Exec(`UPDATE jobs SET state='lost', error=?, finished=?, lease_gen=lease_gen+1 WHERE id=?`, reason, ms(s.Now()), id)
+			return api.JobLost, err
+		}
+		_, err := tx.Exec(`UPDATE jobs SET state='queued', device='', error=?, lease_gen=lease_gen+1, assigned=0 WHERE id=?`, reason, id)
+		return api.JobQueued, err
+	})
+}
+
+// Cancel ends a queued job at once, or asks the agent of an active job to stop it.
+func (s *Store) Cancel(id string) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		switch j.State {
+		case api.JobQueued:
+			_, err := tx.Exec(`UPDATE jobs SET state='cancelled', finished=? WHERE id=?`, ms(s.Now()), id)
+			return api.JobCancelled, err
+		case api.JobAssigned, api.JobRunning:
+			_, err := tx.Exec(`UPDATE jobs SET cancel_requested=1 WHERE id=?`, id)
+			return j.State, err
+		}
+		return j.State, nil
+	})
+}
+
+// CancelRequested lists active jobs on a device that should be stopped.
+func (s *Store) CancelRequested(device string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM jobs WHERE device = ? AND cancel_requested = 1 AND state IN ('assigned','running')`, device)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// AppendLog stores one log chunk of a leased job. Chunks must arrive in order; a repeated sequence
+// number is ignored so agents can retry safely. Beyond MaxLogBytes a single marker is stored.
+func (s *Store) AppendLog(id, device string, gen, seq int64, data []byte) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	j, err := s.queryJobsTx(tx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkLease(j, device, gen); err != nil {
+		return err
+	}
+	var lastSeq, bytes int64
+	if err := tx.QueryRow(`SELECT log_seq, log_bytes FROM jobs WHERE id = ?`, id).Scan(&lastSeq, &bytes); err != nil {
+		return err
+	}
+	if seq <= lastSeq {
+		return nil
+	}
+	if seq != lastSeq+1 {
+		return fmt.Errorf("%w: log chunk %d out of order (expected %d)", ErrInvalidState, seq, lastSeq+1)
+	}
+	switch {
+	case bytes >= MaxLogBytes:
+		data = nil
+	case bytes+int64(len(data)) > MaxLogBytes:
+		data = append(data[:MaxLogBytes-bytes:MaxLogBytes-bytes], "\n[pcn: log truncated at 50 MB]\n"...)
+	}
+	if len(data) > 0 {
+		if _, err := tx.Exec(`INSERT INTO logs(job, seq, start, data) VALUES(?,?,?,?)`, id, seq, bytes, data); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE jobs SET log_seq = ?, log_bytes = log_bytes + ? WHERE id = ?`, seq, len(data), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Logs returns the log of a job from a byte offset.
+func (s *Store) Logs(id string, offset int64) ([]byte, error) {
+	rows, err := s.db.Query(`SELECT start, data FROM logs WHERE job = ? AND start + length(data) > ? ORDER BY seq`, id, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []byte
+	for rows.Next() {
+		var start int64
+		var data []byte
+		if err := rows.Scan(&start, &data); err != nil {
+			return nil, err
+		}
+		if start < offset {
+			data = data[offset-start:]
+		}
+		out = append(out, data...)
+	}
+	return out, rows.Err()
+}
+
+// PruneLogs deletes logs of jobs finished before the cutoff.
+func (s *Store) PruneLogs(before time.Time) error {
+	_, err := s.db.Exec(`DELETE FROM logs WHERE job IN (SELECT id FROM jobs WHERE finished > 0 AND finished < ?)`, ms(before))
+	return err
+}

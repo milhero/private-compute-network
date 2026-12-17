@@ -1,0 +1,145 @@
+// Package store keeps the hub's state in SQLite: devices, certificates, join codes, jobs, logs,
+// audit log, encrypted secrets and toolbox versions.
+package store
+
+import (
+	"crypto/rand"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schemaV1 string
+
+// Errors returned by the store.
+var (
+	ErrNotFound     = errors.New("not found")
+	ErrCodeInvalid  = errors.New("join code invalid, used or expired")
+	ErrStaleLease   = errors.New("lease no longer valid")
+	ErrInvalidState = errors.New("invalid state transition")
+)
+
+// MaxAttempts is how often a job is started before it is given up as lost.
+const MaxAttempts = 3
+
+// MaxLogBytes caps the stored log of one job.
+const MaxLogBytes = 50 << 20
+
+// Store wraps the SQLite database.
+type Store struct {
+	db        *sql.DB
+	masterKey []byte
+	// Now is the clock; tests replace it.
+	Now func() time.Time
+}
+
+// Open opens or creates the database at path. masterKey (32 bytes) encrypts secrets.
+func Open(path string, masterKey []byte) (*Store, error) {
+	if len(masterKey) != 32 {
+		return nil, errors.New("master key must be 32 bytes")
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)")
+	if err != nil {
+		return nil, err
+	}
+	// One connection serialises all access: the hub's load is tiny and this rules out SQLITE_BUSY.
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db, masterKey: masterKey, Now: time.Now}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate() error {
+	var v int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	migrations := []string{schemaV1}
+	for i := v; i < len(migrations); i++ {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LoadOrCreateMasterKey reads a 32-byte key file or creates one with mode 0600.
+func LoadOrCreateMasterKey(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if len(b) != 32 {
+			return nil, fmt.Errorf("%s: expected 32 bytes", path)
+		}
+		return b, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	b = make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func ms(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+func fromMS(v int64) time.Time {
+	if v == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(v).UTC()
+}
+
+func joinList[T ~string](v []T) string {
+	parts := make([]string, len(v))
+	for i, x := range v {
+		parts[i] = string(x)
+	}
+	return strings.Join(parts, ",")
+}
+
+func splitList[T ~string](s string) []T {
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]T, len(parts))
+	for i, p := range parts {
+		out[i] = T(p)
+	}
+	return out
+}
