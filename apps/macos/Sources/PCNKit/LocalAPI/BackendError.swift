@@ -1,0 +1,43 @@
+import Foundation
+
+/// Everything that can go wrong when talking to the local agent, reduced to
+/// the cases the app treats differently.
+public enum BackendError: Error, Sendable, Equatable {
+    /// local-api.json is missing, unreadable or invalid: the agent is not set up on this Mac.
+    case notConfigured(ConfigProblem)
+    /// Nothing answers at the configured address, or it answers too slowly.
+    case agentUnreachable
+    /// The agent rejected the token (401/403).
+    case unauthorized
+    /// The agent answered, but cannot reach the hub (502 `hub_unreachable`).
+    case hubUnreachable
+    /// The route does not exist on this agent version (404, 405 or 501).
+    case unavailable
+    /// Any other non-2xx answer.
+    case server(status: Int, code: String?)
+    /// The answer could not be understood.
+    case invalidResponse
+
+    public enum ConfigProblem: Sendable, Equatable {
+        case missing, unreadable, invalid
+    }
+
+    /// Maps a non-2xx status and its body to an error.
+    static func from(status: Int, body: Data) -> BackendError {
+        let apiError = try? JSONDecoder().decode(APIError.self, from: body)
+        if apiError?.code == APIError.hubUnreachable { return .hubUnreachable }
+        switch status {
+        case 401, 403: return .unauthorized
+        case 404, 405, 501: return .unavailable
+        case 502, 503, 504: return .hubUnreachable
+        default: return .server(status: status, code: apiError?.code)
+        }
+    }
+
+    /// Maps a transport error (connection refused, timeout, ...) to an error.
+    static func from(transport error: any Error) -> any Error {
+        if error is CancellationError { return error }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return CancellationError() }
+        return BackendError.agentUnreachable
+    }
+}
