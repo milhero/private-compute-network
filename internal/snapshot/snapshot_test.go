@@ -1,0 +1,158 @@
+package snapshot
+
+import (
+	"archive/tar"
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+func run(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %v %s", args, err, out)
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateWorkingTree(t *testing.T) {
+	repo := t.TempDir()
+	run(t, repo, "git", "init", "-q")
+	run(t, repo, "git", "config", "user.email", "t@example.com")
+	run(t, repo, "git", "config", "user.name", "t")
+	write(t, filepath.Join(repo, ".gitignore"), "ignored.txt\nnode_modules/\n")
+	write(t, filepath.Join(repo, "tracked.txt"), "v1")
+	write(t, filepath.Join(repo, "deleted.txt"), "x")
+	run(t, repo, "git", "add", ".")
+	run(t, repo, "git", "commit", "-q", "-m", "init")
+	write(t, filepath.Join(repo, "tracked.txt"), "v2 uncommitted")
+	write(t, filepath.Join(repo, "untracked.txt"), "new")
+	write(t, filepath.Join(repo, "ignored.txt"), "secret")
+	write(t, filepath.Join(repo, "node_modules", "x.js"), "dep")
+	os.Remove(filepath.Join(repo, "deleted.txt"))
+
+	var buf bytes.Buffer
+	info, err := Create(repo, &buf, DefaultMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Dirty || info.Commit == "" {
+		t.Fatalf("info %+v", info)
+	}
+	dest := t.TempDir()
+	if err := Extract(&buf, dest, DefaultMaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "tracked.txt")); string(b) != "v2 uncommitted" {
+		t.Fatalf("tracked: %q", b)
+	}
+	for _, want := range []string{"untracked.txt", ".gitignore"} {
+		if _, err := os.Stat(filepath.Join(dest, want)); err != nil {
+			t.Errorf("%s missing", want)
+		}
+	}
+	for _, absent := range []string{"ignored.txt", "node_modules/x.js", "deleted.txt", ".git"} {
+		if _, err := os.Stat(filepath.Join(dest, absent)); err == nil {
+			t.Errorf("%s should not be in the snapshot", absent)
+		}
+	}
+}
+
+func evil(t *testing.T, entries ...*tar.Header) *bytes.Buffer {
+	var buf bytes.Buffer
+	zw, _ := zstd.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, h := range entries {
+		tw.WriteHeader(h)
+		if h.Typeflag == tar.TypeReg {
+			tw.Write(make([]byte, h.Size))
+		}
+	}
+	tw.Close()
+	zw.Close()
+	return &buf
+}
+
+func TestExtractRejectsEscapes(t *testing.T) {
+	cases := map[string][]*tar.Header{
+		"dotdot":   {{Name: "../x", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644}},
+		"absolute": {{Name: "/etc/x", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644}},
+		"symlink out": {
+			{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "../../etc", Mode: 0o777},
+		},
+		"through symlink": {
+			{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "sub", Mode: 0o777},
+			{Name: "sub/../../x", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644},
+		},
+		"device": {{Name: "dev", Typeflag: tar.TypeChar, Mode: 0o644}},
+	}
+	for name, entries := range cases {
+		parent := t.TempDir()
+		dest := filepath.Join(parent, "dest")
+		if err := Extract(evil(t, entries...), dest, DefaultMaxBytes); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+		if _, err := os.Stat(filepath.Join(parent, "x")); err == nil {
+			t.Errorf("%s: file written outside", name)
+		}
+	}
+}
+
+func TestExtractDoesNotWriteThroughExistingSymlink(t *testing.T) {
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "dest")
+	os.MkdirAll(dest, 0o755)
+	outside := filepath.Join(parent, "outside")
+	os.MkdirAll(outside, 0o755)
+	os.Symlink(outside, filepath.Join(dest, "reports"))
+	err := Extract(evil(t, &tar.Header{Name: "reports/junit.xml", Typeflag: tar.TypeReg, Size: 3, Mode: 0o644}), dest, DefaultMaxBytes)
+	if err == nil {
+		t.Fatal("write through symlinked directory accepted")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "junit.xml")); err == nil {
+		t.Fatal("file written outside through symlink")
+	}
+}
+
+func TestPackOutputsReportsMissing(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "coverage", "a.json"), "{}")
+	write(t, filepath.Join(root, "junit.xml"), "<x/>")
+	var buf bytes.Buffer
+	missing, err := Pack(root, []string{"coverage", "junit.xml", "nope.xml"}, &buf, DefaultMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 1 || missing[0] != "nope.xml" {
+		t.Fatalf("missing %v", missing)
+	}
+	dest := t.TempDir()
+	if err := Extract(&buf, dest, DefaultMaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "coverage", "a.json")); err != nil {
+		t.Fatal("directory output not packed")
+	}
+}
+
+func TestSizeLimit(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "big"), string(make([]byte, 2048)))
+	var buf bytes.Buffer
+	if _, err := Pack(root, []string{"big"}, &buf, 1024); err == nil {
+		t.Fatal("size limit ignored when packing")
+	}
+}

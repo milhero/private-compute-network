@@ -1,0 +1,292 @@
+// Package snapshot packs a project's working tree (tracked files plus uncommitted changes, without
+// ignored files) and job outputs as tar+zstd, and extracts such archives safely.
+package snapshot
+
+import (
+	"archive/tar"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+// DefaultMaxBytes bounds snapshots and extractions (uncompressed).
+const DefaultMaxBytes = 2 << 30
+
+// ErrTooLarge is returned when an archive exceeds its size limit.
+var ErrTooLarge = errors.New("archive exceeds size limit")
+
+// Info describes a created snapshot.
+type Info struct {
+	Root   string
+	Commit string
+	Dirty  bool
+	Files  int
+	Bytes  int64
+}
+
+// Root returns the top level of the git repository containing dir.
+func Root(dir string) (string, error) {
+	out, err := git(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%s is not inside a git repository", dir)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Create writes the working tree of the repository at root to w.
+func Create(root string, w io.Writer, maxBytes int64) (Info, error) {
+	info := Info{Root: root}
+	if out, err := git(root, "rev-parse", "HEAD"); err == nil {
+		info.Commit = strings.TrimSpace(string(out))
+	}
+	if out, err := git(root, "status", "--porcelain", "--untracked-files=normal"); err == nil {
+		info.Dirty = len(bytes.TrimSpace(out)) > 0
+	}
+	list, err := git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil {
+		return info, fmt.Errorf("list files: %w", err)
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, n := range strings.Split(string(list), "\x00") {
+		if n != "" && !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	n, size, err := pack(root, names, w, maxBytes, false)
+	info.Files, info.Bytes = n, size
+	return info, err
+}
+
+// Pack writes the given paths below root (files or whole directories) to w. Paths that do not exist
+// are returned in missing; they are not an error, because a failing test run may not produce them.
+func Pack(root string, paths []string, w io.Writer, maxBytes int64) (missing []string, err error) {
+	var names []string
+	for _, p := range paths {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if _, err := os.Lstat(full); err != nil {
+			missing = append(missing, p)
+			continue
+		}
+		err := filepath.WalkDir(full, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			names = append(names, filepath.ToSlash(rel))
+			return nil
+		})
+		if err != nil {
+			return missing, err
+		}
+	}
+	_, _, err = pack(root, names, w, maxBytes, true)
+	return missing, err
+}
+
+func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool) (files int, total int64, err error) {
+	zw, err := zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.SpeedDefault))
+	if err != nil {
+		return 0, 0, err
+	}
+	tw := tar.NewWriter(zw)
+	for _, name := range names {
+		full := filepath.Join(root, filepath.FromSlash(name))
+		fi, err := os.Lstat(full)
+		if errors.Is(err, os.ErrNotExist) && !strict {
+			continue // tracked but deleted in the working tree
+		}
+		if err != nil {
+			return files, total, err
+		}
+		hdr := &tar.Header{Name: name, ModTime: fi.ModTime(), Mode: 0o644, Format: tar.FormatPAX}
+		switch {
+		case fi.Mode().IsRegular():
+			hdr.Typeflag = tar.TypeReg
+			hdr.Size = fi.Size()
+			if fi.Mode()&0o111 != 0 {
+				hdr.Mode = 0o755
+			}
+		case fi.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(full)
+			if err != nil {
+				return files, total, err
+			}
+			hdr.Typeflag = tar.TypeSymlink
+			hdr.Linkname = filepath.ToSlash(target)
+			hdr.Mode = 0o777
+		default:
+			continue // directories come implicitly; submodules and special files are skipped
+		}
+		total += hdr.Size
+		if total > maxBytes {
+			return files, total, fmt.Errorf("%w (%d MB)", ErrTooLarge, maxBytes>>20)
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return files, total, err
+		}
+		if hdr.Typeflag == tar.TypeReg {
+			f, err := os.Open(full)
+			if err != nil {
+				return files, total, err
+			}
+			_, err = io.CopyN(tw, f, hdr.Size)
+			f.Close()
+			if err != nil {
+				return files, total, fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		files++
+	}
+	if err := tw.Close(); err != nil {
+		return files, total, err
+	}
+	return files, total, zw.Close()
+}
+
+// Extract unpacks an archive into dest. It rejects absolute paths, paths leaving dest, links that
+// point outside dest, writing through symlinks, and anything but files, directories and symlinks.
+func Extract(r io.Reader, dest string, maxBytes int64) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	realDest, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return err
+	}
+	zr, err := zstd.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	tr := tar.NewReader(zr)
+	var total int64
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		name, err := cleanName(hdr.Name)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(realDest, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := insideDir(realDest, filepath.Dir(target)); err != nil {
+			return fmt.Errorf("%s: %w", hdr.Name, err)
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			total += hdr.Size
+			if total > maxBytes {
+				return ErrTooLarge
+			}
+			if err := writeFile(target, tr, hdr); err != nil {
+				return err
+			}
+		case tar.TypeSymlink:
+			link := filepath.FromSlash(hdr.Linkname)
+			if filepath.IsAbs(link) {
+				return fmt.Errorf("%s: absolute symlink target", hdr.Name)
+			}
+			resolved := filepath.Clean(filepath.Join(filepath.Dir(name), hdr.Linkname))
+			if resolved == ".." || strings.HasPrefix(filepath.ToSlash(resolved), "../") {
+				return fmt.Errorf("%s: symlink points outside", hdr.Name)
+			}
+			_ = os.Remove(target)
+			if err := os.Symlink(link, target); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("%s: unsupported entry type %q", hdr.Name, hdr.Typeflag)
+		}
+	}
+}
+
+func writeFile(target string, r io.Reader, hdr *tar.Header) error {
+	// Never write through an existing symlink.
+	if fi, err := os.Lstat(target); err == nil && (fi.Mode()&fs.ModeSymlink != 0 || fi.IsDir()) {
+		if err := os.RemoveAll(target); err != nil {
+			return err
+		}
+	}
+	mode := os.FileMode(0o644)
+	if hdr.Mode&0o111 != 0 {
+		mode = 0o755
+	}
+	tmp := target + ".pcn-tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyN(f, r, hdr.Size); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, target)
+}
+
+func cleanName(n string) (string, error) {
+	n = strings.TrimPrefix(n, "./")
+	if n == "" || strings.HasPrefix(n, "/") || strings.Contains(n, "\\") || (len(n) > 1 && n[1] == ':') {
+		return "", fmt.Errorf("%q: invalid path", n)
+	}
+	c := filepath.ToSlash(filepath.Clean(filepath.FromSlash(n)))
+	if c == ".." || strings.HasPrefix(c, "../") {
+		return "", fmt.Errorf("%q: path leaves the destination", n)
+	}
+	return c, nil
+}
+
+// insideDir checks that dir, after resolving symlinks, is root or below it.
+func insideDir(root, dir string) error {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errors.New("path resolves outside the destination")
+	}
+	return nil
+}
+
+func git(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
