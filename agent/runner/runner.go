@@ -1,0 +1,480 @@
+// Package runner executes one leased job: it unpacks the snapshot, prepares the toolbox image, the
+// job network and helper services, runs the main container, collects outputs and always cleans up.
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/milhero/private-compute-network/agent/cache"
+	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/fsutil"
+	"github.com/milhero/private-compute-network/internal/redact"
+	"github.com/milhero/private-compute-network/internal/snapshot"
+)
+
+// Paths inside the job container.
+const (
+	WorkDir    = "/work"
+	CacheDir   = "/cache"
+	SecretsDir = "/run/secrets"
+	HomeDir    = "/tmp/home"
+)
+
+// ExitTimeout is reported when a job runs past its timeout, like timeout(1) does.
+const ExitTimeout = 124
+
+var jobIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// Runner runs jobs on one device.
+type Runner struct {
+	RT      runtime.Runtime
+	Cache   *cache.Cache
+	JobsDir string
+	// User is the uid:gid jobs run as, so files in the job directory stay owned by the agent.
+	User string
+	// MaxSnapshot and MaxResult bound unpacked snapshots and collected outputs.
+	MaxSnapshot int64
+	MaxResult   int64
+	Log         *slog.Logger
+
+	isolated  atomic.Bool
+	imageMu   sync.Mutex
+	imageLock map[string]*sync.Mutex
+}
+
+// SetIsolated records the result of the last isolation check.
+func (r *Runner) SetIsolated(v bool) { r.isolated.Store(v) }
+
+// Isolated reports whether jobs with internet access may run here.
+func (r *Runner) Isolated() bool { return r.isolated.Load() }
+
+// Job is everything needed to run one lease.
+type Job struct {
+	Lease    api.Lease
+	Snapshot io.Reader
+	// Toolbox opens the zstd-compressed image archive of Lease.Toolbox when the image is missing.
+	Toolbox func(ctx context.Context) (io.ReadCloser, error)
+	// Logs receives the job's output (already redacted) and status lines from pcn.
+	Logs io.Writer
+}
+
+// Result is the outcome of a run. Outputs, when set, is an archive the caller uploads and deletes.
+type Result struct {
+	State    api.JobState
+	ExitCode *int
+	Error    string
+	Outputs  string
+	Timings  api.Timings
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// Run executes the job. It never returns without removing the job's containers, network and
+// directory, also when ctx is cancelled or something panics.
+func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
+	job := j.Lease.Job
+	spec := job.Spec
+	if !jobIDPattern.MatchString(job.ID) {
+		return Result{State: api.JobFailed, Error: fmt.Sprintf("invalid job id %q", job.ID)}
+	}
+	dir := filepath.Join(r.JobsDir, job.ID)
+	work := filepath.Join(dir, "work")
+
+	logs := redact.New(j.Lease.Secrets).Writer(j.Logs)
+	status := func(format string, a ...any) { fmt.Fprintf(logs, "[pcn] "+format+"\n", a...) }
+
+	defer func() {
+		if p := recover(); p != nil {
+			res = Result{State: api.JobFailed, Error: fmt.Sprintf("agent panic: %v", p), Timings: res.Timings}
+		}
+		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := r.RT.RemoveJob(cctx, job.ID); err != nil {
+			r.logger().Error("cleanup containers", "job", job.ID, "err", err)
+		}
+		if err := fsutil.RemoveAll(dir); err != nil {
+			r.logger().Error("cleanup job dir", "job", job.ID, "err", err)
+		}
+		logs.Close()
+	}()
+
+	fail := func(err error) Result {
+		if ctx.Err() != nil {
+			res.State = api.JobCancelled
+			status("cancelled")
+			return res
+		}
+		res.State = api.JobFailed
+		res.Error = err.Error()
+		status("error: %s", res.Error)
+		return res
+	}
+
+	_ = fsutil.RemoveAll(dir)
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return fail(err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fail(err)
+	}
+
+	// Fetch: unpacking streams the snapshot from the hub.
+	t0 := time.Now()
+	cr := &countingReader{r: j.Snapshot}
+	if err := snapshot.Extract(cr, work, r.maxSnapshot()); err != nil {
+		return fail(fmt.Errorf("unpack snapshot: %w", err))
+	}
+	res.Timings.Snapshot = api.Bytes(cr.n)
+	res.Timings.Fetch = api.Duration(time.Since(t0))
+
+	// Prepare: image, network, services, environment.
+	t1 := time.Now()
+	if spec.Network != api.NetworkNone && !r.Isolated() {
+		return fail(errors.New("this device has no verified network isolation, so only jobs with network: none may run here"))
+	}
+	if err := r.ensureToolbox(ctx, j, status); err != nil {
+		return fail(err)
+	}
+	netw, err := r.RT.CreateNetwork(ctx, job.ID, spec.Network == api.NetworkNone)
+	if err != nil {
+		return fail(fmt.Errorf("create network: %w", err))
+	}
+	if err := r.startServices(ctx, job.ID, dir, spec, netw.Name, status); err != nil {
+		return fail(err)
+	}
+	mounts := []runtime.Mount{{Source: work, Target: WorkDir}}
+	env := map[string]string{}
+	for k, v := range spec.Env {
+		env[k] = v
+	}
+	bucket := spec.Project
+	if bucket == "" {
+		bucket = "unnamed"
+	}
+	for _, kind := range spec.Cache {
+		path, release, err := r.Cache.Acquire(kind, bucket)
+		if err != nil {
+			return fail(err)
+		}
+		defer release()
+		target := CacheDir + "/" + kind
+		mounts = append(mounts, runtime.Mount{Source: path, Target: target})
+		for k, v := range cacheEnv(kind, target) {
+			env[k] = v
+		}
+	}
+	if len(j.Lease.Secrets) > 0 {
+		sdir := filepath.Join(dir, "secrets")
+		if err := writeSecrets(sdir, j.Lease.Secrets, env); err != nil {
+			return fail(err)
+		}
+		mounts = append(mounts, runtime.Mount{Source: sdir, Target: SecretsDir, ReadOnly: true})
+	}
+	env["CI"] = "true"
+	env["HOME"] = HomeDir
+	env["PCN"] = "1"
+	env["PCN_JOB_ID"] = job.ID
+	env["PCN_PROJECT"] = spec.Project
+	env["PCN_JOB"] = spec.Name
+	env["PCN_ATTEMPT"] = fmt.Sprint(job.Attempt)
+	envFile := filepath.Join(dir, "env")
+	if err := writeEnvFile(envFile, env); err != nil {
+		return fail(err)
+	}
+	res.Timings.Prepare = api.Duration(time.Since(t1))
+
+	// Run.
+	t2 := time.Now()
+	runCtx, cancel := context.WithTimeout(ctx, spec.Timeout.D())
+	defer cancel()
+	status("running on %s (attempt %d)", r.RT.Name(), job.Attempt)
+	code, runErr := r.RT.Run(runCtx, runtime.RunSpec{
+		JobID:   job.ID,
+		Image:   j.Lease.Toolbox.Image(),
+		Command: []string{"bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", spec.Run},
+		WorkDir: WorkDir,
+		EnvFile: envFile,
+		Mounts:  mounts,
+		User:    r.User,
+		CPUs:    spec.Resources.CPUs,
+		Memory:  int64(spec.Resources.Memory),
+		GPU:     spec.Resources.GPU,
+		Network: netw.Name,
+		Tmpfs:   []string{"/tmp:rw,exec,nosuid,nodev"},
+	}, logs)
+	res.Timings.Run = api.Duration(time.Since(t2))
+
+	switch {
+	case ctx.Err() != nil:
+		res.State = api.JobCancelled
+		status("cancelled")
+		return res
+	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
+		c := ExitTimeout
+		res.State, res.ExitCode = api.JobTimedOut, &c
+		status("timed out after %s", spec.Timeout.D())
+	case runErr != nil:
+		return fail(fmt.Errorf("run: %w", runErr))
+	default:
+		c := code
+		res.ExitCode = &c
+		res.State = api.JobSucceeded
+		if code != 0 {
+			res.State = api.JobFailed
+		}
+		status("exit code %d", code)
+	}
+
+	// Collect outputs, also after failures: the test report is most useful then.
+	t3 := time.Now()
+	paths := append(append([]string{}, spec.Outputs.Reports...), spec.Outputs.Artifacts...)
+	if len(paths) > 0 {
+		out := filepath.Join(r.JobsDir, job.ID+".result.tar.zst")
+		if err := r.collect(work, paths, out, status); err != nil {
+			status("collecting outputs failed: %v", err)
+			_ = os.Remove(out)
+		} else {
+			res.Outputs = out
+			if fi, err := os.Stat(out); err == nil {
+				res.Timings.Result = api.Bytes(fi.Size())
+			}
+		}
+	}
+	res.Timings.Collect = api.Duration(time.Since(t3))
+	return res
+}
+
+func (r *Runner) logger() *slog.Logger {
+	if r.Log != nil {
+		return r.Log
+	}
+	return slog.Default()
+}
+
+func (r *Runner) maxSnapshot() int64 {
+	if r.MaxSnapshot > 0 {
+		return r.MaxSnapshot
+	}
+	return snapshot.DefaultMaxBytes
+}
+
+func (r *Runner) maxResult() int64 {
+	if r.MaxResult > 0 {
+		return r.MaxResult
+	}
+	return 1 << 30
+}
+
+func (r *Runner) collect(work string, paths []string, out string, status func(string, ...any)) error {
+	f, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	missing, err := snapshot.Pack(work, paths, f, r.maxResult())
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	for _, m := range missing {
+		status("output %s not found", m)
+	}
+	return err
+}
+
+// ensureToolbox loads the toolbox image once per device, also when several jobs need it at once.
+func (r *Runner) ensureToolbox(ctx context.Context, j Job, status func(string, ...any)) error {
+	ref := j.Lease.Toolbox.Image()
+	r.imageMu.Lock()
+	if r.imageLock == nil {
+		r.imageLock = map[string]*sync.Mutex{}
+	}
+	mu := r.imageLock[ref]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		r.imageLock[ref] = mu
+	}
+	r.imageMu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
+
+	if r.RT.HasImage(ctx, ref) {
+		return nil
+	}
+	if j.Lease.Toolbox.Blob == "" || j.Toolbox == nil {
+		return fmt.Errorf("toolbox %s is not published for %s", ref, j.Lease.Toolbox.Arch)
+	}
+	status("loading toolbox %s", ref)
+	rc, err := j.Toolbox(ctx)
+	if err != nil {
+		return fmt.Errorf("download toolbox: %w", err)
+	}
+	defer rc.Close()
+	zr, err := zstd.NewReader(rc)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	if err := r.RT.LoadImage(ctx, zr); err != nil {
+		return fmt.Errorf("load toolbox: %w", err)
+	}
+	if !r.RT.HasImage(ctx, ref) {
+		return fmt.Errorf("toolbox archive did not contain %s", ref)
+	}
+	return nil
+}
+
+func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.JobSpec, network string, status func(string, ...any)) error {
+	names := make([]string, 0, len(spec.Services))
+	for n := range spec.Services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		svc := spec.Services[name]
+		if !r.RT.HasImage(ctx, svc.Image) {
+			status("pulling %s", svc.Image)
+			if err := r.RT.PullImage(ctx, svc.Image); err != nil {
+				return fmt.Errorf("service %s: pull %s: %w", name, svc.Image, err)
+			}
+		}
+		envFile := ""
+		if len(svc.Env) > 0 {
+			envFile = filepath.Join(dir, "svc-"+name+".env")
+			if err := writeEnvFile(envFile, svc.Env); err != nil {
+				return err
+			}
+		}
+		mem := int64(svc.Memory)
+		if mem <= 0 {
+			mem = int64(api.GiB)
+		}
+		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Name: name, Image: svc.Image, Command: svc.Command,
+			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, Network: network})
+		if err != nil {
+			return fmt.Errorf("service %s: %w", name, err)
+		}
+		if svc.Ready == "" {
+			continue
+		}
+		timeout := svc.ReadyTimeout.D()
+		if timeout <= 0 {
+			timeout = time.Minute
+		}
+		start := time.Now()
+		for {
+			code, err := r.RT.Exec(ctx, id, []string{"sh", "-c", svc.Ready})
+			if err != nil {
+				return fmt.Errorf("service %s: readiness check: %w", name, err)
+			}
+			if code == 0 {
+				status("service %s ready after %s", name, time.Since(start).Round(100*time.Millisecond))
+				break
+			}
+			if time.Since(start) > timeout {
+				return fmt.Errorf("service %s not ready after %s", name, timeout)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	return nil
+}
+
+// cacheEnv points the usual tools at the mounted cache directory.
+func cacheEnv(kind, dir string) map[string]string {
+	switch kind {
+	case "pnpm":
+		return map[string]string{"npm_config_store_dir": dir, "pnpm_config_store_dir": dir}
+	case "npm":
+		return map[string]string{"npm_config_cache": dir}
+	case "maven":
+		return map[string]string{"MAVEN_OPTS": "-Dmaven.repo.local=" + dir}
+	case "gradle":
+		return map[string]string{"GRADLE_USER_HOME": dir}
+	case "pip":
+		return map[string]string{"PIP_CACHE_DIR": dir}
+	case "go":
+		return map[string]string{"GOMODCACHE": dir + "/mod", "GOCACHE": dir + "/build"}
+	}
+	return nil
+}
+
+// writeSecrets puts every secret in a file below dir. Single-line values also go into env; values
+// with line breaks (keys, certificates) are announced through NAME_FILE instead.
+func writeSecrets(dir string, secrets map[string]string, env map[string]string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for name, value := range secrets {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o400); err != nil {
+			return err
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			env[name+"_FILE"] = SecretsDir + "/" + name
+		} else {
+			env[name] = value
+		}
+	}
+	return nil
+}
+
+func writeEnvFile(path string, env map[string]string) error {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		v := env[k]
+		if strings.ContainsAny(v, "\r\n") || strings.ContainsAny(k, "=\r\n") {
+			return fmt.Errorf("env %s must be a single line", k)
+		}
+		b.WriteString(k + "=" + v + "\n")
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o600)
+}
+
+// Sweep removes everything a previous agent process left behind.
+func (r *Runner) Sweep(ctx context.Context) error {
+	n, err := r.RT.Sweep(ctx)
+	if n > 0 {
+		r.logger().Info("removed leftover containers and networks", "count", n)
+	}
+	entries, rerr := os.ReadDir(r.JobsDir)
+	if rerr != nil && !os.IsNotExist(rerr) {
+		return errors.Join(err, rerr)
+	}
+	for _, e := range entries {
+		if e2 := fsutil.RemoveAll(filepath.Join(r.JobsDir, e.Name())); e2 != nil {
+			err = errors.Join(err, e2)
+		}
+	}
+	return err
+}

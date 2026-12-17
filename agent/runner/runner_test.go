@@ -1,0 +1,328 @@
+package runner
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/milhero/private-compute-network/agent/cache"
+	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+)
+
+func archive(t *testing.T, files map[string]string) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	zw, _ := zstd.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for name, body := range files {
+		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		tw.Write([]byte(body))
+	}
+	tw.Close()
+	zw.Close()
+	return &buf
+}
+
+func newRunner(t *testing.T) (*Runner, *runtime.Fake) {
+	t.Helper()
+	fake := runtime.NewFake()
+	fake.Images["pcn-toolbox/base:1"] = true
+	c, err := cache.Open(filepath.Join(t.TempDir(), "cache"), 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{RT: fake, Cache: c, JobsDir: filepath.Join(t.TempDir(), "jobs"), User: "1000:1000"}
+	r.SetIsolated(true)
+	return r, fake
+}
+
+func lease(id string) api.Lease {
+	return api.Lease{
+		Job: api.Job{ID: id, Attempt: 1, Spec: api.JobSpec{Project: "proj", Name: "test", Kind: api.KindTest, Toolbox: "base",
+			Run: "pnpm test", Timeout: api.Duration(time.Minute), Resources: api.Resources{CPUs: 2, Memory: 4 * api.GiB},
+			Network: api.NetworkInternet, Cache: []string{"pnpm"},
+			Outputs: api.Outputs{Reports: []string{"reports"}}}},
+		LeaseGen: 1,
+		Toolbox:  api.ToolboxRef{Name: "base", Version: "1", Arch: "amd64"},
+	}
+}
+
+func jobDirGone(t *testing.T, r *Runner, id string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(r.JobsDir, id)); !os.IsNotExist(err) {
+		t.Errorf("job dir still there: %v", err)
+	}
+}
+
+func TestSuccessCollectsAndCleansUp(t *testing.T) {
+	r, fake := newRunner(t)
+	var logs bytes.Buffer
+	l := lease("j-ok")
+	l.Secrets = map[string]string{"NPM_TOKEN": "s3cr3t-token-value"}
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		os.MkdirAll(filepath.Join(s.Mounts[0].Source, "reports"), 0o755)
+		os.WriteFile(filepath.Join(s.Mounts[0].Source, "reports", "junit.xml"), []byte("<ok/>"), 0o644)
+		env, _ := os.ReadFile(s.EnvFile)
+		if !strings.Contains(string(env), "npm_config_store_dir=/cache/pnpm") || !strings.Contains(string(env), "NPM_TOKEN=") {
+			t.Errorf("env file: %s", env)
+		}
+		fmt.Fprintln(out, "token is s3cr3t-token-value")
+		return 0, nil
+	}
+	res := r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, map[string]string{"package.json": "{}"}), Logs: &logs})
+	if res.State != api.JobSucceeded || *res.ExitCode != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if strings.Contains(logs.String(), "s3cr3t") || !strings.Contains(logs.String(), "[redacted]") {
+		t.Fatalf("logs not redacted: %s", logs.String())
+	}
+	if res.Outputs == "" {
+		t.Fatal("no outputs")
+	}
+	defer os.Remove(res.Outputs)
+	if fake.Leftovers() != 0 {
+		t.Fatal("containers left behind")
+	}
+	jobDirGone(t, r, "j-ok")
+	if r.Cache.Usage() < 0 {
+		t.Fatal("cache")
+	}
+	run := fake.Runs[0]
+	if run.User != "1000:1000" || run.Network != "pcn-j-ok" || run.Image != "pcn-toolbox/base:1" {
+		t.Fatalf("run spec %+v", run)
+	}
+}
+
+func TestFailureStillCollectsReport(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		os.MkdirAll(filepath.Join(s.Mounts[0].Source, "reports"), 0o755)
+		os.WriteFile(filepath.Join(s.Mounts[0].Source, "reports", "junit.xml"), []byte("<failed/>"), 0o644)
+		return 3, nil
+	}
+	res := r.Run(context.Background(), Job{Lease: lease("j-fail"), Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobFailed || *res.ExitCode != 3 || res.Outputs == "" {
+		t.Fatalf("%+v", res)
+	}
+	os.Remove(res.Outputs)
+	jobDirGone(t, r, "j-fail")
+}
+
+func TestTimeout(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = runtime.SleepRun(5*time.Second, 0)
+	l := lease("j-slow")
+	l.Job.Spec.Timeout = api.Duration(50 * time.Millisecond)
+	res := r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobTimedOut || *res.ExitCode != ExitTimeout {
+		t.Fatalf("%+v", res)
+	}
+	if res.Outputs != "" {
+		os.Remove(res.Outputs)
+	}
+	if fake.Leftovers() != 0 {
+		t.Fatal("containers left behind")
+	}
+	jobDirGone(t, r, "j-slow")
+}
+
+func TestCancel(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = runtime.SleepRun(5*time.Second, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	res := r.Run(ctx, Job{Lease: lease("j-cancel"), Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobCancelled || res.Outputs != "" {
+		t.Fatalf("%+v", res)
+	}
+	if fake.Leftovers() != 0 {
+		t.Fatal("containers left behind")
+	}
+	jobDirGone(t, r, "j-cancel")
+}
+
+func TestPanicIsCleanedUp(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) { panic("boom") }
+	res := r.Run(context.Background(), Job{Lease: lease("j-panic"), Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobFailed || !strings.Contains(res.Error, "boom") {
+		t.Fatalf("%+v", res)
+	}
+	if fake.Leftovers() != 0 {
+		t.Fatal("containers left behind")
+	}
+	jobDirGone(t, r, "j-panic")
+}
+
+func TestInternetNeedsIsolation(t *testing.T) {
+	r, fake := newRunner(t)
+	r.SetIsolated(false)
+	res := r.Run(context.Background(), Job{Lease: lease("j-net"), Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobFailed || len(fake.Runs) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	l := lease("j-none")
+	l.Job.Spec.Network = api.NetworkNone
+	res = r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobSucceeded {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestTwoJobsSameProject(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = runtime.SleepRun(50*time.Millisecond, 0)
+	var wg sync.WaitGroup
+	for _, id := range []string{"j-a", "j-b"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			l := lease(id)
+			l.Job.Spec.Outputs = api.Outputs{}
+			if res := r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: io.Discard}); res.State != api.JobSucceeded {
+				t.Errorf("%s: %+v", id, res)
+			}
+		}()
+	}
+	wg.Wait()
+	if len(fake.Networks) != 2 || fake.Networks[0].Name == fake.Networks[1].Name || fake.Networks[0].Subnet == fake.Networks[1].Subnet {
+		t.Fatalf("networks %+v", fake.Networks)
+	}
+}
+
+func TestServiceReadiness(t *testing.T) {
+	r, fake := newRunner(t)
+	calls := 0
+	fake.ExecFunc = func(id string, cmd []string) int {
+		calls++
+		if calls < 2 {
+			return 1
+		}
+		return 0
+	}
+	l := lease("j-svc")
+	l.Job.Spec.Services = map[string]api.Service{"db": {Image: "mariadb:10.11", Ready: "mariadb-admin ping", ReadyTimeout: api.Duration(5 * time.Second),
+		Env: map[string]string{"MARIADB_ROOT_PASSWORD": "x"}}}
+	var logs bytes.Buffer
+	res := r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: &logs})
+	if res.State != api.JobSucceeded || !strings.Contains(logs.String(), "service db ready") {
+		t.Fatalf("%+v %s", res, logs.String())
+	}
+	if !fake.Images["mariadb:10.11"] || fake.Services[0].Memory != int64(api.GiB) {
+		t.Fatal("service image not pulled or memory default missing")
+	}
+
+	fake.ExecFunc = func(string, []string) int { return 1 }
+	l = lease("j-svc2")
+	l.Job.Spec.Services = map[string]api.Service{"db": {Image: "mariadb:10.11", Ready: "false", ReadyTimeout: api.Duration(1500 * time.Millisecond)}}
+	res = r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobFailed || !strings.Contains(res.Error, "not ready") || fake.Leftovers() != 0 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestToolboxLoadedOnce(t *testing.T) {
+	r, fake := newRunner(t)
+	delete(fake.Images, "pcn-toolbox/base:1")
+	loads := 0
+	var mu sync.Mutex
+	toolbox := func(ctx context.Context) (io.ReadCloser, error) {
+		mu.Lock()
+		loads++
+		mu.Unlock()
+		var buf bytes.Buffer
+		zw, _ := zstd.NewWriter(&buf)
+		zw.Write([]byte("pcn-toolbox/base:1"))
+		zw.Close()
+		return io.NopCloser(&buf), nil
+	}
+	var wg sync.WaitGroup
+	for _, id := range []string{"j-t1", "j-t2", "j-t3"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			l := lease(id)
+			l.Toolbox.Blob = "abc"
+			l.Job.Spec.Outputs = api.Outputs{}
+			if res := r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Toolbox: toolbox, Logs: io.Discard}); res.State != api.JobSucceeded {
+				t.Errorf("%+v", res)
+			}
+		}()
+	}
+	wg.Wait()
+	if loads != 1 {
+		t.Fatalf("loaded %d times", loads)
+	}
+
+	delete(fake.Images, "pcn-toolbox/base:1")
+	res := r.Run(context.Background(), Job{Lease: lease("j-t4"), Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobFailed || !strings.Contains(res.Error, "not published") {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestBadSnapshotFails(t *testing.T) {
+	r, _ := newRunner(t)
+	res := r.Run(context.Background(), Job{Lease: lease("j-bad"), Snapshot: strings.NewReader("garbage"), Logs: io.Discard})
+	if res.State != api.JobFailed || !strings.Contains(res.Error, "snapshot") {
+		t.Fatalf("%+v", res)
+	}
+	jobDirGone(t, r, "j-bad")
+	if res := r.Run(context.Background(), Job{Lease: lease("../etc"), Snapshot: archive(t, nil), Logs: io.Discard}); res.State != api.JobFailed {
+		t.Fatal("accepted path-like job id")
+	}
+}
+
+func TestSweep(t *testing.T) {
+	r, fake := newRunner(t)
+	os.MkdirAll(filepath.Join(r.JobsDir, "j-old", "work"), 0o755)
+	os.WriteFile(filepath.Join(r.JobsDir, "j-old.result.tar.zst"), []byte("x"), 0o600)
+	fake.Objects["j-old"] = []string{"pcn-j-old-main"}
+	if err := r.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(r.JobsDir)
+	if len(entries) != 0 || fake.Leftovers() != 0 {
+		t.Fatalf("left: %v %d", entries, fake.Leftovers())
+	}
+}
+
+func TestIsolationCheck(t *testing.T) {
+	r, fake := newRunner(t)
+	reach := func(ctx context.Context, addr string) error { return nil }
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) { return 0, nil }
+	ok, why, err := r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.86.0.1:7443"}, Dial: reach})
+	if err != nil || !ok {
+		t.Fatalf("%v %s %v", ok, why, err)
+	}
+	if fake.Leftovers() != 0 || fake.Runs[0].User != "65534:65534" {
+		t.Fatal("probe not cleaned up or not unprivileged")
+	}
+
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		fmt.Fprintln(out, "reached 10.86.0.1:7443")
+		return 1, nil
+	}
+	ok, why, _ = r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.86.0.1:7443"}, Dial: reach})
+	if ok || !strings.Contains(why, "10.86.0.1:7443") {
+		t.Fatalf("%v %s", ok, why)
+	}
+
+	unreachable := func(ctx context.Context, addr string) error { return errors.New("refused") }
+	ok, _, _ = r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.0.0.1:53"}, Dial: unreachable})
+	if ok {
+		t.Fatal("isolation claimed without a reachable target")
+	}
+}

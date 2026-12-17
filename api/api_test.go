@@ -117,3 +117,14 @@ func TestJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round trip mismatch: %+v", back)
 	}
 }
+
+func TestServiceImageCannotBeAFlag(t *testing.T) {
+	for _, img := range []string{"--privileged", "", "a b", "-x"} {
+		s := JobSpec{Name: "t", Kind: KindTest, Toolbox: "base", Run: "true", Timeout: Duration(time.Minute),
+			Resources: Resources{CPUs: 1, Memory: 64 * MiB}, Locality: LocalityAnywhere, Network: NetworkNone, TargetArch: "amd64",
+			Services: map[string]Service{"db": {Image: img}}}
+		if s.Validate() == nil {
+			t.Errorf("image %q accepted", img)
+		}
+	}
+}

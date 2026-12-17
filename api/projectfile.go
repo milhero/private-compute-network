@@ -35,6 +35,7 @@ const (
 
 var (
 	namePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	imagePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	knownArch     = map[string]bool{"amd64": true, "arm64": true}
 	knownCacheDir = map[string]bool{"pnpm": true, "npm": true, "maven": true, "gradle": true, "pip": true, "go": true}
@@ -174,8 +175,16 @@ func (s *JobSpec) Validate() error {
 		if !namePattern.MatchString(n) {
 			add("invalid service name %q", n)
 		}
-		if strings.TrimSpace(svc.Image) == "" {
-			add("service %q has no image", n)
+		if !imagePattern.MatchString(svc.Image) {
+			add("service %q: invalid image %q", n, svc.Image)
+		}
+		for k, v := range svc.Env {
+			if !envPattern.MatchString(k) {
+				add("service %q: invalid env name %q", n, k)
+			}
+			if strings.ContainsAny(v, "\r\n") {
+				add("service %q: env %s must be a single line", n, k)
+			}
 		}
 		for _, t := range svc.Tmpfs {
 			if !path.IsAbs(t) {
@@ -188,9 +197,12 @@ func (s *JobSpec) Validate() error {
 			add("output %q: %v", o, err)
 		}
 	}
-	for k := range s.Env {
+	for k, v := range s.Env {
 		if !envPattern.MatchString(k) {
 			add("invalid env name %q", k)
+		}
+		if strings.ContainsAny(v, "\r\n") {
+			add("env %s must be a single line", k)
 		}
 	}
 	for _, k := range s.Secrets {

@@ -86,6 +86,9 @@ func (d *Docker) HasImage(ctx context.Context, ref string) bool {
 }
 
 func (d *Docker) PullImage(ctx context.Context, ref string) error {
+	if err := checkImage(ref); err != nil {
+		return err
+	}
 	return d.CLI(ctx, nil, nil, "pull", "--quiet", ref)
 }
 
@@ -153,7 +156,18 @@ func ServiceArgs(s ServiceSpec) []string {
 }
 
 func (d *Docker) StartService(ctx context.Context, s ServiceSpec) (string, error) {
+	if err := checkImage(s.Image); err != nil {
+		return "", err
+	}
 	return d.out(ctx, ServiceArgs(s)...)
+}
+
+// checkImage keeps an image reference from being read as a docker flag.
+func checkImage(ref string) error {
+	if ref == "" || strings.HasPrefix(ref, "-") || strings.ContainsAny(ref, " \t\n") {
+		return fmt.Errorf("invalid image reference %q", ref)
+	}
+	return nil
 }
 
 func (d *Docker) Exec(ctx context.Context, id string, cmd []string) (int, error) {
@@ -215,6 +229,9 @@ func RunArgs(s RunSpec) []string {
 // Run starts the container detached, follows its logs and waits for it. Detaching first means a
 // cancelled context can still kill the container instead of leaving it behind.
 func (d *Docker) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error) {
+	if err := checkImage(s.Image); err != nil {
+		return -1, err
+	}
 	id, err := d.out(ctx, RunArgs(s)...)
 	if err != nil {
 		return -1, err
