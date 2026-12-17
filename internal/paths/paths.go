@@ -10,6 +10,12 @@ import (
 // AppName is the folder name on macOS and Windows.
 const AppName = "Private Compute Network"
 
+// The folders of the Linux service account.
+const (
+	SystemConfig = "/etc/pcn"
+	SystemData   = "/var/lib/pcn"
+)
+
 // Paths are the two folders of a device.
 type Paths struct {
 	// Config holds settings, keys and certificates.
@@ -18,9 +24,24 @@ type Paths struct {
 	Data string
 }
 
-// ForOS returns the folders for the current user. PCN_HOME overrides both (the Linux service sets
-// it to /var/lib/pcn).
+// ForOS returns the folders for the current user. PCN_HOME puts both below one folder;
+// PCN_CONFIG_DIR and PCN_DATA_DIR set them one by one (the Linux service uses /etc/pcn and
+// /var/lib/pcn).
 func ForOS() (Paths, error) {
+	p, err := forOS()
+	if err != nil {
+		return p, err
+	}
+	if d := os.Getenv("PCN_CONFIG_DIR"); d != "" {
+		p.Config = d
+	}
+	if d := os.Getenv("PCN_DATA_DIR"); d != "" {
+		p.Data = d
+	}
+	return p, nil
+}
+
+func forOS() (Paths, error) {
 	if h := os.Getenv("PCN_HOME"); h != "" {
 		return Paths{Config: filepath.Join(h, "config"), Data: filepath.Join(h, "data")}, nil
 	}
@@ -40,6 +61,11 @@ func ForOS() (Paths, error) {
 		base = filepath.Join(base, AppName)
 		return Paths{Config: filepath.Join(base, "config"), Data: filepath.Join(base, "data")}, nil
 	default:
+		// The service account owns the system folders and uses them without further settings, so
+		// `sudo -u pcn pcn-agent enroll ...` and the systemd unit agree.
+		if ownedBySelf(SystemConfig) {
+			return Paths{Config: SystemConfig, Data: SystemData}, nil
+		}
 		cfg := os.Getenv("XDG_CONFIG_HOME")
 		if cfg == "" {
 			cfg = filepath.Join(home, ".config")

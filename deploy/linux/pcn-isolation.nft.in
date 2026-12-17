@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+# Keeps pcn job containers away from everything but the internet: no private or local address,
+# not this machine itself, not the tunnel to the hub, not the home network. Docker's own rules
+# keep the job networks apart from each other.
+#
+# @POOL@ is the job network pool from agent.yml (network_pool).
+
+table inet pcn_isolation
+delete table inet pcn_isolation
+
+table inet pcn_isolation {
+	set blocked4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+			172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15,
+			198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4
+		}
+	}
+
+	# Before Docker's chains. A drop here is final, whatever Docker accepts later.
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		ip saddr @POOL@ ip daddr @POOL@ accept
+		ip saddr @POOL@ ip daddr @blocked4 counter drop
+		ip saddr @POOL@ meta l4proto { tcp, udp } th dport { 25, 465, 587 } counter drop
+	}
+
+	# Packets to this machine's own addresses, the public one included, never leave via forward.
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		ip saddr @POOL@ counter drop
+	}
+}

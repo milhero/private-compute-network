@@ -1,0 +1,38 @@
+[Unit]
+Description=pcn hub (queue, scheduler and certificate authority)
+Documentation=file:///usr/local/share/doc/pcn/setup.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=pcn-hub
+Group=pcn-hub
+ExecStart=/usr/local/bin/pcn-hub --config /etc/pcn/hub.yml serve
+Restart=always
+RestartSec=5
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/pcn /var/lib/pcn
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

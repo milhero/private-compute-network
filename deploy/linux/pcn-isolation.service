@@ -1,0 +1,15 @@
+[Unit]
+Description=pcn job isolation firewall
+Documentation=file:///usr/local/share/doc/pcn/setup.md
+Before=docker.service pcn-agent.service
+Wants=network-pre.target
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/pcn-isolation.nft
+ExecStop=/usr/sbin/nft delete table inet pcn_isolation
+
+[Install]
+WantedBy=multi-user.target

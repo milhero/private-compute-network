@@ -1,0 +1,86 @@
+# Setting up a pcn network
+
+The order matters only in one place: the hub must exist before devices can join. Every address and
+name below is an example; the scripts take them as options.
+
+## 1. Build
+
+```sh
+make build            # dist/<os>-<arch>/pcn, pcn-agent (and pcn-hub on Linux)
+make test
+```
+
+## 2. Hub
+
+The hub runs in a small Linux container at home (on Proxmox: `deploy/proxmox/create-hub-lxc.sh`
+creates an unprivileged Debian container with a fixed address). Inside it, as root:
+
+```sh
+deploy/hub/install-hub.sh --bin /root/pcn/bin \
+  --lan-ip 192.168.178.30 --lan-net 192.168.178.0/24 \
+  --vps-endpoint server.example.com:51820 [--vps-pubkey KEY]
+```
+
+This installs `pcn-hub` as a service, creates the certificate authority, prepares the WireGuard tunnel
+to the server, sets the firewall (API port from the home network and, through the tunnel, from the
+server only) and turns on automatic security updates. It prints the hub's tunnel key.
+
+Join codes are made on the hub:
+
+```sh
+runuser -u pcn-hub -- pcn-hub code --name pc --roles agent
+runuser -u pcn-hub -- pcn-hub code --name laptop --roles client,agent
+```
+
+Each code works once and expires (`--ttl`, default 15 minutes). The output contains the finished
+`enroll` command including the CA fingerprint, which the device checks before it sends the code.
+
+## 3. Server (Linux with Docker)
+
+```sh
+sudo deploy/vps/setup-vps.sh --bin ~/pcn/linux-amd64 --hub-pubkey KEY
+```
+
+It installs the agent as a service under its own user, the job isolation firewall, the tunnel
+endpoint (only the hub's API is reachable through it) and lets the admin user update and restart the
+agent without a password. Run it again any time; it only changes what differs. `--dry-run` shows what
+it would do.
+
+Then enroll the agent and, for the command line on the server, a client:
+
+```sh
+sudo -u pcn pcn-agent enroll --hub https://10.86.0.1:7443 --name vps --tag vps --code ... --ca sha256:...
+sudo systemctl start pcn-agent
+pcn enroll --hub https://10.86.0.1:7443 --name vps-cli --code ... --ca sha256:...
+```
+
+Limits for jobs on this device live in `/etc/pcn/agent.yml` (`limits`, `cache_limit`).
+
+Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-update`.
+
+## 4. Other Linux machines and WSL2
+
+`deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
+firewall) without the tunnel. Enroll as above.
+
+## 5. Checking
+
+```sh
+pcn doctor            # identity, hub, container runtime
+pcn devices           # who is online, isolated, busy
+pcn run test --wait   # in a project with .pcn.yml
+```
+
+A device joins jobs with internet access only after its isolation check passed: a probe container must
+fail to reach the hub and every address in `probe_targets` of `agent.yml`. Until then it takes jobs
+with `network: none` only, and `pcn devices` shows `isolated: no`.
+
+## Ports and addresses used
+
+| What | Default | Where to change |
+|---|---|---|
+| hub API | 7443/tcp | `install-hub.sh --port` |
+| tunnel | 51820/udp on the server | `setup-vps.sh --wg-port`, `install-hub.sh --vps-endpoint` |
+| tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
+| job networks | 10.213.0.0/16, one /24 per job | `--pool` and `network_pool` in `agent.yml` |
+| local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |

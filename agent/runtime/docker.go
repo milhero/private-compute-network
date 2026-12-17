@@ -109,7 +109,7 @@ func (d *Docker) CreateNetwork(ctx context.Context, jobID string, internal bool)
 	var lastErr error
 	for i := 0; i < count; i++ {
 		subnet := nthSubnet(d.Pool, (start+i)%count)
-		args := []string{"network", "create", "--driver", "bridge", "--subnet", subnet.String()}
+		args := []string{"network", "create", "--driver", "bridge", "--ipv6=false", "--subnet", subnet.String()}
 		args = append(args, labels(jobID)...)
 		if internal {
 			args = append(args, "--internal")

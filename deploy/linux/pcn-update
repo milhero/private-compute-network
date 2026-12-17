@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Installs new pcn binaries from the staging folder named in /etc/pcn-update.conf and restarts
+# the agent. Root-owned; the admin user may run it through sudo without a password, which grants
+# nothing beyond what membership in the docker group already does.
+set -euo pipefail
+conf=/etc/pcn-update.conf
+[[ -f "$conf" && "$(stat -c %U "$conf")" == root ]] || { echo "$conf missing" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$conf"
+[[ -n "${STAGING:-}" && -d "$STAGING" ]] || { echo "staging folder missing" >&2; exit 1; }
+
+changed=false
+for b in pcn-agent pcn; do
+	src="$STAGING/$b"
+	[[ -f "$src" ]] || continue
+	head -c 4 "$src" | grep -q $'\x7fELF' || { echo "$src is not a Linux binary" >&2; exit 1; }
+	if ! cmp -s "$src" "/usr/local/bin/$b"; then
+		install -m 0755 -o root -g root "$src" "/usr/local/bin/$b.new"
+		mv -f "/usr/local/bin/$b.new" "/usr/local/bin/$b"
+		echo "updated /usr/local/bin/$b ($(/usr/local/bin/$b version 2>/dev/null || echo '?'))"
+		changed=true
+	fi
+done
+if $changed && systemctl is-enabled --quiet pcn-agent 2>/dev/null; then
+	systemctl restart pcn-agent
+	echo "restarted pcn-agent"
+fi
+$changed || echo "nothing to update"

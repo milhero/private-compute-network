@@ -47,6 +47,18 @@ func ParseBytes(s string) (Bytes, error) {
 	return Bytes(f * float64(mult)), nil
 }
 
+// Set and Type let a size be a command line flag.
+func (b *Bytes) Set(s string) error {
+	v, err := ParseBytes(s)
+	if err != nil {
+		return err
+	}
+	*b = v
+	return nil
+}
+
+func (b *Bytes) Type() string { return "size" }
+
 func (b Bytes) String() string {
 	switch {
 	case b >= GiB && b%GiB == 0:

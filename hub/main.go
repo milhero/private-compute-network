@@ -84,7 +84,8 @@ func main() {
 	root.PersistentFlags().StringVar(&configPath, "config", "/etc/pcn/hub.yml", "config file")
 
 	var initHosts []string
-	var initData string
+	var initData, initListen string
+	initQuota := 40 * api.GiB
 	initCmd := &cobra.Command{
 		Use:   "init",
 		Short: "Create CA, server certificate, master key and config",
@@ -104,14 +105,14 @@ func main() {
 				return err
 			}
 			c := defaults()
-			c.Hosts, c.DataDir, c.dir = initHosts, initData, dir
+			c.Hosts, c.DataDir, c.Listen, c.dir = initHosts, initData, initListen, dir
 			if err := writeServerCert(c, ca); err != nil {
 				return err
 			}
 			if _, err := store.LoadOrCreateMasterKey(c.path("master.key")); err != nil {
 				return err
 			}
-			b, _ := yaml.Marshal(map[string]any{"listen": c.Listen, "data_dir": c.DataDir, "hosts": c.Hosts, "blob_quota": "40G",
+			b, _ := yaml.Marshal(map[string]any{"listen": c.Listen, "data_dir": c.DataDir, "hosts": c.Hosts, "blob_quota": initQuota.String(),
 				"snapshot_retention": "1h", "result_retention": "168h", "log_retention": "720h"})
 			if err := pki.WriteFileAtomic(configPath, b, 0o640); err != nil {
 				return err
@@ -122,6 +123,8 @@ func main() {
 	}
 	initCmd.Flags().StringSliceVar(&initHosts, "hosts", nil, "host names and IP addresses for the server certificate")
 	initCmd.Flags().StringVar(&initData, "data-dir", "/var/lib/pcn", "data directory")
+	initCmd.Flags().StringVar(&initListen, "listen", ":7443", "address and port the hub listens on")
+	initCmd.Flags().Var(&initQuota, "blob-quota", "space for snapshots, toolboxes and results")
 
 	serveCmd := &cobra.Command{
 		Use:   "serve",

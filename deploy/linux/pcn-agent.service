@@ -1,0 +1,45 @@
+[Unit]
+Description=pcn agent (runs jobs of the Private Compute Network)
+Documentation=file:///usr/local/share/doc/pcn/setup.md
+Wants=network-online.target docker.service pcn-isolation.service
+After=network-online.target docker.service pcn-isolation.service
+
+[Service]
+Type=simple
+User=pcn
+Group=pcn
+# Talking to the Docker daemon is all the agent needs; its jobs never get the socket.
+SupplementaryGroups=docker
+Environment=DOCKER_CONFIG=/var/lib/pcn/docker-cli HOME=/var/lib/pcn
+ExecStart=/usr/local/bin/pcn-agent run
+Restart=always
+RestartSec=5
+# Give running jobs a moment to stop; the hub requeues them.
+TimeoutStopSec=60
+
+ConfigurationDirectory=pcn
+ConfigurationDirectoryMode=0700
+StateDirectory=pcn
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
