@@ -2,12 +2,21 @@
 
 package daemon
 
-import "github.com/milhero/private-compute-network/api"
+import (
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/fsutil"
+)
 
-// LoadProbe is not implemented on this system yet; the hub then schedules by limits alone.
+// LoadProbe measures only free disk space on this system; the hub schedules by limits alone.
 type LoadProbe struct {
 	Dir string
 }
 
-// Read returns an empty load.
-func (p *LoadProbe) Read() api.Load { return api.Load{} }
+// Read returns the free disk space.
+func (p *LoadProbe) Read() api.Load {
+	var l api.Load
+	if free, ok := fsutil.DiskFree(p.Dir); ok {
+		l.DiskFree = api.Bytes(free)
+	}
+	return l
+}

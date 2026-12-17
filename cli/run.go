@@ -181,14 +181,20 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	if err != nil {
 		// Parts already queued would run next to the fallback: take them back.
 		a.cancelAll(c, jobs)
-		if client.IsUnreachable(err) && ctx.Err() == nil {
+		// A hub that is out of space cannot take the job either; treat it like one that is away.
+		full := client.IsCode(err, api.ErrCodeQuota)
+		if (client.IsUnreachable(err) || full) && ctx.Err() == nil {
+			why := "hub unreachable"
+			if full {
+				why = "hub out of space"
+			}
 			if o.NoFallback {
-				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
+				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("%s: %v", why, err)}
 			}
 			if !o.Wait {
-				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable (%v); with --wait the job runs on this machine instead", err)}
+				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("%s (%v); with --wait the job runs on this machine instead", why, err)}
 			}
-			fmt.Fprintln(a.Err, "pcn: hub unreachable, running locally")
+			fmt.Fprintf(a.Err, "pcn: %s, running locally\n", why)
 			remote := make([]string, len(specs))
 			for i, j := range jobs {
 				remote[i] = j.ID

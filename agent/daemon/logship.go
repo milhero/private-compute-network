@@ -39,7 +39,10 @@ type shipper struct {
 	queued  int
 	dropped int64
 	closed  bool
-	done    chan struct{}
+	// closedAt is when the job ended; after that the shipper gives up on the hub after
+	// drainTimeout. While the job runs it keeps trying, within maxQueued.
+	closedAt time.Time
+	done     chan struct{}
 }
 
 func newShipper(sink logSink, id string, gen int64, log *slog.Logger, onStale func()) *shipper {
@@ -77,6 +80,9 @@ func (s *shipper) Write(p []byte) (int, error) {
 func (s *shipper) Close() error {
 	s.mu.Lock()
 	s.closed = true
+	if s.closedAt.IsZero() {
+		s.closedAt = time.Now()
+	}
 	s.cond.Signal()
 	s.mu.Unlock()
 	select {
@@ -136,8 +142,7 @@ func (s *shipper) loop() {
 }
 
 func (s *shipper) send(seq int64, chunk []byte) bool {
-	backoff := time.Second
-	deadline := time.Now().Add(10 * time.Minute)
+	backoff := min(time.Second, retryCap)
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), client.CallTimeout)
 		err := s.sink.AppendLogs(ctx, s.id, s.gen, seq, chunk)
@@ -154,11 +159,14 @@ func (s *shipper) send(seq int64, chunk []byte) bool {
 			s.log.Warn("hub refused log chunk", "job", s.id, "err", err)
 			return false
 		}
-		if time.Now().After(deadline) {
+		s.mu.Lock()
+		closedAt := s.closedAt
+		s.mu.Unlock()
+		if !closedAt.IsZero() && time.Since(closedAt) > drainTimeout {
 			s.log.Warn("giving up on log chunk", "job", s.id, "err", err)
 			return false
 		}
 		time.Sleep(backoff)
-		backoff = min(backoff*2, 10*time.Second)
+		backoff = min(backoff*2, 10*time.Second, retryCap)
 	}
 }

@@ -82,6 +82,11 @@ func joinRoles(roles []api.Role) string {
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	used, quota := s.Blobs.Usage()
 	h := api.Health{Version: version.Version, BlobsUsed: api.Bytes(used), BlobQuota: api.Bytes(quota)}
+	if s.Blobs.DiskFree != nil {
+		if free, ok := s.Blobs.DiskFree(s.Blobs.Dir()); ok {
+			h.DiskFree = api.Bytes(free)
+		}
+	}
 	if jobs, err := s.Store.ActiveJobs(); err == nil {
 		for _, j := range jobs {
 			if j.State == api.JobQueued {

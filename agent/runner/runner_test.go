@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -359,4 +360,103 @@ func TestArchiveNamesFromOCIIndex(t *testing.T) {
 	if err := checkImageArchive(bytes.NewReader(buf.Bytes()), "pcn-toolbox/node:3"); err == nil {
 		t.Fatal("accepted an archive for another version")
 	}
+}
+
+// TestManyRunsLeaveNothingBehind runs many jobs side by side that end in every way a job can end
+// and checks that no container, network, job folder, open file or goroutine is left.
+func TestManyRunsLeaveNothingBehind(t *testing.T) {
+	r, fake := newRunner(t)
+	r.Log = nil
+	fake.ExecFunc = func(string, []string) int { return 0 }
+	var mu sync.Mutex
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(s.JobID, "-ok"), strings.HasSuffix(s.JobID, "-svc"):
+			os.MkdirAll(filepath.Join(s.Mounts[0].Source, "reports"), 0o755)
+			os.WriteFile(filepath.Join(s.Mounts[0].Source, "reports", "r.xml"), []byte("<ok/>"), 0o644)
+			return 0, nil
+		case strings.HasSuffix(s.JobID, "-fail"):
+			fmt.Fprintln(out, "1 failing")
+			return 1, nil
+		case strings.HasSuffix(s.JobID, "-panic"):
+			panic("boom")
+		}
+		mu.Unlock()
+		defer mu.Lock()
+		return runtime.SleepRun(5*time.Second, 0)(ctx, s, out)
+	}
+	fdsBefore := openFiles()
+	goBefore := goruntime.NumGoroutine()
+
+	kinds := []string{"ok", "fail", "timeout", "cancel", "panic", "svc", "badsnap"}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i := range 140 {
+		kind := kinds[i%len(kinds)]
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			l := lease(fmt.Sprintf("j%03d-%s", i, kind))
+			snap := io.Reader(archive(t, map[string]string{"package.json": "{}"}))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			switch kind {
+			case "timeout":
+				l.Job.Spec.Timeout = api.Duration(30 * time.Millisecond)
+			case "cancel":
+				time.AfterFunc(30*time.Millisecond, cancel)
+			case "svc":
+				l.Job.Spec.Services = map[string]api.Service{"db": {Image: "mariadb:10.11", Ready: "true", ReadyTimeout: api.Duration(time.Second)}}
+			case "badsnap":
+				snap = strings.NewReader("not an archive")
+			}
+			res := r.Run(ctx, Job{Lease: l, Snapshot: snap, Logs: io.Discard})
+			want := map[string]api.JobState{"ok": api.JobSucceeded, "svc": api.JobSucceeded, "fail": api.JobFailed,
+				"timeout": api.JobTimedOut, "cancel": api.JobCancelled, "panic": api.JobFailed, "badsnap": api.JobFailed}[kind]
+			if res.State != want {
+				t.Errorf("%s: state %s, want %s (%s)", l.Job.ID, res.State, want, res.Error)
+			}
+			if res.Outputs != "" {
+				os.Remove(res.Outputs)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if n := fake.Leftovers(); n != 0 {
+		t.Fatalf("%d containers or networks left", n)
+	}
+	entries, _ := os.ReadDir(r.JobsDir)
+	for _, e := range entries {
+		t.Errorf("left in the jobs folder: %s", e.Name())
+	}
+	if used := r.Cache.Usage(); used > r.Cache.Limit() {
+		t.Errorf("cache over its limit: %d", used)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for goruntime.NumGoroutine() > goBefore+2 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := goruntime.NumGoroutine(); n > goBefore+2 {
+		t.Errorf("goroutines: %d before, %d after", goBefore, n)
+	}
+	if fdsBefore >= 0 {
+		if n := openFiles(); n > fdsBefore+2 {
+			t.Errorf("open files: %d before, %d after", fdsBefore, n)
+		}
+	}
+}
+
+// openFiles counts the open file descriptors of the test process, or -1 where it cannot.
+func openFiles() int {
+	for _, dir := range []string{"/proc/self/fd", "/dev/fd"} {
+		if e, err := os.ReadDir(dir); err == nil {
+			return len(e)
+		}
+	}
+	return -1
 }

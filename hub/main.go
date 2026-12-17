@@ -31,10 +31,12 @@ import (
 
 // Config is hub.yml.
 type Config struct {
-	Listen            string         `yaml:"listen"`
-	DataDir           string         `yaml:"data_dir"`
-	Hosts             []string       `yaml:"hosts"`
-	BlobQuota         api.Bytes      `yaml:"blob_quota"`
+	Listen    string    `yaml:"listen"`
+	DataDir   string    `yaml:"data_dir"`
+	Hosts     []string  `yaml:"hosts"`
+	BlobQuota api.Bytes `yaml:"blob_quota"`
+	// MinDiskFree is the free space uploads must leave on the hub's disk.
+	MinDiskFree       api.Bytes      `yaml:"min_disk_free"`
 	SnapshotRetention api.Duration   `yaml:"snapshot_retention"`
 	ResultRetention   api.Duration   `yaml:"result_retention"`
 	LogRetention      api.Duration   `yaml:"log_retention"`
@@ -48,6 +50,7 @@ func defaults() Config {
 		Listen:            ":7443",
 		DataDir:           "/var/lib/pcn",
 		BlobQuota:         40 * api.GiB,
+		MinDiskFree:       2 * api.GiB,
 		SnapshotRetention: api.Duration(time.Hour),
 		ResultRetention:   api.Duration(7 * 24 * time.Hour),
 		LogRetention:      api.Duration(30 * 24 * time.Hour),
@@ -311,6 +314,7 @@ func serve(configPath string) error {
 	if err != nil {
 		return err
 	}
+	bl.MinFree = int64(c.MinDiskFree)
 	srv := server.New(st, bl, ca, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

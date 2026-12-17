@@ -121,6 +121,24 @@ func TestRunFallsBackWhenHubDown(t *testing.T) {
 	}
 }
 
+func TestRunFallsBackWhenHubIsFull(t *testing.T) {
+	h := testhub.New(t)
+	h.Server.Blobs.MinFree = 1 << 30
+	h.Server.Blobs.DiskFree = func(string) (uint64, bool) { return 1 << 20, true }
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	app.fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		writeReport(s, "local ok")
+		return 0, nil
+	}
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait"}); code != 0 {
+		t.Fatalf("code %d\n%s", code, app.err)
+	}
+	if !strings.Contains(app.err.String(), "hub out of space, running locally") {
+		t.Fatalf("stderr %q", app.err)
+	}
+}
+
 func TestNoFallbackExits125(t *testing.T) {
 	h := testhub.New(t)
 	app := newApp(t, gitRepo(t))

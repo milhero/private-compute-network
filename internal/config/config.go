@@ -104,6 +104,9 @@ type Agent struct {
 	Limits api.Limits `yaml:"limits"`
 	// CacheLimit bounds the dependency caches.
 	CacheLimit api.Bytes `yaml:"cache_limit"`
+	// MinDiskFree is the free space below which the device takes no new jobs; the cache is
+	// trimmed first.
+	MinDiskFree api.Bytes `yaml:"min_disk_free"`
 	// DataDir overrides where job folders and caches live.
 	DataDir string `yaml:"data_dir,omitempty"`
 	// Runtime is the container engine: "docker" (Linux, WSL2) or "apple" (Apple container on macOS).
@@ -162,6 +165,7 @@ func AgentDefaults() Agent {
 	return Agent{
 		Limits:        api.Limits{MaxJobs: 1, CPUs: cpus, Memory: 4 * api.GiB},
 		CacheLimit:    20 * api.GiB,
+		MinDiskFree:   5 * api.GiB,
 		Runtime:       defaultRuntime(),
 		NetworkPool:   "10.213.0.0/16",
 		NetworkPoolV6: "fd00:7063:6e00::/48",

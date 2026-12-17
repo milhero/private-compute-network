@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/milhero/private-compute-network/internal/fsutil"
 	"io"
 	"io/fs"
 	"os"
@@ -19,6 +20,7 @@ import (
 // Errors returned by the store.
 var (
 	ErrQuota    = errors.New("blob store quota exceeded")
+	ErrDiskFull = errors.New("the hub's disk is almost full")
 	ErrMismatch = errors.New("content does not match its hash")
 	ErrNotFound = errors.New("blob not found")
 	ErrInvalid  = errors.New("invalid blob id")
@@ -30,6 +32,10 @@ var shaPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 type Store struct {
 	dir   string
 	quota int64
+	// MinFree is the free disk space uploads must leave; 0 checks nothing.
+	MinFree int64
+	// DiskFree measures free space; tests replace it.
+	DiskFree func(dir string) (uint64, bool)
 
 	mu       sync.Mutex
 	used     int64
@@ -41,7 +47,7 @@ func New(dir string, quota int64) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "sha256"), 0o750); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, quota: quota}
+	s := &Store{dir: dir, quota: quota, DiskFree: fsutil.DiskFree}
 	err := filepath.WalkDir(filepath.Join(dir, "sha256"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -58,6 +64,9 @@ func New(dir string, quota int64) (*Store, error) {
 	})
 	return s, err
 }
+
+// Dir is where the store keeps its files.
+func (s *Store) Dir() string { return s.dir }
 
 // Valid reports whether id looks like a SHA-256 hex digest.
 func Valid(id string) bool { return shaPattern.MatchString(id) }
@@ -88,6 +97,14 @@ func (s *Store) Put(r io.Reader, expectSHA string, size int64) (string, int64, e
 	}
 	if size > 0 && !s.reserve(size) {
 		return "", 0, ErrQuota
+	}
+	if s.MinFree > 0 && s.DiskFree != nil {
+		if free, ok := s.DiskFree(s.dir); ok && int64(free)-max(size, 0) < s.MinFree {
+			if size > 0 {
+				s.release(size)
+			}
+			return "", 0, ErrDiskFull
+		}
 	}
 	defer func() {
 		if size > 0 {

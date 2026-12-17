@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -205,6 +206,91 @@ func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 	if fakeA.Leftovers() != 0 {
 		t.Fatal("agent a left containers behind")
 	}
+}
+
+func TestHubOutageKeepsJobAndResult(t *testing.T) {
+	defer func(c time.Duration) { retryCap = c }(retryCap)
+	retryCap = 20 * time.Millisecond
+	h := testhub.New(t)
+	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
+
+	cut, release := make(chan struct{}), make(chan struct{})
+	fake := runtime.NewFake()
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if probeOK(s) {
+			return 0, nil
+		}
+		fmt.Fprintln(out, "before the outage")
+		<-cut
+		fmt.Fprintln(out, "while the hub is away")
+		<-release
+		os.WriteFile(filepath.Join(s.WorkDir, "report.txt"), []byte("rendered"), 0o644)
+		return 0, nil
+	}
+	px := testhub.NewProxy(t, strings.TrimPrefix(h.URL, "https://"))
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", px.URL(), api.RoleAgent), fake)
+	j := submit(t, cli, snapshotBlob(t, cli))
+	waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State == api.JobRunning })
+
+	// The hub goes away; the job keeps running, ends, and its result waits for the hub.
+	px.Cut()
+	close(cut)
+	close(release)
+	time.Sleep(3 * time.Second)
+	if got, _ := cli.Job(context.Background(), j.ID); got.State != api.JobRunning {
+		t.Fatalf("job changed while the hub was away: %s", got.State)
+	}
+	px.Restore()
+	done := waitJob(t, cli, j.ID, 20*time.Second, func(j api.Job) bool { return j.State.Terminal() })
+	if done.State != api.JobSucceeded || done.Device != "pc" || done.Attempt != 1 || done.ResultBlob == "" {
+		t.Fatalf("%+v", done)
+	}
+	time.Sleep(500 * time.Millisecond)
+	rc, _ := cli.Logs(context.Background(), j.ID, 0, false)
+	logs, _ := io.ReadAll(rc)
+	rc.Close()
+	if !strings.Contains(string(logs), "before the outage") || !strings.Contains(string(logs), "while the hub is away") {
+		t.Fatalf("log lost: %q", logs)
+	}
+	if fake.Leftovers() != 0 {
+		t.Fatal("containers left behind")
+	}
+}
+
+func TestDiskAlmostFullStopsNewJobs(t *testing.T) {
+	var mu sync.Mutex
+	free := uint64(1 << 30)
+	defer func(f func(string) (uint64, bool)) { diskFree = f }(diskFree)
+	diskFree = func(string) (uint64, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		return free, true
+	}
+	h := testhub.New(t)
+	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent), runtime.NewFake())
+	var d api.Device
+	for range 100 {
+		ds, _ := cli.Devices(context.Background())
+		if i := slices.IndexFunc(ds, func(d api.Device) bool { return d.Name == "pc" }); i >= 0 && ds[i].Blocked != "" {
+			d = ds[i]
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.HasPrefix(d.Blocked, "disk almost full (1.0 GiB free") {
+		t.Fatalf("blocked %q", d.Blocked)
+	}
+	j := submit(t, cli, snapshotBlob(t, cli))
+	time.Sleep(time.Second)
+	if got, _ := cli.Job(context.Background(), j.ID); got.State != api.JobQueued {
+		t.Fatalf("job taken on a full disk: %s", got.State)
+	}
+	// Space is freed: the device takes the job.
+	mu.Lock()
+	free = 50 << 30
+	mu.Unlock()
+	waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
 }
 
 func TestBenchmarkGivesAScore(t *testing.T) {

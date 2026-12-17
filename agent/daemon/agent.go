@@ -22,6 +22,7 @@ import (
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/fsutil"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/portscan"
 )
@@ -58,6 +59,8 @@ type Agent struct {
 	mu      sync.Mutex
 	paused  api.PauseMode
 	blocked string
+	// diskLow says why the device takes no work while its disk is almost full.
+	diskLow string
 	// inUse is what Presence saw last: blockedBy is why the machine takes no new jobs.
 	blockedBy    string
 	inUse, known bool
@@ -149,6 +152,51 @@ func (a *Agent) every(d time.Duration, f func(context.Context)) func(context.Con
 	}
 }
 
+// blockReason is why the device takes no work now, or "". The caller holds a.mu.
+func (a *Agent) blockReason() string {
+	for _, r := range []string{a.blocked, a.diskLow, a.blockedBy} {
+		if r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// checkDisk stops taking jobs while the disk that holds the job folders is almost full. It trims
+// the cache first, by as much as is missing.
+func (a *Agent) checkDisk() {
+	floor := int64(a.Cfg.MinDiskFree)
+	if floor <= 0 {
+		return
+	}
+	free, ok := diskFree(a.Runner.JobsDir)
+	if !ok {
+		return
+	}
+	if int64(free) < floor && a.Cache != nil {
+		target := max(a.Cache.Usage()-(floor-int64(free)), 0)
+		if freed, err := a.Cache.TrimTo(target); freed > 0 || err != nil {
+			a.Log.Info("cache trimmed, disk almost full", "freed", api.Bytes(freed).String(), "err", err)
+			free, _ = diskFree(a.Runner.JobsDir)
+		}
+	}
+	reason := ""
+	if int64(free) < floor {
+		reason = fmt.Sprintf("disk almost full (%s free, needs %s)", api.Bytes(free).Human(), api.Bytes(floor).Human())
+	}
+	a.mu.Lock()
+	if reason != "" && a.diskLow == "" {
+		a.Log.Warn("taking no jobs: " + reason)
+	} else if reason == "" && a.diskLow != "" {
+		a.Log.Info("disk space back, taking jobs again")
+	}
+	a.diskLow = reason
+	a.mu.Unlock()
+}
+
+// diskFree measures free space; tests replace it.
+var diskFree = fsutil.DiskFree
+
 func (a *Agent) checkRuntime(ctx context.Context) {
 	err := a.Runner.RT.Ready(ctx)
 	a.mu.Lock()
@@ -216,15 +264,13 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 
 func (a *Agent) heartbeat(ctx context.Context) {
 	a.checkPresence(ctx)
+	a.checkDisk()
 	a.mu.Lock()
 	running := make(map[string]int64, len(a.running))
 	for id, t := range a.running {
 		running[id] = t.gen
 	}
-	blocked := a.blocked
-	if blocked == "" {
-		blocked = a.blockedBy
-	}
+	blocked := a.blockReason()
 	inUse := a.inUse
 	a.mu.Unlock()
 	load := a.Load()
@@ -272,7 +318,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 func (a *Agent) canTake() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.paused == "" && a.blocked == "" && a.blockedBy == "" && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
+	return a.paused == "" && a.blockReason() == "" && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
 }
 
 func (a *Agent) leaseLoop(ctx context.Context) {
@@ -368,7 +414,11 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 	}
 	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings}
 	if res.Outputs != "" {
-		sha, _, err := a.Client.PutFile(report, res.Outputs)
+		var sha string
+		err := a.whileUnreachable(agentCtx, log, "upload outputs", func() (err error) {
+			sha, _, err = a.Client.PutFile(report, res.Outputs)
+			return err
+		})
 		os.Remove(res.Outputs)
 		if err != nil {
 			log.Warn("upload outputs", "err", err)
@@ -379,22 +429,40 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 	}
 	ship.Close()
 
-	backoff := time.Second
-	for attempt := 0; ; attempt++ {
-		err := a.Client.Finish(report, id, rep)
-		switch {
-		case err == nil:
-			log.Info("job finished", "state", rep.State, "run", rep.Timings.Run.D().Round(time.Second))
-			return
-		case client.IsCode(err, api.ErrCodeStaleLease):
-			log.Info("result dropped, the job was handed to another device")
-			return
-		case !client.IsUnreachable(err) || attempt >= 10:
-			log.Error("could not report result", "err", err)
-			return
+	err = a.whileUnreachable(agentCtx, log, "report result", func() error { return a.Client.Finish(report, id, rep) })
+	switch {
+	case err == nil:
+		log.Info("job finished", "state", rep.State, "run", rep.Timings.Run.D().Round(time.Second))
+	case client.IsCode(err, api.ErrCodeStaleLease):
+		log.Info("result dropped, the job was handed to another device")
+	default:
+		log.Error("could not report result", "err", err)
+	}
+}
+
+// retryCap bounds the wait between attempts to reach the hub; tests shorten it.
+var retryCap = 30 * time.Second
+
+// whileUnreachable repeats call as long as the hub cannot be reached and the agent runs. The job
+// stays in the heartbeat meanwhile, so the hub, once back, keeps it here and takes the result.
+func (a *Agent) whileUnreachable(ctx context.Context, log *slog.Logger, what string, call func() error) error {
+	backoff := min(time.Second, retryCap)
+	var warned time.Time
+	for {
+		err := call()
+		if err == nil || !client.IsUnreachable(err) || ctx.Err() != nil {
+			return err
 		}
-		time.Sleep(backoff)
-		backoff = min(backoff*2, 30*time.Second)
+		if time.Since(warned) > 5*time.Minute {
+			log.Warn(what+": hub unreachable, retrying", "err", err)
+			warned = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, retryCap)
 	}
 }
 

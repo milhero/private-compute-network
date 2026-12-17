@@ -132,10 +132,7 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 		AgentVersion: a.Version,
 		HubReachable: time.Since(a.lastHub) < hubStaleAfter,
 		Paused:       a.paused,
-		Blocked:      a.blocked,
-	}
-	if st.Blocked == "" {
-		st.Blocked = a.blockedBy
+		Blocked:      a.blockReason(),
 	}
 	a.mu.Unlock()
 	st.Running = a.RunningJobs()

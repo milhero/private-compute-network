@@ -70,6 +70,18 @@ func (b Bytes) String() string {
 	}
 }
 
+// Human formats b for people, e.g. "3.2 GiB".
+func (b Bytes) Human() string {
+	switch {
+	case b >= GiB:
+		return strconv.FormatFloat(float64(b)/float64(GiB), 'f', 1, 64) + " GiB"
+	case b >= MiB:
+		return strconv.FormatFloat(float64(b)/float64(MiB), 'f', 1, 64) + " MiB"
+	default:
+		return strconv.FormatInt(int64(b), 10) + " B"
+	}
+}
+
 func (b *Bytes) UnmarshalYAML(n *yaml.Node) error {
 	v, err := ParseBytes(n.Value)
 	if err != nil {

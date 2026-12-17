@@ -120,6 +120,46 @@ func TestLoopRequeuesOnHeartbeatLoss(t *testing.T) {
 	}
 }
 
+func TestHubRestartKeepsRunningJobs(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	st.Now = func() time.Time { return now }
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}})
+	spec := api.JobSpec{Project: "p", Name: "render", Run: "true"}
+	spec.ApplyDefaults()
+	j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
+	New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).Pass()
+	got, _ := st.Job(j.ID)
+	st.Start(j.ID, "pc", got.LeaseGen)
+
+	// The hub is down for ten minutes while the PC keeps rendering, then starts again.
+	now = now.Add(10 * time.Minute)
+	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.Pass()
+	if got, _ = st.Job(j.ID); got.State != api.JobRunning || got.Device != "pc" {
+		t.Fatalf("job taken away after a hub restart: %s %s", got.State, got.Device)
+	}
+	// The PC reports in again and keeps the job.
+	now = now.Add(10 * time.Second)
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64", Running: map[string]int64{j.ID: got.LeaseGen}})
+	now = now.Add(LeaseTimeout - time.Second)
+	s.Pass()
+	if got, _ = st.Job(j.ID); got.State != api.JobRunning {
+		t.Fatalf("job lost with heartbeats: %s", got.State)
+	}
+	// A device that does not come back loses its job as usual.
+	now = now.Add(LeaseTimeout + 10*time.Second)
+	s.Pass()
+	if got, _ = st.Job(j.ID); got.State != api.JobQueued {
+		t.Fatalf("job not requeued: %s", got.State)
+	}
+}
+
 func TestLoopUnassignsUnpickedJobs(t *testing.T) {
 	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
 	defer st.Close()
@@ -130,10 +170,11 @@ func TestLoopUnassignsUnpickedJobs(t *testing.T) {
 	spec.ApplyDefaults()
 	j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
 	st.Assign(j.ID, "pc", 0)
+	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	now = now.Add(PickupTimeout + time.Second)
 	// keep the device alive so only the pickup rule applies
 	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64"})
-	New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).Pass()
+	s.Pass()
 	got, _ := st.Job(j.ID)
 	if got.State != api.JobQueued || got.Attempt != 0 {
 		t.Fatalf("state %s attempt %d", got.State, got.Attempt)
@@ -352,6 +393,31 @@ func TestPassGivesUpWhenDeviceStaysOn(t *testing.T) {
 	New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).Pass()
 	if d, _ := st.Device("pc"); d.Wake.ByHub || st.ShutdownAsked("pc") {
 		t.Fatalf("still waiting for a shutdown that did not come: %+v", d.Wake)
+	}
+}
+
+func TestPassForgetsWakeAfterSwitchOffByHand(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	now := time.Now()
+	st.Now = func() time.Time { return now }
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	mac := "aa:bb:cc:dd:ee:ff"
+	st.SetWake("pc", api.WakeSettings{MAC: &mac})
+	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	st.MarkWoken("pc")
+	// Still booting: the hub keeps waiting for it.
+	now = now.Add(time.Minute)
+	s.Pass()
+	if d, _ := st.Device("pc"); !d.Wake.ByHub {
+		t.Fatal("forgot the wake while the device boots")
+	}
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64"})
+	// Someone switches it off by hand.
+	now = now.Add(store.OnlineAfter + time.Second)
+	s.Pass()
+	if d, _ := st.Device("pc"); d.Wake.ByHub {
+		t.Fatal("a device switched off by hand still counts as woken by the hub")
 	}
 }
 

@@ -115,3 +115,22 @@ func TestGC(t *testing.T) {
 		t.Fatal("path traversal id accepted")
 	}
 }
+
+func TestUploadKeepsDiskFree(t *testing.T) {
+	s, err := New(t.TempDir(), 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.MinFree = 1000
+	s.DiskFree = func(string) (uint64, bool) { return 1500, true }
+	if _, _, err := s.Put(strings.NewReader("small"), "", 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Put(strings.NewReader(strings.Repeat("x", 600)), "", 600); !errors.Is(err, ErrDiskFull) {
+		t.Fatalf("err %v", err)
+	}
+	// The reservation was given back.
+	if _, _, err := s.Put(strings.NewReader("again"), "", 5); err != nil {
+		t.Fatal(err)
+	}
+}

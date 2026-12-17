@@ -154,7 +154,7 @@ func (s *Server) storeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, api.ErrCodeConflict, err.Error())
 	case errors.Is(err, store.ErrCodeInvalid):
 		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, err.Error())
-	case errors.Is(err, blobs.ErrQuota):
+	case errors.Is(err, blobs.ErrQuota), errors.Is(err, blobs.ErrDiskFull):
 		writeError(w, http.StatusInsufficientStorage, api.ErrCodeQuota, err.Error())
 	default:
 		s.Log.Error("request failed", "err", err)

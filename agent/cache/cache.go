@@ -109,7 +109,10 @@ func (c *Cache) Limit() int64 { return c.limit }
 
 // Enforce evicts least recently used unlocked buckets until usage is under the limit. Buckets in
 // use are never touched, so usage can stay above the limit while jobs run.
-func (c *Cache) Enforce() (freed int64, err error) {
+func (c *Cache) Enforce() (freed int64, err error) { return c.TrimTo(c.limit) }
+
+// TrimTo evicts least recently used unlocked buckets until usage is at most target.
+func (c *Cache) TrimTo(target int64) (freed int64, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var total int64
@@ -120,7 +123,7 @@ func (c *Cache) Enforce() (freed int64, err error) {
 	}
 	sort.Slice(keys, func(i, j int) bool { return c.used[keys[i]].Before(c.used[keys[j]]) })
 	for _, k := range keys {
-		if total <= c.limit {
+		if total <= target {
 			break
 		}
 		if c.locks[k] > 0 {

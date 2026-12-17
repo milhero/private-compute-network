@@ -391,8 +391,10 @@ type Health struct {
 	Version   string `json:"version"`
 	BlobsUsed Bytes  `json:"blobs_used"`
 	BlobQuota Bytes  `json:"blob_quota"`
-	Queued    int    `json:"queued"`
-	Running   int    `json:"running"`
+	// DiskFree is the free space where the hub keeps its data, when known.
+	DiskFree Bytes `json:"disk_free,omitempty"`
+	Queued   int   `json:"queued"`
+	Running  int   `json:"running"`
 }
 
 // APIError is the body of every non-2xx response.

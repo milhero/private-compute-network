@@ -146,13 +146,26 @@ type Scheduler struct {
 	// WakeDevice sends the wake signal to a sleeping device; nil disables waking.
 	WakeDevice func(name, reason string)
 
+	// started is when this hub process began. Heartbeats and pickups that fell into the time the
+	// hub was down count from here, so a restart does not take running jobs away from devices that
+	// kept working on them.
+	started time.Time
+
 	bwMu    sync.Mutex
 	bwCache map[string]bwEntry
 }
 
 // New creates a scheduler.
 func New(s *store.Store, n Notifier, log *slog.Logger) *Scheduler {
-	return &Scheduler{Store: s, Notify: n, Log: log, Wake: make(chan struct{}, 1)}
+	return &Scheduler{Store: s, Notify: n, Log: log, Wake: make(chan struct{}, 1), started: s.Now()}
+}
+
+// since is the time from t to now, counting from the hub's start at most.
+func (s *Scheduler) since(now, t time.Time) time.Duration {
+	if t.Before(s.started) {
+		t = s.started
+	}
+	return now.Sub(t)
 }
 
 // Kick asks for an immediate pass without blocking.
@@ -204,12 +217,12 @@ func (s *Scheduler) Pass() error {
 			queued = append(queued, j)
 			continue
 		case api.JobAssigned:
-			if now.Sub(j.Assigned) > PickupTimeout {
+			if s.since(now, j.Assigned) > PickupTimeout {
 				s.apply(s.Store.Unassign(j.ID))
 				continue
 			}
 		}
-		if d, ok := byName[j.Device]; !ok || now.Sub(d.LastSeen) > LeaseTimeout {
+		if d, ok := byName[j.Device]; !ok || s.since(now, d.LastSeen) > LeaseTimeout {
 			s.apply(s.Store.Requeue(j.ID, "device "+j.Device+" stopped responding"))
 			continue
 		}
@@ -365,8 +378,12 @@ func (s *Scheduler) power(devices []api.Device, usage map[string]Usage, wanted m
 		}
 		asked := !w.ShutdownAt.IsZero()
 		if !d.Online {
+			// Once a woken device has been up and is gone again (shut down on request, by hand
+			// or by a power cut), the hub forgets that it woke it: switched on by hand later, it
+			// must not be shut down as idle.
+			gone := d.LastSeen.After(w.LastWake) && s.since(now, d.LastSeen) > store.OnlineAfter
 			neverCame := now.Sub(w.LastWake) > store.MaxBoot && d.LastSeen.Before(w.LastWake)
-			if (asked && now.Sub(d.LastSeen) > store.OnlineAfter) || neverCame {
+			if gone || neverCame {
 				if err := s.Store.ClearWoken(d.Name); err != nil {
 					s.Log.Error("clear woken", "device", d.Name, "err", err)
 				}
