@@ -63,7 +63,33 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 `deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
 firewall) without the tunnel. Enroll as above.
 
-## 5. Checking
+## 5. Mac (Apple container)
+
+Needs Apple silicon, macOS 26 or later and [Apple container](https://github.com/apple/container/releases)
+installed and started (`container system start`). Every job runs in its own small virtual machine.
+Run the installer as your own user; it asks for the admin password for the system parts:
+
+```sh
+deploy/macos/install-agent.sh --bin dist/darwin-arm64
+```
+
+It installs `pcn` and `pcn-agent` to `/usr/local/bin`, adds the pf anchor `com.apple/pcn` (kept loaded
+by the LaunchDaemon `pcn.isolation`) and the LaunchAgent `pcn.agent`. The anchor blocks the job
+networks from every private address and from the Mac itself, which includes the Mac's own DNS
+forwarder, so enroll with public resolvers for jobs and a home address that jobs must not reach:
+
+```sh
+pcn-agent enroll --hub https://HUB:7443 --name mac --code CODE --ca sha256:... \
+  --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pcn.agent.plist
+pcn-agent check
+```
+
+The Mac needs arm64 toolboxes: `ENGINE=container images/build.sh base`, then `node` (see
+`images/README.md`). A Mac reaching home through a WireGuard tunnel needs the hub's address as a /32
+in the tunnel's `AllowedIPs`, because other networks often use the same 192.168.178.0/24 range.
+
+## 6. Checking
 
 ```sh
 pcn doctor            # identity, hub, container runtime
@@ -84,3 +110,4 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
 | job networks | 10.213.0.0/16, one /24 per job | `--pool` and `network_pool` in `agent.yml` |
 | local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |
+| job networks on a Mac (IPv6) | fd00:7063:6e00::/48, one /64 per job | `--pool6` and `network_pool_v6` in `agent.yml` |

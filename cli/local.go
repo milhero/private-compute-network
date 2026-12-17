@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -26,11 +25,14 @@ import (
 // that was queued on the hub before it became unreachable; it is cancelled once the hub is back.
 func (a *App) runLocal(ctx context.Context, p *project, spec api.JobSpec, snapPath string, info snapshot.Info, o runOptions, logOut io.Writer, remoteID string) (api.Job, error) {
 	cfg := a.agentConfig()
-	pool, err := netip.ParsePrefix(cfg.NetworkPool)
+	tmp := filepath.Join(a.Paths.Data, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return api.Job{}, err
+	}
+	rt, err := a.NewRuntime(cfg, tmp)
 	if err != nil {
 		return api.Job{}, err
 	}
-	rt := a.NewRuntime(pool)
 	if err := rt.Ready(ctx); err != nil {
 		return api.Job{}, fmt.Errorf("cannot run locally, %s is not ready: %w", rt.Name(), err)
 	}
@@ -54,7 +56,7 @@ func (a *App) runLocal(ctx context.Context, p *project, spec api.JobSpec, snapPa
 	if goruntime.GOOS == "linux" {
 		user = strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
 	}
-	r := &runner.Runner{RT: rt, Cache: ch, JobsDir: filepath.Join(a.Paths.Data, "local-jobs"), User: user}
+	r := &runner.Runner{RT: rt, Cache: ch, JobsDir: filepath.Join(a.Paths.Data, "local-jobs"), User: user, DNS: cfg.DNS}
 	// This is the user's own machine running the user's own code, as it would without pcn.
 	r.SetIsolated(true)
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {

@@ -49,3 +49,30 @@ func TestClientIdentityMissing(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestAgentRuntimeAndDNS(t *testing.T) {
+	a := AgentDefaults()
+	a.Hub = "https://hub:7443"
+	a.Runtime = "apple"
+	if err := a.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	a.Runtime = "podman"
+	if err := a.Validate(); err == nil {
+		t.Fatal("unknown runtime accepted")
+	}
+	a.Runtime = "docker"
+	a.DNS = []string{"192.168.178.1"}
+	if err := a.Validate(); err == nil {
+		t.Fatal("private resolver accepted; jobs could not reach it anyway")
+	}
+	a.DNS = []string{"9.9.9.9", "2620:fe::fe"}
+	if err := a.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	a.Runtime = "apple"
+	a.NetworkPoolV6 = "2001:db8::/48"
+	if err := a.Validate(); err == nil {
+		t.Fatal("public IPv6 pool accepted")
+	}
+}

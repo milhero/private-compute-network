@@ -36,6 +36,8 @@ type RunSpec struct {
 	GPU     bool
 	Network string
 	Tmpfs   []string
+	// DNS replaces the engine's resolvers, for devices whose own resolver is on a blocked network.
+	DNS []string
 }
 
 // ServiceSpec describes a helper container next to the job.
@@ -48,6 +50,7 @@ type ServiceSpec struct {
 	Tmpfs   []string
 	Memory  int64
 	Network string
+	DNS     []string
 }
 
 // Network is a private per-job network.

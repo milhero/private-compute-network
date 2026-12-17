@@ -17,6 +17,8 @@ images/build.sh node 2026.12.17          # builds on base 2026.12.17
 pcn toolbox publish node 2026.12.17 amd64 images/dist/node-2026.12.17-amd64.tar.zst
 ```
 
+On a Mac, `ENGINE=container images/build.sh base` builds the arm64 toolbox with Apple container.
+
 `images/build.sh node --local` only tags `pcn-toolbox/node:local`, which `pcn run --local` prefers on
 this machine.
 

@@ -103,3 +103,35 @@ func TestSweepOnlyTouchesLabelledObjects(t *testing.T) {
 		}
 	}
 }
+
+func TestRunSendsJobErrorsToTheLog(t *testing.T) {
+	d := &Docker{Pool: netip.MustParsePrefix("10.213.0.0/16")}
+	var logsCombined bool
+	d.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		switch args[0] {
+		case "run":
+			io.WriteString(stdout, "cid\n")
+		case "logs":
+			_, logsCombined = stdout.(Combined)
+		case "wait":
+			io.WriteString(stdout, "0\n")
+		}
+		return nil
+	}
+	if _, err := d.Run(context.Background(), RunSpec{JobID: "j", Image: "img", Network: "n"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !logsCombined {
+		t.Fatal("job stderr is not sent to the log")
+	}
+}
+
+func TestCombinedExecutorCapturesStderr(t *testing.T) {
+	var out strings.Builder
+	if err := runCLI(context.Background(), "sh", nil, Combined{&out}, "-c", "echo out; echo err >&2"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "out") || !strings.Contains(out.String(), "err") {
+		t.Fatalf("got %q", out.String())
+	}
+}

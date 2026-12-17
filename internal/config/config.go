@@ -105,8 +105,15 @@ type Agent struct {
 	CacheLimit api.Bytes `yaml:"cache_limit"`
 	// DataDir overrides where job folders and caches live.
 	DataDir string `yaml:"data_dir,omitempty"`
+	// Runtime is the container engine: "docker" (Linux, WSL2) or "apple" (Apple container on macOS).
+	Runtime string `yaml:"runtime"`
 	// NetworkPool is the IPv4 range job networks are cut from; the firewall rules use the same range.
 	NetworkPool string `yaml:"network_pool"`
+	// NetworkPoolV6 is the IPv6 range for Apple container networks; the pf anchor blocks all of it.
+	NetworkPoolV6 string `yaml:"network_pool_v6,omitempty"`
+	// DNS replaces the resolvers inside job containers. Needed where the device's own resolver sits
+	// on a private network that the isolation rules block (a router, a Pi-hole, the Mac itself).
+	DNS []string `yaml:"dns,omitempty"`
 	// ProbeImage and ProbeTargets drive the isolation check. The hub address is always probed.
 	ProbeImage   string   `yaml:"probe_image"`
 	ProbeTargets []string `yaml:"probe_targets,omitempty"`
@@ -123,13 +130,22 @@ func AgentDefaults() Agent {
 		cpus = 1
 	}
 	return Agent{
-		Limits:      api.Limits{MaxJobs: 1, CPUs: cpus, Memory: 4 * api.GiB},
-		CacheLimit:  20 * api.GiB,
-		NetworkPool: "10.213.0.0/16",
-		ProbeImage:  "busybox:1.37",
-		LocalAPI:    "127.0.0.1:7444",
-		Heartbeat:   api.Duration(10 * time.Second),
+		Limits:        api.Limits{MaxJobs: 1, CPUs: cpus, Memory: 4 * api.GiB},
+		CacheLimit:    20 * api.GiB,
+		Runtime:       defaultRuntime(),
+		NetworkPool:   "10.213.0.0/16",
+		NetworkPoolV6: "fd00:7063:6e00::/48",
+		ProbeImage:    "busybox:1.37",
+		LocalAPI:      "127.0.0.1:7444",
+		Heartbeat:     api.Duration(10 * time.Second),
 	}
+}
+
+func defaultRuntime() string {
+	if goruntime.GOOS == "darwin" {
+		return "apple"
+	}
+	return "docker"
 }
 
 // LoadAgent reads agent.yml from dir and applies defaults.
@@ -157,6 +173,22 @@ func (a Agent) Validate() error {
 	}
 	if p, err := netip.ParsePrefix(a.NetworkPool); err != nil || !p.Addr().Is4() || p.Bits() > 24 || !p.Addr().IsPrivate() {
 		errs = append(errs, fmt.Errorf("network_pool must be a private IPv4 range of /24 or larger, got %q", a.NetworkPool))
+	}
+	if a.Runtime != "docker" && a.Runtime != "apple" {
+		errs = append(errs, fmt.Errorf("runtime must be docker or apple, got %q", a.Runtime))
+	}
+	if a.Runtime == "apple" && a.Limits.GPU {
+		errs = append(errs, errors.New("Apple container cannot pass a GPU to jobs; set limits.gpu to false"))
+	}
+	if a.Runtime == "apple" {
+		if p, err := netip.ParsePrefix(a.NetworkPoolV6); err != nil || !p.Addr().Is6() || p.Bits() > 48 || !p.Addr().IsPrivate() {
+			errs = append(errs, fmt.Errorf("network_pool_v6 must be a private IPv6 range of /48 or larger, got %q", a.NetworkPoolV6))
+		}
+	}
+	for _, d := range a.DNS {
+		if ip, err := netip.ParseAddr(d); err != nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+			errs = append(errs, fmt.Errorf("dns entries must be public IP addresses, got %q", d))
+		}
 	}
 	if a.Heartbeat.D() < time.Second {
 		errs = append(errs, errors.New("heartbeat must be at least 1s"))

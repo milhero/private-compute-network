@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -51,7 +50,7 @@ func main() {
 
 func enrollCmd() *cobra.Command {
 	var hub, name, code, ca string
-	var tags []string
+	var tags, dns, probes []string
 	cmd := &cobra.Command{
 		Use:   "enroll",
 		Short: "Join the hub with a one-time code from 'pcn-hub code'",
@@ -88,6 +87,15 @@ func enrollCmd() *cobra.Command {
 			if len(tags) > 0 {
 				cfg.Tags = tags
 			}
+			if len(dns) > 0 {
+				cfg.DNS = dns
+			}
+			if len(probes) > 0 {
+				cfg.ProbeTargets = probes
+			}
+			if err := cfg.Validate(); err != nil {
+				return fmt.Errorf("settings: %w", err)
+			}
 			if err := config.SaveAgent(p.Config, cfg); err != nil {
 				return err
 			}
@@ -100,6 +108,8 @@ func enrollCmd() *cobra.Command {
 	cmd.Flags().StringVar(&code, "code", "", "one-time code")
 	cmd.Flags().StringVar(&ca, "ca", "", "hub CA fingerprint (sha256:...)")
 	cmd.Flags().StringSliceVar(&tags, "tag", nil, "device tags: vps, away")
+	cmd.Flags().StringSliceVar(&dns, "dns", nil, "public resolvers for job containers, when this device's own resolver is on a private network")
+	cmd.Flags().StringSliceVar(&probes, "probe-target", nil, "host:port on the home network that jobs must not reach (checked regularly)")
 	for _, f := range []string{"hub", "name", "code", "ca"} {
 		cmd.MarkFlagRequired(f)
 	}
@@ -133,7 +143,11 @@ func load() (*setup, error) {
 	if err != nil {
 		return nil, fmt.Errorf("not enrolled? %w", err)
 	}
-	pool, err := netip.ParsePrefix(cfg.NetworkPool)
+	tmp := filepath.Join(p.Data, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return nil, err
+	}
+	rt, err := runtime.New(cfg, tmp)
 	if err != nil {
 		return nil, err
 	}
@@ -150,10 +164,11 @@ func load() (*setup, error) {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	r := &runner.Runner{
-		RT:      runtime.NewDocker(pool),
+		RT:      rt,
 		Cache:   ch,
 		JobsDir: filepath.Join(p.Data, "jobs"),
 		User:    user,
+		DNS:     cfg.DNS,
 		Log:     log,
 	}
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {

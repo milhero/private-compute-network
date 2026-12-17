@@ -14,8 +14,37 @@ import (
 	"time"
 )
 
-// Executor runs the engine's command line tool. Tests replace it.
+// Executor runs the engine's command line tool. Tests replace it. The tool's error output is kept
+// for the returned error, unless stdout is a Combined writer, which receives both streams.
 type Executor func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error
+
+// Combined asks an Executor to send the tool's error output to the same writer as its output. Job
+// logs need this: test runners print failures on stderr.
+type Combined struct{ io.Writer }
+
+// runCLI runs an engine binary for an Executor.
+func runCLI(ctx context.Context, binary string, stdin io.Reader, stdout io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Stdin = stdin
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
+	cmd.Stderr = &stderr
+	if c, ok := stdout.(Combined); ok {
+		cmd.Stdout = c.Writer
+		cmd.Stderr = c.Writer
+	}
+	if stdout == nil {
+		cmd.Stdout = io.Discard
+	}
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return &CLIError{Args: args, Code: ee.ExitCode(), Stderr: strings.TrimSpace(stderr.String())}
+		}
+		return err
+	}
+	return nil
+}
 
 // Docker drives the docker CLI. Using the CLI rather than the API library keeps the agent small and
 // independent of the daemon's API version, and matches how the Apple container adapter works.
@@ -35,22 +64,7 @@ func NewDocker(pool netip.Prefix) *Docker {
 }
 
 func (d *Docker) execCLI(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, d.Binary, args...)
-	cmd.Stdin = stdin
-	var stderr bytes.Buffer
-	cmd.Stdout = stdout
-	cmd.Stderr = &stderr
-	if stdout == nil {
-		cmd.Stdout = io.Discard
-	}
-	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return &CLIError{Args: args, Code: ee.ExitCode(), Stderr: strings.TrimSpace(stderr.String())}
-		}
-		return err
-	}
-	return nil
+	return runCLI(ctx, d.Binary, stdin, stdout, args...)
 }
 
 // CLIError is a failed engine command.
@@ -148,6 +162,9 @@ func ServiceArgs(s ServiceSpec) []string {
 	for _, t := range s.Tmpfs {
 		args = append(args, "--tmpfs", t)
 	}
+	for _, ip := range s.DNS {
+		args = append(args, "--dns", ip)
+	}
 	if s.EnvFile != "" {
 		args = append(args, "--env-file", s.EnvFile)
 	}
@@ -219,6 +236,9 @@ func RunArgs(s RunSpec) []string {
 		}
 		args = append(args, "--mount", spec)
 	}
+	for _, ip := range s.DNS {
+		args = append(args, "--dns", ip)
+	}
 	if s.EnvFile != "" {
 		args = append(args, "--env-file", s.EnvFile)
 	}
@@ -241,7 +261,7 @@ func (d *Docker) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error)
 	defer stopLogs()
 	go func() {
 		defer close(logsDone)
-		_ = d.CLI(logCtx, nil, out, "logs", "--follow", id)
+		_ = d.CLI(logCtx, nil, Combined{out}, "logs", "--follow", id)
 	}()
 	waitCh := make(chan struct {
 		code int

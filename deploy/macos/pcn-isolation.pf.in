@@ -1,0 +1,19 @@
+# pcn: keeps job containers (Apple container virtual machines) away from everything but the
+# internet. No private or local address, not this Mac itself, not the tunnel home, no mail ports.
+# Loaded into the anchor com.apple/pcn, which the stock /etc/pf.conf already evaluates, so that
+# file stays untouched.
+#
+# @POOL@ and @POOL6@ are network_pool and network_pool_v6 from agent.yml.
+
+table <pcn_blocked> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, \
+	172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, \
+	203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 }
+
+# Not this Mac, under any of its addresses, including each job network's gateway.
+block in quick inet from @POOL@ to (self)
+# Job networks get IPv6 prefixes only so that nothing else is assigned; none of it is used.
+block in quick inet6 from @POOL6@ to any
+# A job may talk to its own helper services on its own network.
+@SAME_NETWORK@
+block in quick inet from @POOL@ to <pcn_blocked>
+block in quick inet proto { tcp, udp } from @POOL@ to any port { 25, 465, 587 }

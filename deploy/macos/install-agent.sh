@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Installs the pcn agent on a Mac with Apple silicon and macOS 26 or later. Run it as the user the
+# agent should run as (not with sudo); it asks for the admin password for the system parts:
+#   - pcn and pcn-agent go to /usr/local/bin
+#   - the pf anchor com.apple/pcn keeps job containers off private networks and off this Mac;
+#     a LaunchDaemon (pcn.isolation) loads it at boot and every minute after
+#   - a LaunchAgent (pcn.agent) runs the agent while the user is logged in
+# Apple container (https://github.com/apple/container) must be installed and started first.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+bin="" pool="10.213.0.0/16" pool6="fd00:7063:6e00::/48" prefix="/usr/local/bin" dry=false
+
+usage() {
+	cat <<USAGE
+usage: $0 --bin DIR [--pool CIDR] [--pool6 CIDR] [--dry-run]
+  --bin DIR     folder with pcn and pcn-agent built for darwin/arm64
+  --pool CIDR   IPv4 range for job networks, /16 to /24 (default $pool); must match agent.yml
+  --pool6 CIDR  IPv6 range for job networks (default $pool6); must match agent.yml
+  --dry-run     show what would be done
+USAGE
+	exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--bin) bin="$2"; shift 2 ;;
+		--pool) pool="$2"; shift 2 ;;
+		--pool6) pool6="$2"; shift 2 ;;
+		--dry-run) dry=true; shift ;;
+		*) usage ;;
+	esac
+done
+[[ -n "$bin" ]] || usage
+[[ "$(id -u)" != 0 ]] || { echo "run this as your own user, not with sudo" >&2; exit 1; }
+
+run() {
+	if $dry; then echo "would run: $*"; else "$@"; fi
+}
+# put FILE MODE: writes stdin to a root-owned file.
+put() {
+	local tmp
+	tmp="$(mktemp)"
+	cat > "$tmp"
+	if $dry; then
+		echo "would write $1:"
+		sed 's/^/    /' "$tmp"
+	else
+		sudo install -m "$2" -o root -g wheel "$tmp" "$1"
+	fi
+	rm -f "$tmp"
+}
+
+echo "== 0. checks"
+[[ "$(uname -m)" == arm64 ]] || { echo "Apple container needs Apple silicon" >&2; exit 1; }
+major="$(sw_vers -productVersion | cut -d. -f1)"
+(( major >= 26 )) || { echo "macOS 26 or later is needed for job networks (found $(sw_vers -productVersion))" >&2; exit 1; }
+for b in pcn pcn-agent; do
+	[[ -x "$bin/$b" ]] || { echo "$bin/$b missing" >&2; exit 1; }
+	file "$bin/$b" | grep -q "Mach-O 64-bit executable arm64" || { echo "$bin/$b is not a macOS arm64 binary" >&2; exit 1; }
+done
+if ! command -v container >/dev/null; then
+	echo "Apple container is not installed; get the signed installer from https://github.com/apple/container/releases" >&2
+	exit 1
+fi
+if ! container system status >/dev/null 2>&1; then
+	echo "Apple container is not running; start it with: container system start" >&2
+	exit 1
+fi
+if [[ ! "$pool" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)/([0-9]+)$ ]]; then
+	echo "--pool must look like 10.213.0.0/16" >&2
+	exit 1
+fi
+o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" bits="${BASH_REMATCH[5]}"
+(( bits >= 16 && bits <= 24 )) || { echo "--pool must be between /16 and /24" >&2; exit 1; }
+echo "ok: macOS $(sw_vers -productVersion), $(container --version 2>/dev/null | head -1)"
+
+echo "== 1. programs"
+run sudo install -d -m 0755 "$prefix"
+for b in pcn pcn-agent; do
+	run sudo install -m 0755 -o root -g wheel "$bin/$b" "$prefix/$b"
+done
+
+echo "== 2. network isolation"
+# One pass rule per /24, so a job reaches its own services but no other job's network.
+same=""
+count=$(( 1 << (24 - bits) ))
+for (( i = 0; i < count; i++ )); do
+	net="$o1.$o2.$(( (o3 & ~(count - 1)) + i )).0/24"
+	same+="pass in quick inet from $net to $net"$'\n'
+done
+anchor="$(sed -e "s|@POOL@|$pool|g" -e "s|@POOL6@|$pool6|g" "$here/pcn-isolation.pf.in")"
+anchor="${anchor/@SAME_NETWORK@/${same%$'\n'}}"
+if ! $dry; then
+	tmp="$(mktemp)"
+	printf '%s\n' "$anchor" > "$tmp"
+	sudo pfctl -n -a com.apple/pcn -f "$tmp" 2>&1 | grep -v ALTQ || true
+	rm -f "$tmp"
+fi
+printf '%s\n' "$anchor" | put /etc/pf.anchors/pcn 0644
+put /Library/LaunchDaemons/pcn.isolation.plist 0644 < "$here/pcn.isolation.plist"
+run sudo launchctl bootout system/pcn.isolation 2>/dev/null || true
+run sudo launchctl bootstrap system /Library/LaunchDaemons/pcn.isolation.plist
+
+echo "== 3. agent service"
+agents="$HOME/Library/LaunchAgents"
+logs="$HOME/Library/Logs"
+plist="$agents/pcn.agent.plist"
+content="$(sed -e "s|@BIN@|$prefix|g" -e "s|@LOG@|$logs/pcn-agent.log|g" "$here/pcn.agent.plist.in")"
+if $dry; then
+	echo "would write $plist"
+else
+	mkdir -p "$agents" "$logs"
+	printf '%s\n' "$content" > "$plist"
+fi
+conf="$HOME/Library/Application Support/pcn/config/agent.yml"
+if [[ -f "$conf" ]]; then
+	run launchctl bootout "gui/$(id -u)/pcn.agent" 2>/dev/null || true
+	run launchctl bootstrap "gui/$(id -u)" "$plist"
+	echo "agent (re)started; check with: pcn-agent check"
+else
+	cat <<NEXT
+Not enrolled yet. On the hub: pcn-hub code --name <device> --roles agent
+Then here, with your router or Pi-hole address as probe target and public resolvers for jobs:
+  pcn-agent enroll --hub URL --name NAME --code CODE --ca FINGERPRINT \\
+    --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
+  launchctl bootstrap gui/\$(id -u) "$plist"
+NEXT
+fi
+echo "== done"

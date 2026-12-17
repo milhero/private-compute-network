@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -362,8 +363,10 @@ func (a *App) doctorCmd() *cobra.Command {
 				}
 			}
 			cfg := a.agentConfig()
-			rt := a.NewRuntime(mustPrefix(cfg.NetworkPool))
-			if err := rt.Ready(ctx); err != nil {
+			rt, err := a.NewRuntime(cfg, filepath.Join(a.Paths.Data, "tmp"))
+			if err != nil {
+				report("runtime", err.Error(), false)
+			} else if err := rt.Ready(ctx); err != nil {
 				report("runtime", rt.Name()+" not ready, local runs are not possible: "+err.Error(), false)
 			} else {
 				report("runtime", rt.Name()+" ok", true)

@@ -47,6 +47,8 @@ type Runner struct {
 	JobsDir string
 	// User is the uid:gid jobs run as, so files in the job directory stay owned by the agent.
 	User string
+	// DNS replaces the engine's resolvers in job and service containers.
+	DNS []string
 	// MaxSnapshot and MaxResult bound unpacked snapshots and collected outputs.
 	MaxSnapshot int64
 	MaxResult   int64
@@ -225,6 +227,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		GPU:     spec.Resources.GPU,
 		Network: netw.Name,
 		Tmpfs:   []string{"/tmp:rw,exec,nosuid,nodev"},
+		DNS:     r.DNS,
 	}, logs)
 	res.Timings.Run = api.Duration(time.Since(t2))
 
@@ -372,7 +375,7 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 			mem = int64(api.GiB)
 		}
 		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Name: name, Image: svc.Image, Command: svc.Command,
-			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, Network: network})
+			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, Network: network, DNS: r.DNS})
 		if err != nil {
 			return fmt.Errorf("service %s: %w", name, err)
 		}

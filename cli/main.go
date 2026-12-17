@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -52,7 +51,7 @@ type App struct {
 	// HubGrace is how long the hub may be unreachable while waiting before pcn runs the job locally.
 	HubGrace time.Duration
 	// NewRuntime gives the container runtime for local runs.
-	NewRuntime func(pool netip.Prefix) runtime.Runtime
+	NewRuntime func(cfg config.Agent, tempDir string) (runtime.Runtime, error)
 }
 
 func defaultApp() (*App, error) {
@@ -67,7 +66,7 @@ func defaultApp() (*App, error) {
 	return &App{
 		Out: os.Stdout, Err: os.Stderr, In: os.Stdin, Dir: dir, Paths: p,
 		HubGrace:   60 * time.Second,
-		NewRuntime: func(pool netip.Prefix) runtime.Runtime { return runtime.NewDocker(pool) },
+		NewRuntime: runtime.New,
 	}, nil
 }
 

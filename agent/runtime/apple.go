@@ -1,0 +1,389 @@
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"math"
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Apple drives Apple's container tool on macOS. Every container is a small virtual machine with its
+// own kernel, so containers share nothing with the Mac but the mounted folders. Network rules come
+// from a pf anchor on the Mac (deploy/macos), which blocks Pool and Pool6 from private addresses.
+type Apple struct {
+	Binary string
+	// Pool and Pool6 are the ranges job networks are cut from: one /24 and one /64 per job.
+	Pool  netip.Prefix
+	Pool6 netip.Prefix
+	// TempDir holds image archives while they are loaded; the tool reads them from a file.
+	TempDir string
+	CLI     Executor
+}
+
+// NewApple returns an adapter using the container binary on PATH.
+func NewApple(pool, pool6 netip.Prefix, tempDir string) *Apple {
+	a := &Apple{Binary: "container", Pool: pool, Pool6: pool6, TempDir: tempDir}
+	a.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		return runCLI(ctx, a.Binary, stdin, stdout, args...)
+	}
+	return a
+}
+
+func (a *Apple) out(ctx context.Context, args ...string) (string, error) {
+	var buf bytes.Buffer
+	err := a.CLI(ctx, nil, &buf, args...)
+	return strings.TrimSpace(buf.String()), err
+}
+
+func (a *Apple) Name() string { return "apple-container" }
+
+func (a *Apple) Ready(ctx context.Context) error {
+	_, err := a.out(ctx, "system", "status")
+	return err
+}
+
+func (a *Apple) HasImage(ctx context.Context, ref string) bool {
+	return a.CLI(ctx, nil, nil, "image", "inspect", ref) == nil
+}
+
+func (a *Apple) PullImage(ctx context.Context, ref string) error {
+	if err := checkImage(ref); err != nil {
+		return err
+	}
+	return a.CLI(ctx, nil, nil, "image", "pull", "--progress", "none", ref)
+}
+
+// LoadImage copies the archive to a private file first: the tool only loads from a path.
+func (a *Apple) LoadImage(ctx context.Context, r io.Reader) error {
+	f, err := os.CreateTemp(a.TempDir, "image-*.tar")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := io.Copy(f, r); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return a.CLI(ctx, nil, nil, "image", "load", "--input", f.Name())
+}
+
+// CreateNetwork picks a free /24 (and /64) from the pools, starting at a position derived from the
+// job ID. An internal network is host-only; the pf anchor still keeps it away from the Mac itself.
+func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error) {
+	if !a.Pool.Addr().Is4() || a.Pool.Bits() > 24 {
+		return Network{}, fmt.Errorf("network pool %s must be IPv4 and at least /24", a.Pool)
+	}
+	if !a.Pool6.Addr().Is6() || a.Pool6.Bits() > 64 {
+		return Network{}, fmt.Errorf("IPv6 network pool %s must be at least /64", a.Pool6)
+	}
+	count := 1 << (24 - a.Pool.Bits())
+	h := fnv.New32a()
+	h.Write([]byte(jobID))
+	start := int(h.Sum32()) % count
+	name := "pcn-" + jobID
+	var lastErr error
+	for i := 0; i < count && i < 64; i++ {
+		n := (start + i) % count
+		subnet := nthSubnet(a.Pool, n)
+		args := []string{"network", "create", "--subnet", subnet.String(), "--subnet-v6", nthSubnet6(a.Pool6, n).String()}
+		args = append(args, labels(jobID)...)
+		if internal {
+			args = append(args, "--internal")
+		}
+		args = append(args, name)
+		err := a.CLI(ctx, nil, nil, args...)
+		if err == nil {
+			return Network{Name: name, Subnet: subnet.String()}, nil
+		}
+		lastErr = err
+		var ce *CLIError
+		if !errors.As(err, &ce) || !subnetTaken(ce.Stderr) {
+			return Network{}, err
+		}
+	}
+	return Network{}, fmt.Errorf("no free subnet in %s: %w", a.Pool, lastErr)
+}
+
+func subnetTaken(msg string) bool {
+	m := strings.ToLower(msg)
+	return strings.Contains(m, "overlap") || strings.Contains(m, "in use") || strings.Contains(m, "conflict")
+}
+
+// nthSubnet6 returns the n-th /64 of pool.
+func nthSubnet6(pool netip.Prefix, n int) netip.Prefix {
+	b := pool.Masked().Addr().As16()
+	v := uint64(b[0])<<56 | uint64(b[1])<<48 | uint64(b[2])<<40 | uint64(b[3])<<32 |
+		uint64(b[4])<<24 | uint64(b[5])<<16 | uint64(b[6])<<8 | uint64(b[7])
+	v += uint64(n)
+	for i := 0; i < 8; i++ {
+		b[i] = byte(v >> (56 - 8*i))
+	}
+	for i := 8; i < 16; i++ {
+		b[i] = 0
+	}
+	return netip.PrefixFrom(netip.AddrFrom16(b), 64)
+}
+
+// appleMemory converts bytes to the tool's MiB notation, rounding up.
+func appleMemory(b int64) string {
+	return strconv.FormatInt((b+(1<<20)-1)>>20, 10) + "M"
+}
+
+// appleCPUs rounds up: each container is a VM with whole virtual CPUs.
+func appleCPUs(c float64) string {
+	return strconv.Itoa(max(1, int(math.Ceil(c))))
+}
+
+// AppleServiceArgs builds the arguments for a helper service.
+func AppleServiceArgs(s ServiceSpec) []string {
+	args := []string{"run", "--detach", "--name", "pcn-" + s.JobID + "-svc-" + s.Name,
+		"--network", s.Network + ",alias=" + s.Name, "--cap-drop", "NET_RAW", "--cpus", "1"}
+	args = append(args, labels(s.JobID)...)
+	if s.Memory > 0 {
+		args = append(args, "--memory", appleMemory(s.Memory))
+	}
+	for _, t := range s.Tmpfs {
+		args = append(args, "--tmpfs", t)
+	}
+	for _, ip := range s.DNS {
+		args = append(args, "--dns", ip)
+	}
+	if s.EnvFile != "" {
+		args = append(args, "--env-file", s.EnvFile)
+	}
+	args = append(args, s.Image)
+	return append(args, s.Command...)
+}
+
+func (a *Apple) StartService(ctx context.Context, s ServiceSpec) (string, error) {
+	if err := checkImage(s.Image); err != nil {
+		return "", err
+	}
+	if _, err := a.out(ctx, AppleServiceArgs(s)...); err != nil {
+		return "", err
+	}
+	return "pcn-" + s.JobID + "-svc-" + s.Name, nil
+}
+
+func (a *Apple) Exec(ctx context.Context, id string, cmd []string) (int, error) {
+	err := a.CLI(ctx, nil, nil, append([]string{"exec", id}, cmd...)...)
+	var ce *CLIError
+	if errors.As(err, &ce) {
+		return ce.Code, nil
+	}
+	if err != nil {
+		return -1, err
+	}
+	return 0, nil
+}
+
+// AppleRunArgs builds the arguments for the main container. The virtual machine always gets explicit
+// CPU and memory limits, because the tool's defaults would otherwise apply.
+func AppleRunArgs(s RunSpec) []string {
+	args := []string{"run", "--name", "pcn-" + s.JobID + "-main", "--network", s.Network,
+		"--cap-drop", "ALL", "--init"}
+	args = append(args, labels(s.JobID)...)
+	if s.User != "" {
+		args = append(args, "--user", s.User)
+	}
+	if s.WorkDir != "" {
+		args = append(args, "--workdir", s.WorkDir)
+	}
+	cpus := s.CPUs
+	if cpus <= 0 {
+		cpus = 1
+	}
+	args = append(args, "--cpus", appleCPUs(cpus))
+	mem := s.Memory
+	if mem <= 0 {
+		mem = 1 << 30
+	}
+	args = append(args, "--memory", appleMemory(mem))
+	pids := s.Pids
+	if pids <= 0 {
+		pids = 4096
+	}
+	args = append(args, "--ulimit", "nproc="+strconv.Itoa(pids))
+	for _, t := range s.Tmpfs {
+		args = append(args, "--tmpfs", t)
+	}
+	for _, m := range s.Mounts {
+		spec := "type=bind,source=" + m.Source + ",target=" + m.Target
+		if m.ReadOnly {
+			spec += ",readonly"
+		}
+		args = append(args, "--mount", spec)
+	}
+	for _, ip := range s.DNS {
+		args = append(args, "--dns", ip)
+	}
+	if s.EnvFile != "" {
+		args = append(args, "--env-file", s.EnvFile)
+	}
+	args = append(args, s.Image)
+	return append(args, s.Command...)
+}
+
+// Run runs the container in the foreground, so the tool's exit code is the job's. When ctx ends the
+// container is killed by name; the tool process is left to notice on its own.
+func (a *Apple) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error) {
+	if err := checkImage(s.Image); err != nil {
+		return -1, err
+	}
+	if s.GPU {
+		return -1, errors.New("GPU jobs are not supported with Apple container")
+	}
+	name := "pcn-" + s.JobID + "-main"
+	done := make(chan error, 1)
+	go func() { done <- a.CLI(context.WithoutCancel(ctx), nil, Combined{out}, AppleRunArgs(s)...) }()
+	select {
+	case err := <-done:
+		var ce *CLIError
+		if errors.As(err, &ce) {
+			return ce.Code, nil
+		}
+		if err != nil {
+			return -1, err
+		}
+		return 0, nil
+	case <-ctx.Done():
+		kctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = a.CLI(kctx, nil, nil, "kill", name)
+		select {
+		case <-done:
+		case <-kctx.Done():
+		}
+		return -1, ctx.Err()
+	}
+}
+
+// managed lists what pcn created for one job, or for every job when jobID is empty. A container
+// counts only when its configuration carries the pcn label, so nothing else is ever deleted.
+func (a *Apple) managed(ctx context.Context, jobID string) (containers, networks []string, err error) {
+	ownContainer := func(name string) bool { return strings.HasPrefix(name, "pcn-") }
+	ownNetwork := ownContainer
+	if jobID != "" {
+		ownContainer = func(name string) bool { return strings.HasPrefix(name, "pcn-"+jobID+"-") }
+		ownNetwork = func(name string) bool { return name == "pcn-"+jobID }
+	}
+	ids, err := a.out(ctx, "list", "--all", "--quiet")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, id := range strings.Fields(ids) {
+		if !ownContainer(id) {
+			continue
+		}
+		info, err := a.out(ctx, "inspect", id)
+		if err != nil || !hasManagedLabel(info) {
+			continue
+		}
+		containers = append(containers, id)
+	}
+	nets, err := a.out(ctx, "network", "list", "--quiet")
+	if err != nil {
+		return containers, nil, err
+	}
+	for _, n := range strings.Fields(nets) {
+		if ownNetwork(n) {
+			networks = append(networks, n)
+		}
+	}
+	return containers, networks, nil
+}
+
+// hasManagedLabel looks for the pcn label anywhere in the inspect output, without depending on the
+// exact layout, which differs between tool versions.
+func hasManagedLabel(inspect string) bool {
+	var v any
+	if json.Unmarshal([]byte(inspect), &v) != nil {
+		return false
+	}
+	var walk func(any) bool
+	walk = func(v any) bool {
+		switch t := v.(type) {
+		case map[string]any:
+			if s, ok := t[LabelManaged].(string); ok && s == "true" {
+				return true
+			}
+			for _, c := range t {
+				if walk(c) {
+					return true
+				}
+			}
+		case []any:
+			for _, c := range t {
+				if walk(c) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(v)
+}
+
+func (a *Apple) remove(ctx context.Context, jobID string) (int, error) {
+	containers, networks, err := a.managed(ctx, jobID)
+	n := 0
+	if len(containers) > 0 {
+		if derr := a.CLI(ctx, nil, nil, append([]string{"delete", "--force"}, containers...)...); derr != nil {
+			return 0, derr
+		}
+		n += len(containers)
+	}
+	if err != nil {
+		return n, err
+	}
+	if len(networks) > 0 {
+		if derr := a.CLI(ctx, nil, nil, append([]string{"network", "delete"}, networks...)...); derr != nil {
+			return n, derr
+		}
+		n += len(networks)
+	}
+	return n, nil
+}
+
+func (a *Apple) RemoveJob(ctx context.Context, jobID string) error {
+	if jobID == "" {
+		return errors.New("empty job ID")
+	}
+	_, err := a.remove(ctx, jobID)
+	return err
+}
+
+func (a *Apple) Sweep(ctx context.Context) (int, error) {
+	return a.remove(ctx, "")
+}
+
+func (a *Apple) ToolboxImages(ctx context.Context) ([]string, error) {
+	out, err := a.out(ctx, "image", "list", "--quiet")
+	if err != nil {
+		return nil, err
+	}
+	var refs []string
+	for _, r := range strings.Fields(out) {
+		r = strings.TrimPrefix(r, "docker.io/")
+		if strings.HasPrefix(r, "pcn-toolbox/") {
+			refs = append(refs, r)
+		}
+	}
+	return refs, nil
+}
+
+func (a *Apple) RemoveImage(ctx context.Context, ref string) error {
+	return a.CLI(ctx, nil, nil, "image", "delete", ref)
+}

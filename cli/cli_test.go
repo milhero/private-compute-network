@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,7 +68,7 @@ func newApp(t *testing.T, repo string) *testApp {
 		Out: out, Err: errb, In: strings.NewReader(""), Dir: repo,
 		Paths:      paths.Paths{Config: filepath.Join(home, "config"), Data: filepath.Join(home, "data")},
 		HubGrace:   time.Second,
-		NewRuntime: func(netip.Prefix) runtime.Runtime { return fake },
+		NewRuntime: func(config.Agent, string) (runtime.Runtime, error) { return fake, nil },
 	}
 	return &testApp{App: a, out: out, err: errb, fake: fake}
 }
