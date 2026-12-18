@@ -52,8 +52,9 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
   checks free disk space there sees only that much. Tests that write large files or want many
   gigabytes free should use a folder in the project instead, for example
   `pytest --basetemp "$PWD/.pytest-tmp"`. `HOME` is `/tmp/home`.
-- The job runs as an unprivileged user named `job` (on Linux devices with the agent's uid), not as
-  root; `/etc/passwd` holds only `root`, `job` and `nobody`.
+- On Linux devices the job runs as an unprivileged user named `job`, with the agent's uid;
+  `/etc/passwd` holds only `root`, `job` and `nobody`. On a Mac it runs as root inside its own
+  virtual machine.
 - `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`; for a job split into
   parts also `PCN_SHARD` (1 to N) and `PCN_SHARDS` (N).
 
