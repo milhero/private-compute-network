@@ -107,6 +107,9 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	if spec.TimeZone == "" {
+		spec.TimeZone = localTimeZone()
+	}
 	specs, err := partSpecs(spec, o.Shards, o.Shard)
 	if err != nil {
 		return nil, err

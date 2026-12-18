@@ -543,3 +543,61 @@ func TestJobUserHasAName(t *testing.T) {
 		t.Fatalf("group:\n%s", group)
 	}
 }
+
+// /tmp lives on disk in the job's folder, so a program that checks free space there sees the
+// device's disk, and large temporary files do not count against the job's memory. HOME exists.
+func TestTmpIsOnDisk(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if len(s.Tmpfs) != 0 {
+			t.Errorf("tmpfs %v", s.Tmpfs)
+		}
+		for _, m := range s.Mounts {
+			if m.Target == "/tmp" {
+				fi, err := os.Stat(filepath.Join(m.Source, "home"))
+				if err != nil || !fi.IsDir() || m.ReadOnly {
+					t.Errorf("home: %v %+v", err, m)
+				}
+				return 0, nil
+			}
+		}
+		t.Error("no /tmp mount")
+		return 0, nil
+	}
+	if res := r.Run(context.Background(), Job{Lease: lease("j-tmp"), Snapshot: archive(t, map[string]string{"a": "b"}), Logs: io.Discard}); res.State != api.JobSucceeded {
+		t.Fatalf("%+v", res)
+	}
+	jobDirGone(t, r, "j-tmp")
+}
+
+// The job runs in the time zone it was submitted with, unless its env sets TZ itself.
+func TestJobTimeZone(t *testing.T) {
+	for _, c := range []struct{ zone, envTZ, want string }{
+		{"Europe/Berlin", "", "TZ=Europe/Berlin"},
+		{"Europe/Berlin", "UTC", "TZ=UTC"},
+		{"", "", ""},
+	} {
+		r, fake := newRunner(t)
+		var env string
+		fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+			b, _ := os.ReadFile(s.EnvFile)
+			env = string(b)
+			return 0, nil
+		}
+		l := lease("j-tz")
+		l.Job.Spec.TimeZone = c.zone
+		if c.envTZ != "" {
+			l.Job.Spec.Env = map[string]string{"TZ": c.envTZ}
+		}
+		r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, map[string]string{"a": "b"}), Logs: io.Discard})
+		got := ""
+		for _, line := range strings.Split(env, "\n") {
+			if strings.HasPrefix(line, "TZ=") {
+				got = line
+			}
+		}
+		if got != c.want {
+			t.Errorf("zone %q env %q: got %q, want %q", c.zone, c.envTZ, got, c.want)
+		}
+	}
+}

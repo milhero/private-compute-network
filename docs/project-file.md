@@ -23,8 +23,9 @@ jobs:
     network: internet        # internet | none                              [internet]
     locality: anywhere       # anywhere | home | vps-only                   [anywhere]
     cache: [pnpm]            # pnpm, npm, maven, gradle, pip, uv, go, playwright
+    time_zone: Europe/Berlin # local time in the job               [the zone of the machine running pcn run]
     env:
-      TZ: Europe/Berlin
+      NODE_OPTIONS: --max-old-space-size=4096
     secrets: [NPM_TOKEN]     # stored with `pcn secret set <project> <name>`
     services:
       db:                    # reachable from the job as host "db"
@@ -48,10 +49,11 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
   usual variables point at it (`npm_config_store_dir`, `PIP_CACHE_DIR`, `GOMODCACHE`, ...).
 - `/run/secrets/<NAME>`: each secret as a file. Single-line secrets are also in the environment as
   `NAME`; multi-line ones as `NAME_FILE`, the path of the file. Secret values are blanked out of the log.
-- `/tmp`: an empty, private scratch area in memory. It counts against `memory`, and a program that
-  checks free disk space there sees only that much. Tests that write large files or want many
-  gigabytes free should use a folder in the project instead, for example
-  `pytest --basetemp "$PWD/.pytest-tmp"`. `HOME` is `/tmp/home`.
+- `/tmp`: an empty, private folder on the device's disk, removed with the job. `HOME` is
+  `/tmp/home`.
+- `TZ`: the job's `time_zone`. Without one in the file, `pcn run` sends the zone of the machine it
+  runs on, so dates and times print as they do in a run there; where that zone cannot be read
+  (Windows), the job runs in UTC. `TZ` in `env` wins over both.
 - On Linux devices the job runs as an unprivileged user named `job`, with the agent's uid;
   `/etc/passwd` holds only `root`, `job` and `nobody`. On a Mac it runs as root inside its own
   virtual machine.

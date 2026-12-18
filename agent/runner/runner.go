@@ -183,8 +183,20 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	if err := r.startServices(ctx, job.ID, dir, spec, netw.Name, status); err != nil {
 		return fail(err)
 	}
-	mounts := []runtime.Mount{{Source: work, Target: WorkDir}}
+	// /tmp is a folder of the job on disk, not memory: programs that check free space there see
+	// the device's disk, and large temporary files do not count against the job's memory.
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o755); err != nil {
+		return fail(err)
+	}
+	if err := os.Chmod(tmp, 0o777|os.ModeSticky); err != nil {
+		return fail(err)
+	}
+	mounts := []runtime.Mount{{Source: work, Target: WorkDir}, {Source: tmp, Target: "/tmp"}}
 	env := map[string]string{}
+	if spec.TimeZone != "" {
+		env["TZ"] = spec.TimeZone
+	}
 	for k, v := range spec.Env {
 		env[k] = v
 	}
@@ -255,7 +267,6 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		Memory:  int64(spec.Resources.Memory),
 		GPU:     r.UsesGPU(spec),
 		Network: netw.Name,
-		Tmpfs:   []string{"/tmp:rw,exec,nosuid,nodev"},
 		DNS:     r.DNS,
 	}, logs)
 	res.Timings.Run = api.Duration(time.Since(t2))

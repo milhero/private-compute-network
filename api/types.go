@@ -113,6 +113,9 @@ type JobSpec struct {
 	Arch       []string           `json:"arch,omitempty" yaml:"arch"`
 	TargetArch string             `json:"target_arch" yaml:"target_arch"`
 	Cache      []string           `json:"cache,omitempty" yaml:"cache"`
+	// TimeZone is the job's local time zone, an IANA name such as Europe/Berlin. Unset in the
+	// project file, pcn run fills in the zone of the machine it runs on.
+	TimeZone string `json:"time_zone,omitempty" yaml:"time_zone"`
 	// Shards splits the job into this many parts that run as separate jobs, on one device or
 	// several. Each part sees PCN_SHARD (1..Shards) and PCN_SHARDS.
 	Shards int `json:"shards,omitempty" yaml:"shards"`

@@ -799,3 +799,18 @@ func TestBriefHubOutagesDoNotAddUp(t *testing.T) {
 		t.Fatal("run did not end")
 	}
 }
+
+// A job runs in the time zone of the machine that submits it, so dates print as they do there.
+func TestRunSendsTheLocalTimeZone(t *testing.T) {
+	t.Setenv("TZ", "Europe/Lisbon")
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	if code := app.Execute(context.Background(), []string{"run", "test"}); code != 0 {
+		t.Fatalf("run: %s", app.err)
+	}
+	jobs, _ := h.Server.Store.Jobs(store.JobFilter{})
+	if len(jobs) != 1 || jobs[0].Spec.TimeZone != "Europe/Lisbon" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}

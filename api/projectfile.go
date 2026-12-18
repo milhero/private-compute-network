@@ -147,6 +147,9 @@ func (s *JobSpec) Validate() error {
 	if !namePattern.MatchString(s.Toolbox) {
 		add("invalid toolbox %q", s.Toolbox)
 	}
+	if s.TimeZone != "" && !ValidTimeZone(s.TimeZone) {
+		add("invalid time_zone %q (an IANA name such as Europe/Berlin)", s.TimeZone)
+	}
 	if strings.TrimSpace(s.Run) == "" {
 		add("run is empty")
 	}
