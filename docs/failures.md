@@ -20,6 +20,15 @@ started at most 3 times, then it ends as `lost`.
   `TestRunFallsBackWhenHubDown`, `TestWaitFallsBackAfterHubLoss`, `TestNoFallbackExits125`,
   `TestRepeatedSubmitAndLocalReplacement`, `TestSpoolSentOnceAndClaimsExpire`.
 
+## No device can take the job
+
+A job waits in the queue while no device fits it: every device is busy, offline, paused, of the
+wrong architecture, not allowed for the project, or allows less memory or fewer CPUs than the job
+asks for. It does not fail, because a device may come back or be set up later. `pcn run --wait`
+and `pcn jobs` say why it waits, for example `too little memory (the job asks for 6.0 GiB)`; the
+API has the reason in the job's `waiting` field. Tests: `TestQueuedJobSaysWhyItWaits`,
+`TestRunSaysWhyTheJobWaits`.
+
 ## A device loses power in the middle of a job
 
 The hub hands the job to another device after 45 s. When the device comes back, the agent removes
