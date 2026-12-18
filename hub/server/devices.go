@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -90,6 +91,9 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	cancel, err := s.Store.CancelRequested(id.Name)
 	if err == nil {
 		resp.Cancel = append(resp.Cancel, cancel...)
+	}
+	if stored, err := s.Store.DeviceRoles(id.Name); err == nil {
+		resp.Renew = slices.ContainsFunc(stored, func(r api.Role) bool { return !id.Has(r) })
 	}
 	resp.Shutdown = s.Store.ShutdownAsked(id.Name)
 	resp.Probe = s.Surface.Probe(id.Name)

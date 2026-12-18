@@ -49,9 +49,13 @@ func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// A renewal keeps the device's grant; the old certificate stays valid until it expires, so a
-	// lost answer does not lock the device out.
-	s.issue(w, id.Name, id.Roles, req.CSRPEM, "renew", nil)
+	// A renewal keeps the device's grant, with any role granted since; the old certificate stays
+	// valid until it expires, so a lost answer does not lock the device out.
+	roles := id.Roles
+	if stored, err := s.Store.DeviceRoles(id.Name); err == nil {
+		roles = stored
+	}
+	s.issue(w, id.Name, roles, req.CSRPEM, "renew", nil)
 }
 
 // issue signs a certificate. register, when set, records the device first (enrollment).

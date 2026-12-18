@@ -332,3 +332,25 @@ func TestGrantFixesProjectsAndTags(t *testing.T) {
 		t.Fatal("old certificate still valid after re-enrollment")
 	}
 }
+
+func TestGrantRole(t *testing.T) {
+	s, _ := openTest(t)
+	if err := s.GrantRole("ghost", api.RoleOperator); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown device: %v", err)
+	}
+	if err := s.RegisterDevice("pc", []api.Role{api.RoleAgent, api.RoleObserver}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.GrantRole("pc", api.RoleOperator); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roles, err := s.DeviceRoles("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []api.Role{api.RoleAgent, api.RoleObserver, api.RoleOperator}; !slices.Equal(roles, want) {
+		t.Fatalf("roles %v", roles)
+	}
+}

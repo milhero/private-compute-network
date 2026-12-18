@@ -13,6 +13,7 @@ import (
 	"os"
 	goruntime "runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,12 +67,14 @@ type Agent struct {
 	inUse, known bool
 	shutdownSent time.Time
 	shutdownLog  time.Time
-	probes       probeState
-	running      map[string]*task
-	lastHub      time.Time
-	wake         chan struct{}
-	tasks        sync.WaitGroup
-	hbErrLog     time.Time
+	// renewAsked is when the agent last renewed because the hub asked.
+	renewAsked time.Time
+	probes     probeState
+	running    map[string]*task
+	lastHub    time.Time
+	wake       chan struct{}
+	tasks      sync.WaitGroup
+	hbErrLog   time.Time
 }
 
 type task struct {
@@ -325,7 +328,25 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	if resp.Probe != nil {
 		a.probe(ctx, *resp.Probe)
 	}
+	if resp.Renew {
+		a.renewOnRequest(ctx)
+	}
 	a.signal()
+}
+
+// renewAskedEvery limits renewals the hub asks for, in case a renewal does not end the asking.
+const renewAskedEvery = 10 * time.Minute
+
+// renewOnRequest renews the certificate at once because the hub granted a new role.
+func (a *Agent) renewOnRequest(ctx context.Context) {
+	a.mu.Lock()
+	if !a.renewAsked.IsZero() && time.Since(a.renewAsked) < renewAskedEvery {
+		a.mu.Unlock()
+		return
+	}
+	a.renewAsked = time.Now()
+	a.mu.Unlock()
+	a.renewCert(ctx, true)
 }
 
 func (a *Agent) canTake() bool {
@@ -495,14 +516,17 @@ func (a *Agent) whileUnreachable(ctx context.Context, log *slog.Logger, what str
 }
 
 // renew replaces the certificate with a new key well before it expires.
-func (a *Agent) renew(ctx context.Context) {
+func (a *Agent) renew(ctx context.Context) { a.renewCert(ctx, false) }
+
+// renewCert replaces the certificate with a new key when it expires soon, or at once with force.
+func (a *Agent) renewCert(ctx context.Context, force bool) {
 	certPEM, err := os.ReadFile(a.ID.CertPath())
 	if err != nil {
 		a.Log.Error("read certificate", "err", err)
 		return
 	}
 	cert, err := pki.ParseCert(certPEM)
-	if err != nil || !pki.NeedsRenewal(cert, time.Now()) {
+	if err != nil || (!force && !pki.NeedsRenewal(cert, time.Now())) {
 		return
 	}
 	keyPEM, csrPEM, err := pki.NewKeyAndCSR(a.ID.Name)
@@ -523,7 +547,15 @@ func (a *Agent) renew(ctx context.Context) {
 		a.Log.Error("load renewed certificate", "err", err)
 		return
 	}
-	a.Log.Info("certificate renewed")
+	a.Log.Info("certificate renewed", "roles", joinRoles(resp.Roles))
+}
+
+func joinRoles(roles []api.Role) string {
+	s := make([]string, len(roles))
+	for i, r := range roles {
+		s[i] = string(r)
+	}
+	return strings.Join(s, ",")
 }
 
 // RunningJobs returns the jobs this agent is working on, oldest first.

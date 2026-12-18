@@ -1,0 +1,92 @@
+package server
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/pki"
+)
+
+func TestOperatorSeesEverythingButCannotSubmit(t *testing.T) {
+	e := newEnv(t)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+	desk := e.enroll(t, "desk", api.RoleAgent, api.RoleOperator)
+	ha := e.enroll(t, "ha", api.RoleObserver)
+	sha := uploadSnapshot(t, e, laptop)
+	var job api.Job
+	do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, &job)
+
+	var got api.Job
+	if st := do(t, desk, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &got); st != 200 || got.Spec.Run == "" {
+		t.Fatalf("operator job view: %d, run %q", st, got.Spec.Run)
+	}
+	var list []api.Job
+	do(t, desk, "GET", e.ts.URL+"/v1/jobs", nil, &list)
+	if len(list) != 1 {
+		t.Fatalf("operator list: %d jobs", len(list))
+	}
+	if st := do(t, desk, "GET", e.ts.URL+"/v1/jobs/"+job.ID+"/logs", nil, nil); st != 200 {
+		t.Fatalf("operator logs: %d", st)
+	}
+	if st := do(t, ha, "GET", e.ts.URL+"/v1/jobs/"+job.ID+"/logs", nil, nil); st != 403 {
+		t.Fatalf("observer logs: %d", st)
+	}
+	if st := do(t, desk, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/cancel", nil, nil); st != 200 {
+		t.Fatalf("operator cancel: %d", st)
+	}
+	if st := do(t, desk, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, nil); st != 403 {
+		t.Fatalf("operator submit: %d", st)
+	}
+	if st := do(t, desk, "PUT", e.ts.URL+"/v1/secrets/p/x", map[string]string{"value": "v"}, nil); st != 403 {
+		t.Fatalf("operator secret: %d", st)
+	}
+	if st := do(t, desk, "GET", e.ts.URL+"/v1/audit", nil, nil); st != 403 {
+		t.Fatalf("operator audit: %d", st)
+	}
+	if st := do(t, desk, "POST", e.ts.URL+"/v1/devices/desk/pause", map[string]string{"mode": "now"}, nil); st != 200 {
+		t.Fatalf("operator pause: %d", st)
+	}
+}
+
+func TestGrantedRoleArrivesWithRenewal(t *testing.T) {
+	e := newEnv(t)
+	code, err := e.srv.Store.CreateCode("pc", store.Grant{Roles: []api.Role{api.RoleAgent, api.RoleObserver}}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM, csr, _ := pki.NewKeyAndCSR("pc")
+	var enrolled api.EnrollResponse
+	do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", api.EnrollRequest{Code: code, Name: "pc", CSRPEM: string(csr)}, &enrolled)
+	pc := e.client(t, []byte(enrolled.CertPEM), keyPEM)
+
+	var hb api.HeartbeatResponse
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, &hb)
+	if hb.Renew {
+		t.Fatal("renewal asked without a new role")
+	}
+	if err := e.srv.Store.GrantRole("pc", api.RoleOperator); err != nil {
+		t.Fatal(err)
+	}
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, &hb)
+	if !hb.Renew {
+		t.Fatal("no renewal asked after a grant")
+	}
+	key2, csr2, _ := pki.NewKeyAndCSR("pc")
+	var renewed api.EnrollResponse
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/renew", api.RenewRequest{CSRPEM: string(csr2)}, &renewed); st != 200 {
+		t.Fatalf("renew: %d", st)
+	}
+	want := []api.Role{api.RoleAgent, api.RoleObserver, api.RoleOperator}
+	if !slices.Equal(renewed.Roles, want) {
+		t.Fatalf("renewed roles %v", renewed.Roles)
+	}
+	pc2 := e.client(t, []byte(renewed.CertPEM), key2)
+	var after api.HeartbeatResponse
+	do(t, pc2, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64"}, &after)
+	if after.Renew {
+		t.Fatal("renewal still asked with the new certificate")
+	}
+}

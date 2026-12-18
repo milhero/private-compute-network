@@ -379,3 +379,23 @@ func TestBenchmarkGivesAScore(t *testing.T) {
 		t.Fatalf("score %f", s)
 	}
 }
+
+func TestAgentRenewsWhenHubAsks(t *testing.T) {
+	h := testhub.New(t)
+	id := h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent, api.RoleObserver)
+	startAgent(t, id, runtime.NewFake())
+	if err := h.Server.Store.GrantRole("pc", api.RoleOperator); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		roles, err := id.Roles()
+		if err == nil && slices.Contains(roles, api.RoleOperator) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("certificate roles %v, %v", roles, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}

@@ -64,7 +64,7 @@ func (a *Agent) serveLocal(ctx context.Context) {
 	}
 	defer os.Remove(path)
 	if roles, err := a.ID.Roles(); err == nil && appSeesOnlyOwnJobs(roles, runtime.GOOS == "darwin" || os.Getenv(LocalAPICopyEnv) != "") {
-		a.Log.Warn("the desktop app on this device sees only its own jobs and cannot pause or wake; enroll again with --roles agent,observer")
+		a.Log.Warn("the desktop app on this device sees only its own jobs and cannot pause or wake; on the hub run pcn-hub grant " + a.Cfg.Name + " operator")
 	}
 	// Under WSL2 the Windows app cannot read the service's own folder; the setup script names a
 	// file in the Windows user's folder that gets a copy.
@@ -213,5 +213,7 @@ func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
 // the app sees what the agent's certificate may see, and the agent role alone covers only the
 // device's own jobs. hasApp is false on servers, which have no app.
 func appSeesOnlyOwnJobs(roles []api.Role, hasApp bool) bool {
-	return hasApp && !slices.Contains(roles, api.RoleObserver) && !slices.Contains(roles, api.RoleClient)
+	return hasApp && !slices.ContainsFunc(roles, func(r api.Role) bool {
+		return r == api.RoleObserver || r == api.RoleOperator || r == api.RoleClient
+	})
 }

@@ -20,6 +20,10 @@ const (
 	RoleClient Role = "client"
 	// RoleObserver may read device and job state, without logs, and pause or wake devices (Home Assistant).
 	RoleObserver Role = "observer"
+	// RoleOperator may do what an observer may, and read every job in full, log included, and
+	// cancel any job (a computer with the desktop app). It may not submit jobs or change secrets,
+	// toolboxes or the network.
+	RoleOperator Role = "operator"
 	// RoleSubmit may submit jobs for the projects its device is enrolled for and read only those
 	// jobs. It is meant for a machine that faces the internet, such as a web server.
 	RoleSubmit Role = "submit"
@@ -279,6 +283,9 @@ type HeartbeatResponse struct {
 	Shutdown bool `json:"shutdown,omitempty"`
 	// Probe asks the agent to check open ports from outside the home network.
 	Probe *ProbeRequest `json:"probe,omitempty"`
+	// Renew asks the agent to renew its certificate now: the hub granted it a role the current
+	// certificate lacks.
+	Renew bool `json:"renew,omitempty"`
 }
 
 // ToolboxRef names a toolbox image version for one architecture.

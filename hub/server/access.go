@@ -6,15 +6,19 @@ import (
 	"github.com/milhero/private-compute-network/api"
 )
 
-// Who may see what. Clients are the owner's own machines and see everything. Observers (Home
-// Assistant) see every job's state, but not its command, environment or log. Agents and
-// submitters without the client role see only jobs they submitted or that run on them.
+// Who may see what. Clients are the owner's own machines and see everything. Operators (computers
+// with the desktop app) see every job in full and may cancel any. Observers (Home Assistant) see
+// every job's state, but not its command, environment or log. Agents and submitters without
+// those roles see only jobs they submitted or that run on them.
 
 func (id Identity) full() bool { return id.Has(api.RoleClient) }
 
-// owns reports whether the caller may see a job in full, log included.
+// operates reports whether the caller sees every job in full: a client or an operator.
+func (id Identity) operates() bool { return id.full() || id.Has(api.RoleOperator) }
+
+// owns reports whether the caller may see a job in full, log included, and cancel it.
 func (id Identity) owns(j api.Job) bool {
-	return id.full() || j.SubmittedBy == id.Name || j.Device == id.Name
+	return id.operates() || j.SubmittedBy == id.Name || j.Device == id.Name
 }
 
 // canSee reports whether the caller may see a job at all.

@@ -87,7 +87,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	id := identity(r)
 	q := r.URL.Query()
 	f := store.JobFilter{Project: q.Get("project"), Device: q.Get("device")}
-	if !id.full() && !id.Has(api.RoleObserver) {
+	if !id.operates() && !id.Has(api.RoleObserver) {
 		f.Owner = id.Name
 	}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))

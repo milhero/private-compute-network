@@ -72,22 +72,25 @@ func (s *Server) deviceChanged(name string) {
 // Handler returns the routed API.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	any := []api.Role{api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleSubmit}
+	any := []api.Role{api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleOperator, api.RoleSubmit}
 	client := []api.Role{api.RoleClient}
 	submit := []api.Role{api.RoleClient, api.RoleSubmit}
 	agent := []api.Role{api.RoleAgent}
+	// watch may see the network and pause or wake devices: the owner's machines, Home Assistant
+	// and computers with the desktop app.
+	watch := []api.Role{api.RoleClient, api.RoleObserver, api.RoleOperator}
 
 	mux.HandleFunc("POST /v1/enroll", s.enroll)
 	mux.Handle("POST /v1/renew", s.auth(any, s.renew))
 	mux.Handle("GET /v1/health", s.auth(any, s.health))
 
 	mux.Handle("GET /v1/devices", s.auth(any, s.listDevices))
-	mux.Handle("POST /v1/devices/{name}/pause", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.pauseDevice))
-	mux.Handle("POST /v1/devices/{name}/wake", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.wakeDevice))
-	mux.Handle("PUT /v1/devices/{name}/wake", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.setWake))
+	mux.Handle("POST /v1/devices/{name}/pause", s.auth(watch, s.pauseDevice))
+	mux.Handle("POST /v1/devices/{name}/wake", s.auth(watch, s.wakeDevice))
+	mux.Handle("PUT /v1/devices/{name}/wake", s.auth(watch, s.setWake))
 
-	mux.Handle("GET /v1/surface", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.getSurface))
-	mux.Handle("POST /v1/surface/check", s.auth([]api.Role{api.RoleClient, api.RoleObserver}, s.checkSurface))
+	mux.Handle("GET /v1/surface", s.auth(watch, s.getSurface))
+	mux.Handle("POST /v1/surface/check", s.auth(watch, s.checkSurface))
 	mux.Handle("POST /v1/surface/probes/{id}", s.auth(agent, s.probeResult))
 
 	mux.Handle("POST /v1/jobs", s.auth(submit, s.submit))
@@ -95,9 +98,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/jobs/{id}", s.auth(any, s.getJob))
 	mux.Handle("GET /v1/jobs/{id}/logs", s.auth(any, s.getLogs))
 	mux.Handle("GET /v1/jobs/{id}/attestation", s.auth(submit, s.getAttestation))
-	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth(submit, s.cancelJob))
+	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth([]api.Role{api.RoleClient, api.RoleSubmit, api.RoleOperator}, s.cancelJob))
 	mux.Handle("POST /v1/jobs/report-local", s.auth(submit, s.reportLocal))
-	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver, api.RoleSubmit}, s.estimate))
+	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver, api.RoleOperator, api.RoleSubmit}, s.estimate))
 
 	mux.Handle("POST /v1/agent/heartbeat", s.auth(agent, s.heartbeat))
 	mux.Handle("POST /v1/agent/lease", s.auth(agent, s.lease))

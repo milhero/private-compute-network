@@ -66,6 +66,7 @@ func TestAppSeesOnlyOwnJobs(t *testing.T) {
 		{[]api.Role{api.RoleAgent}, true, true},
 		{[]api.Role{api.RoleAgent, api.RoleObserver}, true, false},
 		{[]api.Role{api.RoleAgent, api.RoleClient}, true, false},
+		{[]api.Role{api.RoleAgent, api.RoleOperator}, true, false},
 		{[]api.Role{api.RoleAgent}, false, false},
 	} {
 		if got := appSeesOnlyOwnJobs(c.roles, c.hasApp); got != c.want {

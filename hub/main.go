@@ -157,20 +157,9 @@ func main() {
 			if !server.ValidDeviceName(codeName) {
 				return errors.New("--name must be lowercase letters, digits and dashes")
 			}
-			var roles []api.Role
-			for _, r := range strings.Split(codeRoles, ",") {
-				switch api.Role(r) {
-				case api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleSubmit:
-					roles = append(roles, api.Role(r))
-				default:
-					return fmt.Errorf("unknown role %q", r)
-				}
-			}
-			if slices.Contains(roles, api.RoleSubmit) && len(codeProjects) == 0 {
-				return errors.New("the submit role needs --projects")
-			}
-			if slices.Contains(roles, api.RoleClient) && len(codeProjects) > 0 {
-				return errors.New("--projects limits a device, but the client role may do everything; use submit")
+			roles, err := parseRoles(codeRoles, codeProjects)
+			if err != nil {
+				return err
 			}
 			for _, p := range append(append([]string{}, codeProjects...), codeTags...) {
 				if !api.ValidName(p) {
@@ -211,7 +200,7 @@ func main() {
 		},
 	}
 	codeCmd.Flags().StringVar(&codeName, "name", "", "device name")
-	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer, submit")
+	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer, operator, submit (a computer with the desktop app: agent,operator)")
 	codeCmd.Flags().StringSliceVar(&codeProjects, "projects", nil, "limit the device to these projects: it submits and runs only their jobs and gets only their secrets")
 	codeCmd.Flags().StringSliceVar(&codeTags, "tags", nil, "tags the hub sets for the device; it cannot drop them (e.g. vps)")
 	codeCmd.Flags().DurationVar(&codeTTL, "ttl", 15*time.Minute, "validity")
@@ -265,7 +254,45 @@ func main() {
 		},
 	}
 
-	root.AddCommand(initCmd, serveCmd, codeCmd, revokeCmd, devicesCmd)
+	grantCmd := &cobra.Command{
+		Use:   "grant <device> <role>",
+		Short: "Give an enrolled device another role; it arrives with the device's next renewal",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := loadConfig(configPath)
+			if err != nil {
+				return err
+			}
+			st, err := openStore(c)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			name, role := args[0], api.Role(args[1])
+			have, err := st.DeviceRoles(name)
+			if errors.Is(err, store.ErrNotFound) {
+				return fmt.Errorf("no enrolled device %q", name)
+			}
+			if err != nil {
+				return err
+			}
+			d, err := st.Device(name)
+			if err != nil {
+				return err
+			}
+			if _, err := parseRoles(joinRoles(append(have, role)), d.Projects); err != nil {
+				return err
+			}
+			if err := st.GrantRole(name, role); err != nil {
+				return err
+			}
+			_ = st.Audit("hub-admin", "grant", name, string(role))
+			fmt.Printf("granted %s to %s; its agent renews its certificate within a minute\n", role, name)
+			return nil
+		},
+	}
+
+	root.AddCommand(initCmd, serveCmd, codeCmd, grantCmd, revokeCmd, devicesCmd)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}
@@ -366,4 +393,36 @@ func needsServerRenewal(certPEM []byte, hosts []string) bool {
 		}
 	}
 	return false
+}
+
+// parseRoles checks a comma separated role list for a device limited to projects (none: not
+// limited).
+func parseRoles(list string, projects []string) ([]api.Role, error) {
+	var roles []api.Role
+	for _, r := range strings.Split(list, ",") {
+		switch api.Role(r) {
+		case api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleOperator, api.RoleSubmit:
+			roles = append(roles, api.Role(r))
+		default:
+			return nil, fmt.Errorf("unknown role %q", r)
+		}
+	}
+	if slices.Contains(roles, api.RoleSubmit) && len(projects) == 0 {
+		return nil, errors.New("the submit role needs --projects")
+	}
+	if slices.Contains(roles, api.RoleClient) && len(projects) > 0 {
+		return nil, errors.New("--projects limits a device, but the client role may do everything; use submit")
+	}
+	if slices.Contains(roles, api.RoleOperator) && len(projects) > 0 {
+		return nil, errors.New("--projects limits a device, but the operator role sees every job")
+	}
+	return roles, nil
+}
+
+func joinRoles(roles []api.Role) string {
+	s := make([]string, len(roles))
+	for i, r := range roles {
+		s[i] = string(r)
+	}
+	return strings.Join(s, ",")
 }

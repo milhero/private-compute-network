@@ -102,6 +102,32 @@ func (s *Store) Enroll(name string, g Grant) error {
 	return tx.Commit()
 }
 
+// DeviceRoles returns the roles the hub holds for a device that is not revoked.
+func (s *Store) DeviceRoles(name string) ([]api.Role, error) {
+	var roles string
+	err := s.db.QueryRow(`SELECT roles FROM devices WHERE name = ? AND revoked = 0`, name).Scan(&roles)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return splitList[api.Role](roles), nil
+}
+
+// GrantRole adds a role to a device. Its certificate carries the role from its next renewal on.
+func (s *Store) GrantRole(name string, role api.Role) error {
+	roles, err := s.DeviceRoles(name)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(roles, role) {
+		return nil
+	}
+	_, err = s.db.Exec(`UPDATE devices SET roles = ? WHERE name = ?`, joinList(append(roles, role)), name)
+	return err
+}
+
 // RecordCert remembers an issued certificate so it can be revoked.
 func (s *Store) RecordCert(device, serial string, notAfter time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO certs(serial, device, not_after) VALUES(?,?,?)`, serial, device, ms(notAfter))
