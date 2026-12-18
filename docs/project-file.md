@@ -55,7 +55,8 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
   runs on, so dates and times print as they do in a run there; where that zone cannot be read
   (Windows), the job runs in UTC. `TZ` in `env` wins over both.
 - On Linux devices the job runs as an unprivileged user named `job`, with the agent's uid;
-  `/etc/passwd` holds only `root`, `job` and `nobody`. On a Mac it runs as root inside its own
+  `/etc/passwd` and `/etc/group` hold `job` and the system accounts of a Debian image (`root`,
+  `daemon`, `www-data`, `nobody`, ...), so scripts can name them. On a Mac it runs as root inside its own
   virtual machine.
 - `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`; for a job split into
   parts also `PCN_SHARD` (1 to N) and `PCN_SHARDS` (N).

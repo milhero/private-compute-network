@@ -542,6 +542,33 @@ func TestJobUserHasAName(t *testing.T) {
 	if !strings.Contains(group, "\njob:x:1000:\n") {
 		t.Fatalf("group:\n%s", group)
 	}
+	// Scripts may name the usual system accounts, for example to grant www-data access.
+	for _, want := range []string{"\ndaemon:x:1:1:", "\nwww-data:x:33:33:", "\nnobody:x:65534:"} {
+		if !strings.Contains(passwd, want) {
+			t.Errorf("passwd lacks %q", want)
+		}
+	}
+	if !strings.Contains(group, "\nstaff:x:50:\n") || !strings.Contains(group, "\nnogroup:x:65534:\n") {
+		t.Errorf("group:\n%s", group)
+	}
+}
+
+func TestJobUserTakesPrecedenceOverASystemAccount(t *testing.T) {
+	passwd, group, err := writeUserFiles(t.TempDir(), "33:100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, _ := os.ReadFile(passwd)
+	gr, _ := os.ReadFile(group)
+	if strings.Contains(string(pw), "www-data") || !strings.Contains(string(pw), "\njob:x:33:100:") {
+		t.Fatalf("passwd:\n%s", pw)
+	}
+	if strings.Contains(string(gr), "users:") || !strings.Contains(string(gr), "\njob:x:100:\n") {
+		t.Fatalf("group:\n%s", gr)
+	}
+	if n := strings.Count(string(pw), "\nnobody:"); n != 1 {
+		t.Fatalf("%d nobody lines", n)
+	}
 }
 
 // /tmp lives on disk in the job's folder, so a program that checks free space there sees the
