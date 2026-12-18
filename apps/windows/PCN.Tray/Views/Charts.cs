@@ -26,7 +26,7 @@ internal sealed class StackedBars : Grid
         {
             var none = Parts.Text(texts[TextKeys.KpiNoJobs], 12.5, brush: palette.TertiaryText);
             none.HorizontalAlignment = HorizontalAlignment.Center;
-            Children.Add(none);
+            Children.Add(none.Span(Math.Max(1, chart.Bars.Count)));
         }
         for (var i = 0; i < chart.Bars.Count; i++)
         {

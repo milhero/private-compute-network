@@ -128,12 +128,15 @@ internal sealed class OverviewScreen : Screen
         var cards = new List<FrameworkElement>();
         var jobsTitle = Period switch { Period.Today => TextKeys.KpiJobsToday, Period.Week => TextKeys.KpiJobsWeek, _ => TextKeys.KpiJobsMonth };
         cards.Add(Figure(T[jobsTitle], model.Jobs.Count.ToString(T.Culture), T.Delta(model.Jobs.Delta, Period)));
-        cards.Add(Figure(T[TextKeys.KpiComputed], T.Length(model.Compute.Total),
-            string.Join(" · ", model.Compute.PerDevice.Select(d => d.Device + " " + T.Length(d.Time)))));
+        var idle = T[model.Jobs.Count > 0 ? TextKeys.KpiNoneFinished : TextKeys.KpiNoJobs];
+        cards.Add(model.Compute.Total > TimeSpan.Zero
+            ? Figure(T[TextKeys.KpiComputed], T.Length(model.Compute.Total),
+                string.Join(" · ", model.Compute.PerDevice.Select(d => d.Device + " " + T.Length(d.Time))))
+            : Figure(T[TextKeys.KpiComputed], "–", idle));
         var success = model.Success;
         cards.Add(Figure(T[TextKeys.KpiSucceeded],
             success.Counted == 0 ? "–" : string.Format(T.Culture, T[TextKeys.KpiSucceededOf], success.Succeeded, success.Counted),
-            success.Counted == 0 ? T[model.Jobs.Count > 0 ? TextKeys.KpiNoneFinished : TextKeys.KpiNoJobs]
+            success.Counted == 0 ? idle
                 : success.Failed == 0 ? T[TextKeys.KpiNoneFailed]
                 : string.Format(T.Culture, T[TextKeys.KpiFailed], success.Failed),
             success.Failed > 0 ? P.Failure : null));

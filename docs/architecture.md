@@ -10,7 +10,7 @@ Private Compute Network (pcn) turns a handful of owned machines into one private
 | `pcn-agent` | every compute device (Linux, WSL2, macOS) | reports state, leases jobs, runs them in fresh containers, uploads logs and results, always cleans up, manages toolboxes and cache |
 | `pcn` | everywhere | CLI, terminal UI (`pcn top`), MCP server (`pcn mcp`), local fallback |
 | macOS app | macOS | menu bar status and control |
-| Windows app | Windows | tray status and control |
+| Windows app | Windows | window with overview, jobs, history, projects and settings; tray status and control |
 | Home Assistant integration | Home Assistant | devices, sensors, buttons, events |
 
 The hub never runs jobs itself.

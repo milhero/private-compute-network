@@ -1,56 +1,99 @@
 # Private Compute Network for Windows
 
-A small tray app that shows what your compute network is doing and lets you
-control this PC's part in it. It is the Windows counterpart of the
-[macOS menu bar app](../macos/README.md) and shows the same things.
+A window and a tray icon that show what your compute network is doing and let
+you control this PC's part in it. It is the Windows counterpart of the
+[macOS app](../macos/README.md) and shows the same things.
 
 On Windows, `pcn-agent` runs inside WSL2. The app runs on the Windows side and
 talks to the agent's local API on `127.0.0.1`.
 
 ## What it does
 
-- **Tray icon**: a monochrome symbol in the notification area that shows this
-  PC's state: idle, computing, paused, not taking jobs (for example while a game
-  runs), hub unreachable, or agent not running. It comes in a light and a dark
-  variant and follows the taskbar colour. Hovering shows the state as text.
-- **Window**: a left click on the icon opens a small Mica window above the
-  taskbar, in light or dark like Windows. It closes when it loses focus, on
-  Escape, or with another click on the icon. A right click on the icon offers
-  Open and Quit.
-  - **Header**: the state of the network as seen from this PC.
-  - **Devices**: every device, with a status dot, CPU load and current job.
-  - **Running jobs**: time elapsed against the job's time limit, and the time
-    remaining once the hub sends a forecast for the job ("longer than expected"
-    once the job runs past it). A dim line below says how soon the job would be
-    done on the other devices: `elsewhere: mac 14 min · not on vps`.
-  - **Queue**: jobs waiting for a device, each with a dim line that says how
-    soon it would be done on each device, best first:
-    `pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps`. Hovering over
-    the line shows why the devices after "not on" cannot take the job.
-  - **Pause this PC**: pause now, or after the current job.
-  - **Wake**: wakes a sleeping device. Only devices that have been set up for
-    waking (`pcn wake`) are offered, never this PC itself. When the agent does
-    not offer this yet, the button is disabled and says why.
-  - **Settings**: notifications when a job finishes or fails, Open at sign-in,
-    and which device to wake if there are several.
-  - **Quit**.
+### The window
+
+A normal window with the app's own title bar, a sidebar and five pages. It
+opens from the Start menu, from the tray icon or from a notification, and
+remembers its size and place. Closing it keeps the app in the tray; under
+Settings > General it can quit instead.
+
+- **Sidebar**: the pages, a badge with the number of waiting jobs, every device
+  with a status dot, its CPU load, what it does and a sparkline of the last
+  hour, and at the bottom whether the hub is connected. A right click on a
+  device pauses it (now or after its job), resumes it, or wakes it up when it
+  sleeps and can be woken.
+- **Overview**: for today, this week or this month: jobs and the change
+  against the same stretch of the period before, compute time per device, the
+  share that succeeded and, once there is a baseline, how much sooner the jobs
+  were done than on the server alone. Below that what runs now with its
+  progress and the time left, the next jobs in the queue, compute time per hour
+  or day as stacked bars, a timeline of today with one bar per job, and the
+  last finished jobs.
+- **Jobs**: running jobs grouped by device and the queue, each with why it
+  waits and how soon it would be done on each device:
+  `pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps`. Hovering over
+  that line says why the devices after "not on" cannot take it. Every job opens
+  its log and can be cancelled.
+- **History**: the timeline of any day and every run, newest first, filtered
+  by project, device, state and time span. The table loads 50 runs at a time
+  as you scroll. A row opens the log.
+- **Projects**: per project for the last 30 days: the share that succeeded,
+  the typical run time per device with the fastest marked, and the last runs.
+- **Logs** open in a pane on the right; the log of a running job follows along.
+- **Settings**, in tabs:
+  - *General*: language, the format of dates and numbers, start with Windows,
+    and what closing the window does.
+  - *Appearance*: light, dark or like Windows, the accent colour, the font
+    size, and each device's colour, which the hub keeps for all devices.
+  - *This PC*: whether it computes for the network (pausing asks whether now
+    or after the current job when one runs here), how it behaves while someone
+    uses it (full power, only spare power, or only when nobody is there), the
+    limits for jobs (CPU cores, memory for WSL, the graphics card) and the
+    cache with its size limit and a button to clear it. The agent checks every
+    change; a refused one is undone and says why.
+  - *Notifications*: when a job fails, when a job is done.
+  - *Network*: the hub's address and since when it is connected, every device
+    with its roles, version and when it was last seen, which device to wake
+    and whether the hub may wake a device by itself.
+  - *About*: the versions of the app and the agent, the app's folder, and the
+    documentation.
+
+Long names end in an ellipsis and show in full when pointed at. Narrow windows
+put the figures of the overview in two rows; the window does not get smaller
+than 960 by 640.
+
+### The tray icon
+
+A monochrome symbol in the notification area shows this PC's state: idle,
+computing, paused, not taking jobs (for example while a game runs), hub
+unreachable, or agent not running. It comes in a light and a dark variant and
+follows the taskbar colour; while computing it uses the accent colour. Hovering
+shows the state as text. A left click opens the window; the right-click menu
+has Open, Pause this PC (now or after the job) or Resume, and Quit.
+
+### In the background
+
 - **Live updates**: the app follows the agent's event stream and reconnects
   with increasing delays (1 s up to 30 s) when the stream drops. As a fallback
-  it also asks for status, devices and jobs every 5 seconds.
+  it also asks for status, devices and jobs every 5 seconds. Figures and
+  charts are kept for 30 seconds and loaded again when a job ends.
 - **Presence**: every 20 seconds, while the agent answers, the app tells it
   whether a full-screen program, a presentation or "do not disturb" is active,
-  and how long ago the last keyboard or mouse input was
-  (`POST /v1/local/presence`). The agent uses this to leave the PC alone while
-  someone uses it; see [power.md](../../docs/power.md). Nothing else is sent,
-  and nothing leaves the PC.
+  how long ago the last keyboard or mouse input was, and the CPU load of all of
+  Windows (`POST /v1/local/presence`). The agent uses this to leave the PC alone
+  while someone uses it and to report the load of the whole PC rather than of
+  WSL alone; see [power.md](../../docs/power.md). Nothing else is sent, and
+  nothing leaves the PC.
 - **Notifications**: Windows notifications for jobs that finish (quietly) or
-  fail (with a sound). Clicking one opens the window.
+  fail (with a sound), as chosen in the settings. Clicking one opens the
+  window.
 - **Quiet failures**: a missing setup, a stopped agent or an unreachable hub
-  each show a calm message in the window. The app keeps trying in the
-  background and recovers by itself.
+  each show a calm line in plain words with a button to try again. The app
+  keeps trying in the background and recovers by itself.
 - **One copy**: starting the app again opens the window of the copy that
-  already runs.
-- **Languages**: English and German. The Windows display language decides.
+  already runs. A copy started with another `PCN_CONFIG_DIR` (see below) is a
+  copy of its own, which helps when trying the app against a test agent.
+- **Languages**: English and German, like Windows or chosen in the settings.
+  The window changes language at once, without a restart.
 
 ## Requirements
 
@@ -102,7 +145,7 @@ dotnet publish PCN.Tray\PCN.Tray.csproj -c Release -r win-x64 --self-contained -
 ```
 
 Install the app (or move the folder to where it should stay) before you turn
-on "Open at sign-in". The entry points to the app where it was when you turned
+on "Start with Windows". The entry points to the app where it was when you turned
 it on.
 
 ### The icon in the notification area
@@ -111,9 +154,9 @@ Windows 11 puts new tray icons into the overflow menu (the `^` next to the
 clock). To keep it visible, drag it onto the taskbar, or turn it on under
 Settings > Personalisation > Taskbar > Other system tray icons.
 
-### Open at sign-in
+### Start with Windows
 
-The app is not packaged, so "Open at sign-in" is a value named
+The app is not packaged, so "Start with Windows" is a value named
 `Private Compute Network` under
 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. It starts
 the app with `--background`: the icon appears, the window stays closed. Task
@@ -141,9 +184,14 @@ They cover:
   recovery, pause and wake, reconnect delays;
 - notification decisions;
 - presence payloads, the idle time across the 49.7-day tick wraparound and the
-  20-second report loop;
-- the English and German strings (every key present, same placeholders);
-- settings and the sign-in command line.
+  20-second report loop, and the Windows load from two CPU time readings;
+- the page models: periods and their comparison, figures, charts, the
+  timeline, projects, history filters and paging, the sidebar;
+- the bounds of the settings sliders, which mirror the agent's;
+- the English and German strings (every key present, same placeholders), the
+  texts for reason codes and for load problems;
+- settings, including the window's place on a changed screen, and the sign-in
+  command line.
 
 Elsewhere than on Windows, `dotnet build` also compiles `PCN.Tray`, which checks
 its C# against the Windows App SDK. The XAML compiler and the resource indexer
@@ -163,31 +211,35 @@ the local `pcn-agent`, as described in "Local API (desktop apps)" in
    the agent restarts, so the file is read again after a 401 or a refused
    connection, and the request is repeated once with the new values. The app
    accepts only addresses on this machine (`127.0.0.1`, `::1`, `localhost`).
-3. It uses these routes:
-   - `GET /v1/local/status`, `GET /v1/devices`, `GET /v1/jobs?limit=100`
-   - `GET /v1/events` (server-sent events)
-   - `POST /v1/devices/{name}/pause`
-   - `POST /v1/devices/{name}/wake`
-   - `POST /v1/local/presence`
+3. It uses the routes in "Local API (desktop apps)": status, settings, cache
+   and presence of this PC, and the hub's devices, jobs, logs, events, stats,
+   load, pause, wake, appearance and cancel, which the agent forwards.
 
 How it reacts when something is missing:
 
 | Situation | What the window shows |
 |---|---|
 | No `local-api.json` | "No agent found" |
-| Agent not answering | "Agent not running" |
+| Agent not answering | "Agent not running"; pages say the agent on this PC is not answering |
 | Token refused, also after reading the file again | "Access denied" |
-| `/v1/local/status` reports `hub_reachable: false`, or a forwarded route answers `502 hub_unreachable` | "Hub unreachable", with the last known state dimmed |
-| Wake route answers 404, 405 or 501 | the Wake button is disabled with a short hint |
+| `/v1/local/status` reports `hub_reachable: false`, or a forwarded route answers `502 hub_unreachable` | "Hub unreachable" at the bottom of the sidebar; pages show what this PC knows and say that the hub cannot be reached |
+| A route answers 404, 405 or 501 (an older agent) | "This agent version can't do this yet" where it is needed |
+| A settings change is refused (`400`) | the control goes back, with "The agent did not accept this value" below it |
 
 The token is never written to a log or shown in the window.
 
 ## Settings
 
-Kept in `%LOCALAPPDATA%\Private Compute Network\tray\settings.json`:
-notifications on or off, the preferred pause mode, and which device to wake.
-"Open at sign-in" lives in the registry (see above), and Windows keeps its own
-switch for the app's notifications under Settings > System > Notifications.
+Kept in `%LOCALAPPDATA%\Private Compute Network\tray\settings.json`: language,
+formats, theme, accent, font size, what closing the window does,
+notifications, the preferred pause mode, which device to wake, and the
+window's size and place. "Start with Windows" lives in the registry (see
+above), and Windows keeps its own switch for the app's notifications under
+Settings > System > Notifications.
+
+The settings of this PC as a compute device (mode, limits, cache) are not kept
+by the app: they belong to the agent, which saves them in `agent.local.yml`.
+Device colours belong to the hub.
 
 An error that would have ended the app is written to `crash.log` in the same
 folder instead, and the app keeps running.
@@ -201,12 +253,13 @@ folder instead, and the app keeps running.
 | `PCN.Core/LocalApi` | `local-api.json`, HTTP client, event stream parser, errors |
 | `PCN.Core/State` | the app model (`NetworkModel`), tray state, reconnect delays, notification decisions |
 | `PCN.Core/Presence` | the presence report and the 20-second loop, behind `IPresenceSource` |
-| `PCN.Core/Display` | all texts the window shows, built from the string resources |
+| `PCN.Core/Display` | all texts the window shows, built from the string resources, and the page models (overview, sidebar, timeline, projects, history filters, settings sliders) |
+| `PCN.Core/Design` | the design tokens, generated from [apps/design](../design/README.md) (`Tokens.g.cs`) |
 | `PCN.Core/Settings` | the settings file and the sign-in command line |
 | `PCN.Core.Tests` | unit tests (xUnit) and fixtures |
 | `PCN.Tray` | the WinUI 3 app: start-up and single instance (`Program.cs`, `App.xaml.cs`), tray icon, window |
-| `PCN.Tray/Views` | the window's sections and shared parts |
-| `PCN.Tray/Services` | Win32 calls (presence, window placement), notifications, Open at sign-in, strings |
+| `PCN.Tray/Views` | the window: title bar, sidebar, one `*Screen` per page, the log pane, charts, setting rows and shared parts |
+| `PCN.Tray/Services` | Win32 calls (presence, Windows load, window placement), notifications, Start with Windows, strings, the page data cache |
 | `PCN.Tray/Strings` | English (`en-US`) and German (`de-DE`) strings (`Resources.resw`) |
 | `PCN.Tray/Assets` | app icon and the tray icons, rendered from [apps/design](../design/README.md) |
 

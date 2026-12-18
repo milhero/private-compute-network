@@ -56,7 +56,11 @@ internal sealed class HistoryScreen : Screen
             };
 
         day.Date = DateTimeOffset.Now.Date;
-        day.FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday;
+        // Dates in the picker follow the app's format setting like every other date in the window.
+        day.Language = T.Culture.Name;
+        day.FirstDayOfWeek = T.Culture.DateTimeFormat.FirstDayOfWeek == System.DayOfWeek.Sunday
+            ? Windows.Globalization.DayOfWeek.Sunday
+            : Windows.Globalization.DayOfWeek.Monday;
         day.DateChanged += (_, _) => LoadDay();
 
         more = Parts.Button(T[TextKeys.LoadMore], P, quiet: true);
