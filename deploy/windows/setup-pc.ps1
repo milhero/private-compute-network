@@ -60,7 +60,7 @@ if (-not $SkipTask) {
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
         -Principal $principal -Force | Out-Null
     if ((Get-ScheduledTask -TaskName $taskName).State -ne "Running") { Start-ScheduledTask -TaskName $taskName }
-    Write-Host "Task '$taskName' registered: starts $Distro at boot.""
+    Write-Host "Task '$taskName' registered: starts $Distro at boot."
 }
 
 # 2b. The desktop app reads the agent's local API address and token from your Windows folder.
