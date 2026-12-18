@@ -16,7 +16,6 @@ const (
 	chunkSize    = 64 << 10
 	maxQueued    = 16 << 20
 	flushEvery   = 500 * time.Millisecond
-	drainTimeout = 2 * time.Minute
 )
 
 // logSink is the part of the hub client the shipper needs.
@@ -39,14 +38,15 @@ type shipper struct {
 	queued  int
 	dropped int64
 	closed  bool
-	// closedAt is when the job ended; after that the shipper gives up on the hub after
-	// drainTimeout. While the job runs it keeps trying, within maxQueued.
-	closedAt time.Time
-	done     chan struct{}
+	// giveUp is closed when the agent stops; until then the shipper keeps trying to reach the hub,
+	// within maxQueued, also after the job ended.
+	giveUp     chan struct{}
+	giveUpOnce sync.Once
+	done       chan struct{}
 }
 
 func newShipper(sink logSink, id string, gen int64, log *slog.Logger, onStale func()) *shipper {
-	s := &shipper{sink: sink, id: id, gen: gen, log: log, onStale: onStale, done: make(chan struct{})}
+	s := &shipper{sink: sink, id: id, gen: gen, log: log, onStale: onStale, giveUp: make(chan struct{}), done: make(chan struct{})}
 	s.cond = sync.NewCond(&s.mu)
 	go s.loop()
 	return s
@@ -76,21 +76,19 @@ func (s *shipper) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Close sends what is left and waits until it arrived or drainTimeout passed.
-func (s *shipper) Close() error {
+// Close sends what is left and waits until it arrived, the lease ended, or ctx is done (the agent
+// stops). The job's result is reported only after this: the hub takes no log once a job finished.
+func (s *shipper) Close(ctx context.Context) {
 	s.mu.Lock()
 	s.closed = true
-	if s.closedAt.IsZero() {
-		s.closedAt = time.Now()
-	}
 	s.cond.Signal()
 	s.mu.Unlock()
 	select {
 	case <-s.done:
-	case <-time.After(drainTimeout):
-		s.log.Warn("log shipping did not finish", "job", s.id)
+	case <-ctx.Done():
+		s.giveUpOnce.Do(func() { close(s.giveUp) })
+		<-s.done
 	}
-	return nil
 }
 
 func (s *shipper) loop() {
@@ -159,14 +157,12 @@ func (s *shipper) send(seq int64, chunk []byte) bool {
 			s.log.Warn("hub refused log chunk", "job", s.id, "err", err)
 			return false
 		}
-		s.mu.Lock()
-		closedAt := s.closedAt
-		s.mu.Unlock()
-		if !closedAt.IsZero() && time.Since(closedAt) > drainTimeout {
-			s.log.Warn("giving up on log chunk", "job", s.id, "err", err)
+		select {
+		case <-s.giveUp:
+			s.log.Warn("giving up on log chunk, agent stopping", "job", s.id, "err", err)
 			return false
+		case <-time.After(backoff):
 		}
-		time.Sleep(backoff)
 		backoff = min(backoff*2, 10*time.Second, retryCap)
 	}
 }

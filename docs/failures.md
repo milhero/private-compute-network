@@ -7,8 +7,8 @@ started at most 3 times, then it ends as `lost`.
 ## The hub is gone
 
 - **Devices** keep running their jobs. Logs are held (up to 16 MB per job, a marked gap beyond)
-  and so is the result, until the hub answers again; the job stays listed in the heartbeat, so the
-  hub keeps it with its device. New jobs wait.
+  and so is the result, until the hub answers again, as long as the agent runs; the job stays listed
+  in the heartbeat, so the hub keeps it with its device. New jobs wait.
   Test: `TestHubOutageKeepsJobAndResult`.
 - **Hub restart** (update, power cut of the mini PC): running jobs stay with their devices.
   Heartbeats missed while the hub was down do not count; a device that does not report within 45 s
@@ -41,12 +41,16 @@ ones are throttled ([power.md](power.md)).
 
 - **Device**: below `min_disk_free` (default 5G) it trims its cache, and if that is not enough it
   takes no new jobs. `pcn devices`, `pcn top`, the apps and Home Assistant show
-  `disk almost full (… free, needs …)`. With space back it takes jobs again by itself. A job that
-  fills the disk while it runs fails with its own error and is cleaned up like any other.
-  Test: `TestDiskAlmostFullStopsNewJobs`.
+  `disk almost full (… free, needs …)`. With space back it takes jobs again by itself. Below half
+  of `min_disk_free` the agent also stops the jobs that run, so a job that fills the disk cannot
+  take the space other programs on the machine need; they fail with `stopped: disk almost full`.
+  The check runs with every heartbeat (10 s). Tests: `TestDiskAlmostFullStopsNewJobs`,
+  `TestDiskFillingUpStopsRunningJob`.
 - **Hub**: uploads that would leave less than `min_disk_free` (default 2G) are refused with
-  `quota_exceeded`, like uploads beyond `blob_quota`. `pcn run --wait` then runs the job locally.
-  Tests: `TestUploadKeepsDiskFree`, `TestRunFallsBackWhenHubIsFull`.
+  `quota_exceeded`, like uploads beyond `blob_quota`. `pcn run --wait` then runs the job locally. A
+  job whose result the hub refuses fails (`uploading outputs: …`), so a deploy never takes the old
+  files in the project for new ones. Tests: `TestUploadKeepsDiskFree`, `TestRunFallsBackWhenHubIsFull`,
+  `TestOutputsThatDidNotArriveFailTheRun`.
 
 ## Cleanup
 

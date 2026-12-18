@@ -19,7 +19,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `limits.memory` | `4G` | memory all jobs together may use |
 | `limits.gpu` | false | the device offers its GPU; video jobs then use it |
 | `cache_limit` | `20G` | size of the dependency caches; the oldest are removed beyond it |
-| `min_disk_free` | `5G` | below this much free space the device trims its cache and then takes no new jobs; `0` turns the check off |
+| `min_disk_free` | `5G` | below this much free space the device trims its cache and then takes no new jobs; below half of it, running jobs are stopped; `0` turns the check off |
 | `data_dir` | `/var/lib/pcn`, on a Mac next to the config | job folders and caches |
 | `runtime` | `docker`, on a Mac `apple` | container engine |
 | `network_pool` | `10.213.0.0/16` | addresses for job networks; the isolation firewall uses the same range |

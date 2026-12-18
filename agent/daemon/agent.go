@@ -79,6 +79,8 @@ type task struct {
 	gen       int64
 	cancel    context.CancelFunc
 	throttled bool
+	// stopped is why the agent itself stopped the job; the job then fails with it.
+	stopped string
 }
 
 func (a *Agent) init() {
@@ -185,6 +187,17 @@ func (a *Agent) checkDisk() {
 		reason = fmt.Sprintf("disk almost full (%s free, needs %s)", api.Bytes(free).Human(), api.Bytes(floor).Human())
 	}
 	a.mu.Lock()
+	if int64(free) < floor/2 {
+		// Running jobs keep writing; stop them before the disk runs out for everything else on
+		// this machine (on the server: its production services).
+		for id, t := range a.running {
+			if t.stopped == "" {
+				t.stopped = fmt.Sprintf("stopped: disk almost full (%s free)", api.Bytes(free).Human())
+				a.Log.Warn("stopping job, disk almost full", "job", id, "free", api.Bytes(free).Human())
+				t.cancel()
+			}
+		}
+	}
 	if reason != "" && a.diskLow == "" {
 		a.Log.Warn("taking no jobs: " + reason)
 	} else if reason == "" && a.diskLow != "" {
@@ -412,13 +425,18 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 	}
 	if agentCtx.Err() != nil {
 		// Shutting down: no report, the hub requeues the job once the heartbeat stops.
-		ship.Close()
+		ship.Close(agentCtx)
 		if res.Outputs != "" {
 			os.Remove(res.Outputs)
 		}
 		log.Info("job interrupted by agent shutdown")
 		return
 	}
+	a.mu.Lock()
+	if t := a.running[id]; t != nil && t.stopped != "" && res.State == api.JobCancelled {
+		res.State, res.Error = api.JobFailed, t.stopped
+	}
+	a.mu.Unlock()
 	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings}
 	if res.Outputs != "" {
 		var sha string
@@ -437,7 +455,7 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 			rep.ResultBlob = sha
 		}
 	}
-	ship.Close()
+	ship.Close(agentCtx)
 
 	err = a.whileUnreachable(agentCtx, log, "report result", func() error { return a.Client.Finish(report, id, rep) })
 	switch {

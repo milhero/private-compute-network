@@ -333,6 +333,47 @@ func TestDiskAlmostFullStopsNewJobs(t *testing.T) {
 	waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
 }
 
+func TestDiskFillingUpStopsRunningJob(t *testing.T) {
+	var mu sync.Mutex
+	free := uint64(50 << 30)
+	defer func(f func(string) (uint64, bool)) { diskFree = f }(diskFree)
+	diskFree = func(string) (uint64, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		return free, true
+	}
+	h := testhub.New(t)
+	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
+	started := make(chan struct{}, 1)
+	fake := runtime.NewFake()
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if probeOK(s) {
+			return 0, nil
+		}
+		started <- struct{}{}
+		<-ctx.Done()
+		return -1, ctx.Err()
+	}
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent), fake)
+	j := submit(t, cli, snapshotBlob(t, cli))
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("job did not start")
+	}
+	// The job fills the disk below half the floor.
+	mu.Lock()
+	free = 1 << 30
+	mu.Unlock()
+	got := waitJob(t, cli, j.ID, 15*time.Second, func(j api.Job) bool { return j.State.Terminal() })
+	if got.State != api.JobFailed || !strings.Contains(got.Error, "disk almost full") {
+		t.Fatalf("%s %q", got.State, got.Error)
+	}
+	if fake.Leftovers() != 0 {
+		t.Fatal("containers left behind")
+	}
+}
+
 func TestBenchmarkGivesAScore(t *testing.T) {
 	if s := Benchmark(20 * time.Millisecond); s <= 0 {
 		t.Fatalf("score %f", s)
