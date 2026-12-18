@@ -58,6 +58,7 @@ internal sealed class HistoryScreen : Screen
         day.Date = DateTimeOffset.Now.Date;
         // Dates in the picker follow the app's format setting like every other date in the window.
         day.Language = T.Culture.Name;
+        day.DateFormat = DatePattern.ForPicker(T.Culture);
         day.FirstDayOfWeek = T.Culture.DateTimeFormat.FirstDayOfWeek == System.DayOfWeek.Sunday
             ? Windows.Globalization.DayOfWeek.Sunday
             : Windows.Globalization.DayOfWeek.Monday;
