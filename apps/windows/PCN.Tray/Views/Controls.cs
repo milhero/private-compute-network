@@ -28,8 +28,7 @@ internal sealed class ControlsView : StackPanel
     private readonly IFlyoutActions actions;
     private readonly ToggleSwitch pauseSwitch;
     private readonly TextBlock pauseHint;
-    private readonly RadioButton now;
-    private readonly RadioButton afterJob;
+    private readonly ComboBox when;
     private readonly Grid whenRow;
     private readonly Button wakeButton;
     private readonly TextBlock wakeTitle;
@@ -53,28 +52,27 @@ internal sealed class ControlsView : StackPanel
         pauseHint = Parts.Wrapping("", 12, palette.SecondaryText);
         pauseText.Children.Add(pauseHint);
         pauseRow.Children.Add(pauseText);
-        pauseSwitch = new ToggleSwitch
-        {
-            OnContent = "",
-            OffContent = "",
-            MinWidth = 0,
-            HorizontalAlignment = HorizontalAlignment.Right,
-        }.At(1);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pauseSwitch, texts[TextKeys.PauseThisPc]);
+        pauseSwitch = Parts.Switch(texts[TextKeys.PauseThisPc]).At(1);
         pauseSwitch.Toggled += OnPauseToggled;
         pauseRow.Children.Add(pauseSwitch);
         Children.Add(pauseRow);
 
-        // When                      (o) Now  (o) After current job
-        whenRow = Parts.Columns(Parts.Auto, Parts.Star);
-        whenRow.Margin = new Thickness(Metrics.Inset, 0, Metrics.Inset, 4);
+        // When                                [After current job v]
+        whenRow = Parts.Columns(Parts.Star, Parts.Auto);
+        whenRow.ColumnSpacing = 12;
+        whenRow.Margin = new Thickness(Metrics.Inset, 6, Metrics.Inset, 6);
         whenRow.Children.Add(Parts.Text(texts[TextKeys.When], 12, brush: palette.SecondaryText));
-        now = Choice(texts[TextKeys.PauseNow]);
-        afterJob = Choice(texts[TextKeys.PauseAfterJob]);
-        var choices = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 4 }.At(1);
-        choices.Children.Add(now);
-        choices.Children.Add(afterJob);
-        whenRow.Children.Add(choices);
+        when = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            MinWidth = 0,
+        }.At(1);
+        when.Items.Add(texts[TextKeys.PauseNow]);
+        when.Items.Add(texts[TextKeys.PauseAfterJob]);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(when, texts[TextKeys.When]);
+        when.SelectionChanged += OnWhenChanged;
+        whenRow.Children.Add(when);
         Children.Add(whenRow);
 
         // (power) Wake workstation
@@ -88,7 +86,7 @@ internal sealed class ControlsView : StackPanel
         wakeContent.ColumnSpacing = 12;
         wakeContent.Children.Add(Parts.Badge(Parts.Glyph(Glyphs.Power, 16, palette.SecondaryText), palette).At(0));
         wakeContent.Children.Add(wakeText);
-        wakeButton = MenuRow(wakeContent);
+        wakeButton = MenuRow(wakeContent, texts[TextKeys.WakeTitle]);
         wakeButton.Click += (_, _) =>
         {
             if (wakeTarget is { } target) actions.Wake(target);
@@ -96,33 +94,29 @@ internal sealed class ControlsView : StackPanel
         Children.Add(wakeButton);
     }
 
-    private RadioButton Choice(string label)
+    /// <summary>
+    /// A full-width, flat button that highlights under the pointer, like a menu item. It stays flat
+    /// when disabled: only its text dims, instead of the grey box a disabled button draws.
+    /// </summary>
+    internal static Button MenuRow(UIElement content, string name)
     {
-        var choice = new RadioButton
+        var button = new Button
         {
-            Content = label,
-            GroupName = "pause-when",
-            MinWidth = 0,
-            Padding = new Thickness(6, 0, 0, 0),
-            Margin = new Thickness(8, 0, 0, 0),
-            FontSize = 12,
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(Metrics.Inset - 6, 6, Metrics.Inset - 6, 6),
+            Margin = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(4),
         };
-        choice.Checked += OnChoiceChecked;
-        return choice;
+        var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        foreach (var key in new[] { "ButtonBackground", "ButtonBackgroundDisabled", "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed", "ButtonBorderBrushDisabled" })
+            button.Resources[key] = clear;
+        // Its content is a layout, not a text, so screen readers need the name given.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
+        return button;
     }
-
-    /// <summary>A full-width, flat button that highlights under the pointer, like a menu item.</summary>
-    internal static Button MenuRow(UIElement content) => new()
-    {
-        Content = content,
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-        BorderThickness = new Thickness(0),
-        Padding = new Thickness(Metrics.Inset - 6, 6, Metrics.Inset - 6, 6),
-        Margin = new Thickness(6, 0, 6, 0),
-        CornerRadius = new CornerRadius(4),
-    };
 
     public void Update(NetworkState state, Texts texts, DateTimeOffset now)
     {
@@ -135,9 +129,8 @@ internal sealed class ControlsView : StackPanel
             pauseSwitch.IsEnabled = available && state.PauseRequest.Kind != ActionKind.Sending;
             pauseSwitch.IsOn = paused.IsPaused();
             var shown = paused.IsPaused() ? paused : settings.Current.PauseChoice;
-            this.now.IsChecked = shown == PauseMode.Now;
-            afterJob.IsChecked = shown == PauseMode.AfterJob;
-            this.now.IsEnabled = afterJob.IsEnabled = available;
+            when.SelectedIndex = shown == PauseMode.Now ? 0 : 1;
+            when.IsEnabled = available;
             whenRow.Opacity = available ? 1 : 0.5;
 
             var hint = texts.PauseHint(state);
@@ -148,6 +141,7 @@ internal sealed class ControlsView : StackPanel
             var target = state.WakeTarget(settings.Current.WakeTarget);
             wakeTarget = target?.Name;
             wakeTitle.Text = texts.WakeTitle(target);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(wakeButton, wakeTitle.Text);
             wakeHint.Text = texts.WakeHint(state, target, now);
             wakeButton.IsEnabled = state.CanWake(target, now);
         }
@@ -163,10 +157,10 @@ internal sealed class ControlsView : StackPanel
         actions.SetPause(pauseSwitch.IsOn ? settings.Current.PauseChoice : PauseMode.Off);
     }
 
-    private void OnChoiceChecked(object sender, RoutedEventArgs e)
+    private void OnWhenChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (updating || state is null) return;
-        var mode = ReferenceEquals(sender, now) ? PauseMode.Now : PauseMode.AfterJob;
+        if (updating || state is null || when.SelectedIndex < 0) return;
+        var mode = when.SelectedIndex == 0 ? PauseMode.Now : PauseMode.AfterJob;
         settings.Update(s => s with { PauseChoice = mode });
         if (state.Paused.IsPaused() && state.Paused != mode) actions.SetPause(mode);
     }
@@ -202,13 +196,13 @@ internal sealed class FooterView : StackPanel
         settingsLine.Children.Add(Parts.Text(texts[TextKeys.Settings]));
         chevron = Parts.Glyph(Glyphs.ChevronDown, 10, palette.TertiaryText).At(1);
         settingsLine.Children.Add(chevron);
-        var settingsButton = ControlsView.MenuRow(settingsLine);
+        var settingsButton = ControlsView.MenuRow(settingsLine, texts[TextKeys.Settings]);
         settingsButton.Click += (_, _) => Expanded = !Expanded;
         Children.Add(settingsButton);
 
         panel = new StackPanel { Spacing = 10, Padding = new Thickness(Metrics.Inset, 4, Metrics.Inset, 8), Visibility = Visibility.Collapsed };
 
-        notifications = Switch(texts[TextKeys.Notifications]);
+        notifications = Parts.Switch(texts[TextKeys.Notifications]);
         notifications.Toggled += (_, _) =>
         {
             if (!updating) actions.SetNotifications(notifications.IsOn);
@@ -216,7 +210,7 @@ internal sealed class FooterView : StackPanel
         notificationsDetail = Parts.Wrapping("", 12, palette.SecondaryText);
         panel.Children.Add(SettingRow(texts[TextKeys.Notifications], notificationsDetail, notifications));
 
-        openAtSignIn = Switch(texts[TextKeys.OpenAtSignIn]);
+        openAtSignIn = Parts.Switch(texts[TextKeys.OpenAtSignIn]);
         openAtSignIn.Toggled += (_, _) =>
         {
             if (!updating) actions.SetOpenAtSignIn(openAtSignIn.IsOn);
@@ -241,7 +235,7 @@ internal sealed class FooterView : StackPanel
 
         var quitLine = Parts.Columns(Parts.Star, Parts.Auto);
         quitLine.Children.Add(Parts.Text(texts[TextKeys.Quit]));
-        var quit = ControlsView.MenuRow(quitLine);
+        var quit = ControlsView.MenuRow(quitLine, texts[TextKeys.Quit]);
         quit.Click += (_, _) => actions.Quit();
         Children.Add(quit);
     }
@@ -263,13 +257,6 @@ internal sealed class FooterView : StackPanel
     public void Collapse()
     {
         if (Expanded) Expanded = false;
-    }
-
-    private static ToggleSwitch Switch(string name)
-    {
-        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Right };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);
-        return toggle;
     }
 
     private static Grid SettingRow(string title, TextBlock? detail, FrameworkElement control)

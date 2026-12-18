@@ -89,6 +89,25 @@ internal static class Parts
         Child = Text(text, 11, FontWeights.SemiBold, palette.SecondaryText),
     };
 
+    /// <summary>
+    /// An on/off switch without the On/Off words, flush with the right edge like the texts above it.
+    /// The template keeps a 12 px gap after the switch for those words; the negative margin takes it back.
+    /// </summary>
+    public static ToggleSwitch Switch(string name)
+    {
+        var toggle = new ToggleSwitch
+        {
+            OnContent = null,
+            OffContent = null,
+            MinWidth = 0,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, -12, 0),
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);
+        return toggle;
+    }
+
     /// <summary>A small, semibold section title with optional trailing detail.</summary>
     public static SectionHeader Header(string title, Palette palette) => new(title, palette);
 
