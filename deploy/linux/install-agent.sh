@@ -52,6 +52,19 @@ if docker network ls --format '{{.Name}} {{.ID}}' >/dev/null 2>&1; then
 	done
 fi
 
+# A user of that name that this installer did not create (a person's account, say) must not be
+# reused: it would get the service's rights.
+own_user() { # own_user NAME: fails unless NAME is missing or a service account with home /var/lib/pcn
+	local entry home shell
+	entry="$(getent passwd "$1")" || return 0
+	home="$(cut -d: -f6 <<<"$entry")" shell="$(cut -d: -f7 <<<"$entry")"
+	if [[ "$home" != /var/lib/pcn ]] || [[ "$shell" != */nologin && "$shell" != /bin/false ]]; then
+		echo "a user $1 already exists (home $home, shell $shell) and was not made by this installer;" >&2
+		echo "remove or rename it first" >&2
+		exit 1
+	fi
+}
+own_user pcn
 if ! id pcn >/dev/null 2>&1; then
 	run useradd --system --home-dir /var/lib/pcn --no-create-home --shell /usr/sbin/nologin pcn
 	echo "created user pcn"

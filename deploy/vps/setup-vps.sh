@@ -143,6 +143,14 @@ ExecStop=/usr/sbin/nft delete table inet pcn_tunnel
 [Install]
 WantedBy=multi-user.target
 UNIT
+# The tunnel comes up only with the firewall loaded and goes down when it is stopped, also after a
+# reboot or when the firewall fails to load.
+run install -d -m 0755 /etc/systemd/system/wg-quick@pcn0.service.d
+put /etc/systemd/system/wg-quick@pcn0.service.d/pcn.conf 0644 <<'UNIT' || true
+[Unit]
+Requires=pcn-tunnel-firewall.service
+After=pcn-tunnel-firewall.service
+UNIT
 run systemctl daemon-reload
 run systemctl enable pcn-tunnel-firewall.service
 if $fw_changed; then run systemctl restart pcn-tunnel-firewall.service; fi

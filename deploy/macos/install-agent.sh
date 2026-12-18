@@ -82,11 +82,14 @@ for b in pcn pcn-agent; do
 done
 
 echo "== 2. network isolation"
-# One pass rule per /24, so a job reaches its own services but no other job's network.
+# One pass rule per /24, so a job reaches its own services but no other job's network. The
+# network's broadcast address goes to this Mac as well, so it is blocked first.
 same=""
 count=$(( 1 << (24 - bits) ))
 for (( i = 0; i < count; i++ )); do
-	net="$o1.$o2.$(( (o3 & ~(count - 1)) + i )).0/24"
+	third=$(( (o3 & ~(count - 1)) + i ))
+	net="$o1.$o2.$third.0/24"
+	same+="block in quick inet from $net to $o1.$o2.$third.255"$'\n'
 	same+="pass in quick inet from $net to $net"$'\n'
 done
 anchor="$(sed -e "s|@POOL@|$pool|g" -e "s|@POOL6@|$pool6|g" "$here/pcn-isolation.pf.in")"
@@ -115,7 +118,7 @@ else
 	mkdir -p "$agents" "$logs"
 	printf '%s\n' "$content" > "$plist"
 fi
-conf="$HOME/Library/Application Support/pcn/config/agent.yml"
+conf="${PCN_HOME:-$HOME/Library/Application Support/Private Compute Network}/config/agent.yml"
 if [[ -f "$conf" ]]; then
 	run launchctl bootout "gui/$(id -u)/pcn.agent" 2>/dev/null || true
 	run launchctl bootstrap "gui/$(id -u)" "$plist"
