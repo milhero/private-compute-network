@@ -152,3 +152,13 @@ func TestShardsValidation(t *testing.T) {
 		t.Fatal(s.Label())
 	}
 }
+
+func TestUVCacheAccepted(t *testing.T) {
+	p, err := ParseProjectFile([]byte("version: 1\nproject: p\njobs:\n  t:\n    run: uv run pytest\n    cache: [uv, pip]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, err := p.Job("t"); err != nil || len(j.Cache) != 2 {
+		t.Fatalf("%v %+v", err, j)
+	}
+}

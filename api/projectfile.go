@@ -38,7 +38,7 @@ var (
 	imagePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	knownArch     = map[string]bool{"amd64": true, "arm64": true}
-	knownCacheDir = map[string]bool{"pnpm": true, "npm": true, "maven": true, "gradle": true, "pip": true, "go": true, "playwright": true}
+	knownCacheDir = map[string]bool{"pnpm": true, "npm": true, "maven": true, "gradle": true, "pip": true, "uv": true, "go": true, "playwright": true}
 )
 
 // ParseProjectFile parses and validates a .pcn.yml. Unknown keys are rejected so typos surface early.

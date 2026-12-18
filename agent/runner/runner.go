@@ -476,6 +476,10 @@ func cacheEnv(kind, dir string) map[string]string {
 		return map[string]string{"GRADLE_USER_HOME": dir}
 	case "pip":
 		return map[string]string{"PIP_CACHE_DIR": dir}
+	case "uv":
+		// Pythons that uv downloads are kept too, so a job pinned to another Python version than
+		// the toolbox's fetches it once per device.
+		return map[string]string{"UV_CACHE_DIR": dir + "/cache", "UV_PYTHON_INSTALL_DIR": dir + "/python"}
 	case "go":
 		return map[string]string{"GOMODCACHE": dir + "/mod", "GOCACHE": dir + "/build"}
 	case "playwright":

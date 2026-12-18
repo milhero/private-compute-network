@@ -22,7 +22,7 @@ jobs:
       gpu: false
     network: internet        # internet | none                              [internet]
     locality: anywhere       # anywhere | home | vps-only                   [anywhere]
-    cache: [pnpm]            # pnpm, npm, maven, gradle, pip, go, playwright
+    cache: [pnpm]            # pnpm, npm, maven, gradle, pip, uv, go, playwright
     env:
       TZ: Europe/Berlin
     secrets: [NPM_TOKEN]     # stored with `pcn secret set <project> <name>`

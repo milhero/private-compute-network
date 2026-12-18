@@ -8,7 +8,7 @@ first time a job needs it.
 |---|---|
 | `base` | Debian, bash, git, curl, build-essential, python3, jq, zstd, MariaDB client |
 | `node` | `base` plus the newest Node.js 22 and pnpm 9 |
-| `python` | `base` plus Python 3 (Debian, currently 3.13) with venv, pip and headers |
+| `python` | `base` plus Python 3 (Debian, currently 3.13) with venv, pip and headers, and uv for other Python versions |
 | `java` | `base` plus OpenJDK 21 and Maven; Gradle projects use their wrapper |
 | `browser` | `node` plus Chromium for Playwright 1.64.1 and its system libraries |
 | `video` | `browser` plus ffmpeg (with NVENC on amd64) and `pcn-encoder` |

@@ -505,3 +505,10 @@ func openFiles() int {
 	}
 	return -1
 }
+
+func TestUVCacheKeepsDownloadedPythons(t *testing.T) {
+	env := cacheEnv("uv", "/cache/uv")
+	if env["UV_CACHE_DIR"] != "/cache/uv/cache" || env["UV_PYTHON_INSTALL_DIR"] != "/cache/uv/python" {
+		t.Fatalf("%v", env)
+	}
+}
