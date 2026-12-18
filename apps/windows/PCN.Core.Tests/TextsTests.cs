@@ -191,10 +191,16 @@ public partial class TextsTests
         Assert.Equal("example auf desktop-pc", De.RunningJobLocation(job));
         Assert.Equal("about 4 min left", En.RunningJobDetail(job, Now));
         Assert.Equal("noch etwa 4 Min.", De.RunningJobDetail(job, Now));
+        Assert.Equal("about 30 sec left", En.RunningJobDetail(job, Now.AddSeconds(204)));
 
-        // Past its forecast, only the limit is shown.
-        Assert.Equal("limit 30 min", En.RunningJobDetail(job, Now.AddMinutes(10)));
-        Assert.Equal("Limit 30 Min.", De.RunningJobDetail(job, Now.AddMinutes(10)));
+        // From the forecast on, it says so instead of guessing.
+        Assert.Equal("longer than expected", En.RunningJobDetail(job, Now.AddSeconds(234)));
+        Assert.Equal("longer than expected", En.RunningJobDetail(job, Now.AddMinutes(10)));
+        Assert.Equal("länger als erwartet", De.RunningJobDetail(job, Now.AddMinutes(10)));
+
+        // Without a forecast, the limit.
+        Assert.Equal("limit 30 min", En.RunningJobDetail(job with { Forecast = null }, Now));
+        Assert.Equal("Limit 30 Min.", De.RunningJobDetail(job with { Forecast = null }, Now));
         Assert.Null(En.RunningJobDetail(job with { Forecast = null, Spec = job.Spec with { Timeout = null } }, Now));
     }
 
@@ -219,6 +225,99 @@ public partial class TextsTests
         Assert.Equal("0 sec", En.QueuedJobWait(job, Now)); // clocks may disagree a little
 
         Assert.Equal("web", En.QueuedJobDetail(Fixture.Job("j-zyxwvutsrq")));
+    }
+
+    // MARK: Estimates
+
+    private static readonly DeviceEstimate Pc = new()
+    {
+        Device = "pc", Eligible = true, Busy = true, Wait = TimeSpan.FromMinutes(9), Finish = TimeSpan.FromMinutes(18),
+    };
+    private static readonly DeviceEstimate Mac = new()
+    {
+        Device = "mac", Eligible = true, Wake = TimeSpan.FromMinutes(1), Finish = TimeSpan.FromMinutes(25),
+    };
+    private static readonly DeviceEstimate Vps = new() { Device = "vps", Reason = "too few CPUs" };
+
+    private static Job Open(JobState state, string? device, params DeviceEstimate[] estimates) =>
+        new() { Id = "j-1", State = state, Device = device, Estimates = estimates };
+
+    [Fact]
+    public void Estimates_QueuedListsEveryDeviceBestFirst()
+    {
+        var job = Open(JobState.Queued, null, Pc, Mac, Vps);
+        Assert.Equal("pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps", En.JobEstimates(job));
+        Assert.Equal("pc 18 Min. (wartet 9 Min.) · mac 25 Min. (wird geweckt) · nicht auf vps", De.JobEstimates(job));
+
+        var fixture = Fixture.Job("j-queued0001");
+        Assert.Equal("desktop-pc 18 min (waits 9 min) · workstation 1 hr 20 min (wakes up) · not on macbook-pro, vps",
+            En.JobEstimates(fixture));
+        Assert.Equal("desktop-pc 18 Min. (wartet 9 Min.) · workstation 1 Std. 20 Min. (wird geweckt) · nicht auf macbook-pro, vps",
+            De.JobEstimates(fixture));
+    }
+
+    [Fact]
+    public void Estimates_RunningListsOnlyTheOtherDevices()
+    {
+        var job = Open(JobState.Running, "pc", Pc, Mac with { Wake = null, Finish = TimeSpan.FromMinutes(14) }, Vps);
+        Assert.Equal("elsewhere: mac 14 min · not on vps", En.JobEstimates(job));
+        Assert.Equal("anderswo: mac 14 Min. · nicht auf vps", De.JobEstimates(job));
+
+        // Rounded up: 13m20s is 14 min, a wait of 3m51s is 4.
+        Assert.Equal("elsewhere: macbook-pro 14 min · desktop-pc 15 min (waits 4 min) · not on vps",
+            En.JobEstimates(Fixture.Job("j-shard00002")));
+        Assert.Equal("anderswo: macbook-pro 14 Min. · nicht auf vps", De.JobEstimates(Fixture.Job("j-abcdefghij")));
+
+        // Nothing but its own device: no line.
+        Assert.Null(En.JobEstimates(Open(JobState.Running, "pc", Pc)));
+    }
+
+    [Fact]
+    public void Estimates_BusyWakeAndIneligible()
+    {
+        // A sleeping device says so even when it is also busy.
+        Assert.Equal("mac 25 min (wakes up)", En.JobEstimates(Open(JobState.Queued, null, Mac with { Busy = true, Wait = TimeSpan.FromMinutes(5) })));
+        // Busy without a wait, or without a finish time.
+        Assert.Equal("pc 18 min", En.JobEstimates(Open(JobState.Queued, null, Pc with { Wait = null })));
+        Assert.Equal("pc (waits 1 min)", En.JobEstimates(Open(JobState.Queued, null, Pc with { Wait = TimeSpan.FromSeconds(5), Finish = null })));
+        // Only devices that cannot take it, listed once.
+        Assert.Equal("not on mac, vps", En.JobEstimates(Open(JobState.Queued, null, new DeviceEstimate { Device = "mac" }, Vps)));
+        Assert.Equal("nicht auf mac, vps", De.JobEstimates(Open(JobState.Queued, null, new DeviceEstimate { Device = "mac" }, Vps)));
+    }
+
+    [Fact]
+    public void Estimates_NothingToSay()
+    {
+        Assert.Null(En.JobEstimates(Open(JobState.Queued, null)));
+        Assert.Null(De.JobEstimates(Open(JobState.Running, "pc")));
+        Assert.Null(En.JobEstimates(Open(JobState.Succeeded, "pc", Pc, Mac, Vps)));
+        Assert.Null(En.JobEstimates(Fixture.Job("j-zyxwvutsrq")));
+        Assert.Null(En.JobEstimateReasons(Open(JobState.Queued, null, Pc, Mac)));
+        Assert.Null(En.JobEstimateReasons(Open(JobState.Queued, null, new DeviceEstimate { Device = "vps" })));
+    }
+
+    [Fact]
+    public void Estimates_ReasonsForTheToolTip()
+    {
+        Assert.Equal("macbook-pro: No GPU\nvps: Too few CPUs", En.JobEstimateReasons(Fixture.Job("j-queued0001")));
+        // Reasons the app knows are translated; the job's own device is left out.
+        var job = Open(JobState.Running, "pc", Pc with { Eligible = false, Reason = "offline" }, Vps with { Reason = "gaming" });
+        Assert.Equal("vps: Gaming", En.JobEstimateReasons(job));
+        Assert.Equal("vps: Spiel läuft", De.JobEstimateReasons(job));
+    }
+
+    [Theory]
+    [InlineData(0, "1 min", "1 Min.")]
+    [InlineData(30, "1 min", "1 Min.")]
+    [InlineData(540, "9 min", "9 Min.")]
+    [InlineData(541, "10 min", "10 Min.")]
+    [InlineData(3541, "1 hr", "1 Std.")]
+    [InlineData(3600, "1 hr", "1 Std.")]
+    [InlineData(4800, "1 hr 20 min", "1 Std. 20 Min.")]
+    public void MinutesUp(int seconds, string english, string german)
+    {
+        Assert.Equal(english, En.MinutesUp(TimeSpan.FromSeconds(seconds)));
+        Assert.Equal(german, De.MinutesUp(TimeSpan.FromSeconds(seconds)));
     }
 
     [Fact]

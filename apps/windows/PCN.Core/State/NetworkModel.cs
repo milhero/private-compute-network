@@ -281,6 +281,7 @@ public sealed class NetworkModel : IAsyncDisposable
         var index = jobs.FindIndex(j => j.Id == job.Id);
         if (index >= 0)
         {
+            job = KeepEstimates(job, jobs[index]);
             jobs[index] = job;
         }
         else
@@ -299,12 +300,23 @@ public sealed class NetworkModel : IAsyncDisposable
         // The status is fresher for this PC's jobs than the list, which may lag a moment behind.
         foreach (var job in running)
         {
-            if (!merged.Exists(j => j.Id == job.Id)) merged.Add(job);
+            if (!merged.Exists(j => j.Id == job.Id)) merged.Add(KeepEstimates(job, s.JobById(job.Id)));
         }
         SortNewestFirst(merged);
         foreach (var job in merged) Report(job, finished);
         tracker.Prune(merged.Select(j => j.Id).ToHashSet());
         return s with { Devices = devices, Jobs = merged, LastHubUpdate = now };
+    }
+
+    /// <summary>
+    /// Only the hub's job list carries estimates and the reason a job waits; job events and the
+    /// agent's status do not. A job that has not finished keeps those of the copy already known
+    /// until the next job list replaces them.
+    /// </summary>
+    private static Job KeepEstimates(Job incoming, Job? known)
+    {
+        if (known is null || incoming.State.IsTerminal() || incoming.Estimates.Count > 0) return incoming;
+        return incoming with { Estimates = known.Estimates, Waiting = incoming.Waiting ?? known.Waiting };
     }
 
     private static void SortNewestFirst(List<Job> jobs) =>

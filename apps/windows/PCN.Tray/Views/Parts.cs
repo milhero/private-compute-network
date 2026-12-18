@@ -132,7 +132,8 @@ internal sealed class SectionHeader : Grid
 
 /// <summary>
 /// A list row: round icon, a title with an optional label, a detail line with an optional coloured
-/// dot, and two trailing lines on the right (or a small load bar).
+/// dot, and two trailing lines on the right (or a small load bar). An optional dim note below spans
+/// the width next to the icon.
 /// </summary>
 internal sealed class ListRow : Grid
 {
@@ -145,6 +146,7 @@ internal sealed class ListRow : Grid
     private readonly TextBlock trailingTop;
     private readonly TextBlock trailingBottom;
     private readonly ProgressBar load;
+    private readonly TextBlock note;
     private Border? pill;
     private readonly Palette palette;
 
@@ -156,6 +158,8 @@ internal sealed class ListRow : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
         ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
         ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
 
         icon = Parts.Glyph("", 16, palette.SecondaryText);
         badge = Parts.Badge(icon, palette).At(0);
@@ -191,9 +195,18 @@ internal sealed class ListRow : Grid
         trailing.Children.Add(trailingBottom);
         trailing.Children.Add(load);
 
+        // Under the title and the trailing lines, so a long note has the whole width next to the icon.
+        note = Parts.Text("", 12, brush: palette.TertiaryText).At(1, row: 1);
+        note.TextWrapping = TextWrapping.WrapWholeWords;
+        note.MaxLines = 2;
+        note.Margin = new Thickness(0, 1, 0, 0);
+        note.Visibility = Visibility.Collapsed;
+        Grid.SetColumnSpan(note, 2);
+
         Children.Add(badge);
         Children.Add(text);
         Children.Add(trailing);
+        Children.Add(note);
     }
 
     public void SetIcon(string glyph, Brush? tint = null, bool dimmed = false)
@@ -232,6 +245,14 @@ internal sealed class ListRow : Grid
         trailingBottom.Text = bottom ?? "";
         trailingBottom.Visibility = bottom is null ? Visibility.Collapsed : Visibility.Visible;
         trailingBottom.Foreground = bottomBrush ?? palette.SecondaryText;
+    }
+
+    /// <summary>Shows a dim note under the row, with an optional tooltip, or hides it.</summary>
+    public void SetNote(string? text, string? toolTip = null)
+    {
+        note.Text = text ?? "";
+        note.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        ToolTipService.SetToolTip(note, text is null ? null : toolTip);
     }
 
     /// <summary>Shows a small load bar under the top trailing text, or hides it.</summary>

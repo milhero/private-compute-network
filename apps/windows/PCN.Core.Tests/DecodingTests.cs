@@ -109,6 +109,86 @@ public class DecodingTests
     }
 
     [Fact]
+    public void Jobs_ReadEstimatesBestFirstAndTheReasonAJobWaits()
+    {
+        var queued = Fixture.Job("j-queued0001");
+        Assert.Equal("no free slot", queued.Waiting);
+        Assert.Null(queued.Forecast);
+        Assert.Equal(["desktop-pc", "workstation", "macbook-pro", "vps"], queued.Estimates.Select(e => e.Device));
+
+        var busy = queued.Estimates[0];
+        Assert.True(busy.Eligible);
+        Assert.True(busy.Busy);
+        Assert.Equal(TimeSpan.FromMinutes(9), busy.Wait);
+        Assert.Null(busy.Wake);
+        Assert.Equal(TimeSpan.FromMinutes(18), busy.Finish);
+        Assert.Null(busy.Reason);
+
+        var asleep = queued.Estimates[1];
+        Assert.True(asleep.Eligible);
+        Assert.False(asleep.Busy);
+        Assert.Null(asleep.Wait);
+        Assert.Equal(TimeSpan.FromMinutes(1), asleep.Wake);
+        Assert.Equal(TimeSpan.FromMinutes(80), asleep.Finish);
+
+        var cannot = queued.Estimates[2];
+        Assert.False(cannot.Eligible);
+        Assert.Equal("no GPU", cannot.Reason);
+        Assert.Null(cannot.Finish);
+
+        var running = Fixture.Job("j-abcdefghij");
+        Assert.Equal(TimeSpan.FromMinutes(12), running.Forecast);
+        Assert.Null(running.Waiting);
+        Assert.Equal(["desktop-pc", "macbook-pro", "vps"], running.Estimates.Select(e => e.Device));
+
+        // Finished jobs carry none.
+        Assert.Empty(Fixture.Job("j-zyxwvutsrq").Estimates);
+        Assert.Null(Fixture.Job("j-zyxwvutsrq").Waiting);
+    }
+
+    [Fact]
+    public void Estimates_MissingOrMalformedFieldsKeepTheJob()
+    {
+        var json = """
+            [{"id": "j-1", "state": "queued", "forecast": "soon", "waiting": 3,
+              "estimates": [
+                {"device": "pc", "eligible": true, "busy": "yes", "wait": 540, "wake": "-1m0s", "finish": "0s"},
+                {"eligible": true, "finish": "5m0s"},
+                {"device": "", "eligible": true},
+                "mac",
+                null,
+                {"device": "nas"}
+              ]},
+             {"id": "j-2", "state": "queued", "estimates": {"device": "pc"}},
+             {"id": "j-3", "state": "running", "estimates": null, "forecast": "-5m0s"},
+             {"id": "j-4", "state": "running"}]
+            """;
+        var jobs = WireFormat.ParseJobs(Encoding.UTF8.GetBytes(json));
+        Assert.Equal(["j-1", "j-2", "j-3", "j-4"], jobs.Select(j => j.Id));
+
+        var first = jobs[0];
+        Assert.Null(first.Forecast);
+        Assert.Null(first.Waiting);
+        // Estimates without a device name are dropped, the rest keep their order.
+        Assert.Equal(["pc", "nas"], first.Estimates.Select(e => e.Device));
+        var pc = first.Estimates[0];
+        Assert.True(pc.Eligible);
+        Assert.False(pc.Busy);
+        Assert.Null(pc.Wait);
+        Assert.Null(pc.Wake);
+        Assert.Null(pc.Finish);
+        var nas = first.Estimates[1];
+        Assert.False(nas.Eligible);
+        Assert.Null(nas.Reason);
+
+        Assert.Empty(jobs[1].Estimates);
+        Assert.Empty(jobs[2].Estimates);
+        Assert.Null(jobs[2].Forecast);
+        Assert.Empty(jobs[3].Estimates);
+        Assert.Null(jobs[3].Forecast);
+    }
+
+    [Fact]
     public void LocalStatus_ReadsRunningJobsAndPower()
     {
         var status = Fixture.Status();
@@ -185,6 +265,7 @@ public class DecodingTests
         var job = WireFormat.TryParseEvent("""{"at": "2026-12-17T21:18:04Z", "job": {"id": "j-1", "state": "succeeded"}}""", "job.updated");
         Assert.Equal(HubEvent.JobUpdated, job!.Type);
         Assert.Equal(JobState.Succeeded, job.Job!.State);
+        Assert.Empty(job.Job.Estimates); // events carry none
         Assert.Equal(new DateTimeOffset(2026, 12, 17, 21, 18, 4, TimeSpan.Zero), job.At);
 
         Assert.Equal("", WireFormat.TryParseEvent("""{"job": {"id": "j-1"}}""", "message")!.Type);

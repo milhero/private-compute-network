@@ -136,12 +136,59 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     public string RunningJobClock(Job job, DateTimeOffset now) =>
         job.Elapsed(now) is { } elapsed ? Clock(elapsed) : this[K.Preparing];
 
-    /// <summary>"about 4 min left" when the hub sent a forecast, else "limit 30 min", else nothing.</summary>
+    /// <summary>
+    /// "about 4 min left" while a started job is within its forecast, "longer than expected" once it
+    /// runs past it; without a forecast or before the start "limit 30 min"; else nothing.
+    /// </summary>
     public string? RunningJobDetail(Job job, DateTimeOffset now)
     {
         if (job.Remaining(now) is { } remaining) return Format(K.AboutLeft, Length(remaining));
+        if (job.PastForecast(now)) return this[K.LongerThanExpected];
         if (job.Spec.Timeout is { } timeout) return Format(K.Limit, Length(timeout));
         return null;
+    }
+
+    /// <summary>
+    /// When an open job would be done on each device, best first:
+    /// "pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps". A running job lists only the
+    /// other devices: "elsewhere: mac 14 min · not on vps". Null when there is nothing to say.
+    /// </summary>
+    public string? JobEstimates(Job job)
+    {
+        var estimates = EstimatesToShow(job);
+        var parts = estimates.Where(e => e.Eligible).Select(EstimateText).ToList();
+        var notOn = estimates.Where(e => !e.Eligible).Select(e => e.Device).ToList();
+        if (notOn.Count > 0) parts.Add(Format(K.EstimateNotOn, string.Join(", ", notOn)));
+        if (parts.Count == 0) return null;
+        var text = string.Join(Separator, parts);
+        return job.State.IsActive() ? Format(K.EstimateElsewhere, text) : text;
+    }
+
+    /// <summary>Why the devices after "not on" cannot take the job, one per line: "vps: Too few CPUs".</summary>
+    public string? JobEstimateReasons(Job job)
+    {
+        var lines = EstimatesToShow(job)
+            .Where(e => !e.Eligible && e.Reason is not null)
+            .Select(e => e.Device + ": " + Reason(e.Reason))
+            .ToList();
+        return lines.Count > 0 ? string.Join("\n", lines) : null;
+    }
+
+    /// <summary>All devices for a queued job; for a running job only those it does not run on.</summary>
+    private static List<DeviceEstimate> EstimatesToShow(Job job)
+    {
+        if (job.State == JobState.Queued) return job.Estimates.ToList();
+        if (job.State.IsActive()) return job.Estimates.Where(e => e.Device != job.Device).ToList();
+        return [];
+    }
+
+    /// <summary>"pc 18 min", with "(waits 9 min)" when the device is busy or "(wakes up)" when it sleeps.</summary>
+    private string EstimateText(DeviceEstimate e)
+    {
+        var text = e.Finish is { } finish ? e.Device + " " + MinutesUp(finish) : e.Device;
+        if (e.Wake is not null) return Format(K.EstimateWakesUp, text);
+        if (e.Busy && e.Wait is { } wait) return Format(K.EstimateWaits, text, MinutesUp(wait));
+        return text;
     }
 
     public string QueuedJobDetail(Job job) =>
@@ -267,7 +314,16 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     public string Length(TimeSpan duration)
     {
         if (duration.TotalSeconds < 60) return Format(K.DurationSeconds, (int)Math.Max(0, Math.Floor(duration.TotalSeconds)));
-        var minutes = (long)Math.Round(duration.TotalMinutes, MidpointRounding.AwayFromZero);
+        return Minutes((long)Math.Round(duration.TotalMinutes, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>An estimate in whole minutes, rounded up and at least 1: "1 min", "18 min", "2 hr", "1 hr 20 min".</summary>
+    public string MinutesUp(TimeSpan duration) => Minutes(WholeMinutesUp(duration));
+
+    private static long WholeMinutesUp(TimeSpan duration) => Math.Max(1, (long)Math.Ceiling(duration.TotalMinutes));
+
+    private string Minutes(long minutes)
+    {
         var (h, m) = (minutes / 60, minutes % 60);
         if (h == 0) return Format(K.DurationMinutes, m);
         return m == 0 ? Format(K.DurationHours, h) : Format(K.DurationHoursMinutes, h, m);

@@ -57,6 +57,11 @@ public static class TextKeys
     public const string JobOnDevice = "JobOnDevice";
     public const string Limit = "Limit";
     public const string AboutLeft = "AboutLeft";
+    public const string LongerThanExpected = "LongerThanExpected";
+    public const string EstimateWaits = "Estimate_Waits";
+    public const string EstimateWakesUp = "Estimate_WakesUp";
+    public const string EstimateNotOn = "Estimate_NotOn";
+    public const string EstimateElsewhere = "Estimate_Elsewhere";
     public const string NeedsGpu = "NeedsGpu";
     public const string Waiting = "Waiting";
     public const string OneMore = "OneMore";

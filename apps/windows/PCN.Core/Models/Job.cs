@@ -17,6 +17,13 @@ public sealed record Job
     public bool Local { get; init; }
     /// <summary>The run time the hub expected when it assigned the job; null when it sent none.</summary>
     public TimeSpan? Forecast { get; init; }
+    /// <summary>Why a queued job has no device yet, e.g. "too little memory"; null when the hub sent none.</summary>
+    public string? Waiting { get; init; }
+    /// <summary>
+    /// For a job that has not finished: when it would be done on each device, best first, as if it
+    /// started there now. Only the job list carries it; job events do not.
+    /// </summary>
+    public IReadOnlyList<DeviceEstimate> Estimates { get; init; } = [];
     public DateTimeOffset? Created { get; init; }
     public DateTimeOffset? Started { get; init; }
     public DateTimeOffset? Finished { get; init; }
@@ -39,6 +46,31 @@ public sealed record Job
         var left = forecast - elapsed;
         return left > TimeSpan.Zero ? left : null;
     }
+
+    /// <summary>The job started and has run at least as long as forecast.</summary>
+    public bool PastForecast(DateTimeOffset now) =>
+        Forecast is { } forecast && Elapsed(now) is { } elapsed && elapsed >= forecast;
+}
+
+/// <summary>
+/// When an open job would be done on one device, as if it started there now. Mirrors
+/// <c>api.DeviceEstimate</c>; only the fields the app shows are kept.
+/// </summary>
+public sealed record DeviceEstimate
+{
+    public required string Device { get; init; }
+    /// <summary>The device can run the job at all.</summary>
+    public bool Eligible { get; init; }
+    /// <summary>Why an ineligible device is left out, e.g. "offline" or "too few CPUs".</summary>
+    public string? Reason { get; init; }
+    /// <summary>The device could take the job but has no free slot right now.</summary>
+    public bool Busy { get; init; }
+    /// <summary>How long the job would wait for a free slot; null when it would not wait.</summary>
+    public TimeSpan? Wait { get; init; }
+    /// <summary>How long the device needs to wake up; null when it is awake.</summary>
+    public TimeSpan? Wake { get; init; }
+    /// <summary>Total time until done there: waiting, waking, transfers and the run.</summary>
+    public TimeSpan? Finish { get; init; }
 }
 
 /// <summary>The job declaration as written in .pcn.yml, after defaults.</summary>

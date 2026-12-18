@@ -20,8 +20,13 @@ talks to the agent's local API on `127.0.0.1`.
   - **Header**: the state of the network as seen from this PC.
   - **Devices**: every device, with a status dot, CPU load and current job.
   - **Running jobs**: time elapsed against the job's time limit, and the time
-    remaining once the hub sends a forecast for the job.
-  - **Queue**: jobs waiting for a device.
+    remaining once the hub sends a forecast for the job ("longer than expected"
+    once the job runs past it). A dim line below says how soon the job would be
+    done on the other devices: `elsewhere: mac 14 min · not on vps`.
+  - **Queue**: jobs waiting for a device, each with a dim line that says how
+    soon it would be done on each device, best first:
+    `pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps`. Hovering over
+    the line shows why the devices after "not on" cannot take the job.
   - **Pause this PC**: pause now, or after the current job.
   - **Wake**: wakes a sleeping device. Only devices that have been set up for
     waking (`pcn wake`) are offered, never this PC itself. When the agent does
@@ -187,7 +192,7 @@ switch for the app's notifications under Settings > System > Notifications.
 
 | Path | Contents |
 |---|---|
-| `PCN.Core/Models` | API types: devices, jobs, local status, events, Go durations |
+| `PCN.Core/Models` | API types: devices, jobs and their estimates, local status, events, Go durations |
 | `PCN.Core/Wire` | tolerant JSON decoding (RFC 3339 times, byte sizes) |
 | `PCN.Core/LocalApi` | `local-api.json`, HTTP client, event stream parser, errors |
 | `PCN.Core/State` | the app model (`NetworkModel`), tray state, reconnect delays, notification decisions |

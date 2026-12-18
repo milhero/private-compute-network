@@ -140,7 +140,7 @@ internal sealed class DevicesView : StackPanel
     }
 }
 
-/// <summary>Running jobs with their elapsed time, then the queue.</summary>
+/// <summary>Running jobs with their elapsed time, then the queue; each with when it would be done on the other devices.</summary>
 internal sealed class JobsView : StackPanel
 {
     /// <summary>Long lists would make the window grow past the screen; the rest is summarised.</summary>
@@ -200,6 +200,7 @@ internal sealed class JobsView : StackPanel
             row.SetDetail(texts.RunningJobLocation(job));
             row.SetTrailing(texts.RunningJobClock(job, now), texts.RunningJobDetail(job, now));
             row.SetLoad(null);
+            row.SetNote(texts.JobEstimates(job), texts.JobEstimateReasons(job));
         }
         SetMore(runningMore, active.Count - shownRunning.Count, texts);
 
@@ -215,6 +216,7 @@ internal sealed class JobsView : StackPanel
             row.SetDetail(texts.QueuedJobDetail(job));
             row.SetTrailing(null, texts.QueuedJobWait(job, now));
             row.SetLoad(null);
+            row.SetNote(texts.JobEstimates(job), texts.JobEstimateReasons(job));
         }
         SetMore(queueMore, waiting.Count - shownQueued.Count, texts);
     }

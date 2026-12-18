@@ -142,6 +142,21 @@
   <data name="AboutLeft" xml:space="preserve">
     <value>about {0} left</value>
   </data>
+  <data name="LongerThanExpected" xml:space="preserve">
+    <value>longer than expected</value>
+  </data>
+  <data name="Estimate_Waits" xml:space="preserve">
+    <value>{0} (waits {1})</value>
+  </data>
+  <data name="Estimate_WakesUp" xml:space="preserve">
+    <value>{0} (wakes up)</value>
+  </data>
+  <data name="Estimate_NotOn" xml:space="preserve">
+    <value>not on {0}</value>
+  </data>
+  <data name="Estimate_Elsewhere" xml:space="preserve">
+    <value>elsewhere: {0}</value>
+  </data>
   <data name="NeedsGpu" xml:space="preserve">
     <value>{0} · needs a GPU</value>
   </data>

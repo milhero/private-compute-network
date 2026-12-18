@@ -5,6 +5,15 @@
              "timeout": "2h0m0s", "resources": {"cpus": 8, "memory": 8589934592, "gpu": true},
              "outputs": {}, "locality": "home", "network": "none", "target_arch": ""},
     "state": "queued", "attempt": 0, "lease_gen": 0, "submitted_by": "macbook-pro",
+    "waiting": "no free slot",
+    "estimates": [
+      {"device": "desktop-pc", "eligible": true, "busy": true, "wait": "9m0s", "finish": "18m0s", "run": "9m0s",
+       "confidence": "medium", "basis": "3 runs here"},
+      {"device": "workstation", "eligible": true, "wake": "1m0s", "transfer_in": "30s", "finish": "1h20m0s",
+       "run": "1h18m30s", "confidence": "low", "basis": "no history"},
+      {"device": "macbook-pro", "eligible": false, "reason": "no GPU"},
+      {"device": "vps", "eligible": false, "reason": "too few CPUs"}
+    ],
     "created": "2026-12-17T21:20:00Z"
   },
   {
@@ -14,6 +23,12 @@
              "outputs": {}, "locality": "anywhere", "network": "internet", "target_arch": ""},
     "state": "assigned", "device": "workstation", "attempt": 1, "lease_gen": 1, "submitted_by": "macbook-pro",
     "forecast": "6m30s",
+    "estimates": [
+      {"device": "workstation", "eligible": true, "finish": "6m30s", "run": "6m30s"},
+      {"device": "macbook-pro", "eligible": true, "finish": "13m20s", "run": "12m50s"},
+      {"device": "desktop-pc", "eligible": true, "busy": true, "wait": "3m51s", "finish": "15m0s"},
+      {"device": "vps", "eligible": false, "reason": "offline"}
+    ],
     "created": "2026-12-17T21:15:00Z"
   },
   {
@@ -43,6 +58,11 @@
     "dirty": true,
     "submitted_by": "macbook-pro",
     "forecast": "12m0s",
+    "estimates": [
+      {"device": "desktop-pc", "eligible": true, "finish": "3m54s", "run": "12m0s", "confidence": "high", "basis": "8 runs here"},
+      {"device": "macbook-pro", "eligible": true, "transfer_in": "40s", "finish": "14m0s", "run": "13m20s"},
+      {"device": "vps", "eligible": false, "reason": "too few CPUs"}
+    ],
     "created": "2026-12-17T21:10:00.5Z",
     "started": "2026-12-17T21:10:04Z"
   },

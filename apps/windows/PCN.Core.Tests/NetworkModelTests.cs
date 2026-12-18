@@ -357,6 +357,58 @@ public class NetworkModelTests
     }
 
     [Fact]
+    public async Task LiveUpdates_KeepTheEstimatesUntilTheNextList()
+    {
+        AgentRuns();
+        var queued = Fixture.Job("j-queued0001");
+        // Job events carry neither estimates nor the reason a job waits.
+        var events = new[]
+        {
+            new HubEvent { Type = HubEvent.JobUpdated, Job = queued with { Estimates = [], Waiting = null, Attempt = 1 } },
+            new HubEvent { Type = HubEvent.JobUpdated, Job = Fixture.Job("j-shard00002") with { State = JobState.Failed, Estimates = [] } },
+        };
+        var release = new TaskCompletionSource();
+        backend.Live = ct => FakeBackend.Stream(events, ct, release.Task);
+        await using var model = Model();
+
+        model.Start();
+        await Wait.Until(() => model.State.IsLive && backend.JobCalls >= 2);
+        await model.RefreshAsync(Ct);
+        release.SetResult();
+        await Wait.Until(() => model.State.JobById("j-shard00002")!.State == JobState.Failed);
+
+        var kept = model.State.JobById("j-queued0001")!;
+        Assert.Equal(1, kept.Attempt); // the event was applied
+        Assert.Equal(queued.Estimates, kept.Estimates);
+        Assert.Equal("no free slot", kept.Waiting);
+        // A finished job keeps none.
+        Assert.Empty(model.State.JobById("j-shard00002")!.Estimates);
+
+        // The next list replaces them.
+        backend.Jobs = () => [queued with { Estimates = [queued.Estimates[1]], Waiting = null }];
+        await model.RefreshAsync(Ct);
+        var replaced = model.State.JobById("j-queued0001")!;
+        Assert.Equal(["workstation"], replaced.Estimates.Select(e => e.Device));
+        Assert.Null(replaced.Waiting);
+    }
+
+    [Fact]
+    public async Task Status_KeepsTheEstimatesOfThisPcsJobs()
+    {
+        AgentRuns();
+        var model = Model();
+        await model.RefreshAsync(Ct);
+        var estimates = Fixture.Job("j-abcdefghij").Estimates;
+        Assert.Equal(estimates, model.State.JobById("j-abcdefghij")!.Estimates);
+
+        // Without the hub, the agent's status still reports the job, without estimates.
+        Assert.Empty(Fixture.Status().Running[0].Estimates);
+        backend.Status = () => Fixture.Status() with { HubReachable = false };
+        await model.RefreshAsync(Ct);
+        Assert.Equal(estimates, model.State.JobById("j-abcdefghij")!.Estimates);
+    }
+
+    [Fact]
     public async Task LiveUpdates_ReconnectWithGrowingDelays()
     {
         await using var model = Model();

@@ -165,6 +165,8 @@ public static class WireFormat
             Error = e.NonEmptyString("error"),
             Local = e.Bool("local"),
             Forecast = e.Duration("forecast"),
+            Waiting = e.NonEmptyString("waiting"),
+            Estimates = e.List("estimates", ReadEstimate),
             Created = e.Time("created"),
             Started = e.Time("started"),
             Finished = e.Time("finished"),
@@ -186,6 +188,22 @@ public static class WireFormat
             Gpu = resources.Bool("gpu"),
             Shards = e.Int("shards"),
             Shard = e.Int("shard"),
+        };
+    }
+
+    private static DeviceEstimate? ReadEstimate(JsonElement e)
+    {
+        // An estimate that names no device says nothing the app can show.
+        if (e.NonEmptyString("device") is not { } device) return null;
+        return new DeviceEstimate
+        {
+            Device = device,
+            Eligible = e.Bool("eligible"),
+            Reason = e.NonEmptyString("reason"),
+            Busy = e.Bool("busy"),
+            Wait = e.Duration("wait"),
+            Wake = e.Duration("wake"),
+            Finish = e.Duration("finish"),
         };
     }
 
