@@ -25,9 +25,9 @@ import (
 )
 
 // runLocal runs the job, or its parts side by side, on this machine with the same runner the
-// agent uses, and reports the outcome. remote names jobs that were queued on the hub before it
-// became unreachable, one per part or none; they are cancelled once the hub is back.
-func (a *App) runLocal(ctx context.Context, p *project, specs []api.JobSpec, snapPath string, info snapshot.Info, o runOptions, logOut io.Writer, remote []string) ([]api.Job, error) {
+// agent uses, and reports the outcome. remote names what was sent to the hub before it became
+// unreachable, one per part or none; those jobs are cancelled once the hub is back.
+func (a *App) runLocal(ctx context.Context, p *project, specs []api.JobSpec, snapPath string, info snapshot.Info, o runOptions, logOut io.Writer, remote []remoteJob) ([]api.Job, error) {
 	jobs, err := a.runLocalParts(ctx, p, specs, snapPath, info, logOut, remote)
 	if err != nil {
 		return jobs, err
@@ -39,7 +39,7 @@ func (a *App) runLocal(ctx context.Context, p *project, specs []api.JobSpec, sna
 }
 
 // runLocalParts runs the parts at the same time and returns their final state.
-func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec, snapPath string, info snapshot.Info, logOut io.Writer, remote []string) ([]api.Job, error) {
+func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec, snapPath string, info snapshot.Info, logOut io.Writer, remote []remoteJob) ([]api.Job, error) {
 	cfg := a.agentConfig()
 	tmp := filepath.Join(a.Paths.Data, "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
@@ -83,16 +83,16 @@ func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec
 	var wg sync.WaitGroup
 	var logMu, outMu sync.Mutex
 	for i, spec := range specs {
-		remoteID := ""
+		var rj remoteJob
 		if i < len(remote) {
-			remoteID = remote[i]
+			rj = remote[i]
 		}
 		out := partOutput(logOut, &logMu, spec, len(specs))
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer out.Flush()
-			jobs[i] = a.runLocalPart(ctx, r, tb, secrets, p, spec, snapPath, info, out, remoteID, &outMu)
+			jobs[i] = a.runLocalPart(ctx, r, tb, secrets, p, spec, snapPath, info, out, rj, &outMu)
 		}()
 	}
 	wg.Wait()
@@ -100,7 +100,7 @@ func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec
 }
 
 func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.ToolboxRef, secrets map[string]string, p *project, spec api.JobSpec,
-	snapPath string, info snapshot.Info, logOut io.Writer, remoteID string, outMu *sync.Mutex) api.Job {
+	snapPath string, info snapshot.Info, logOut io.Writer, remote remoteJob, outMu *sync.Mutex) api.Job {
 	b := make([]byte, 5)
 	rand.Read(b)
 	host, _ := os.Hostname()
@@ -139,7 +139,7 @@ func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.Toolbox
 		}
 	}
 	if err := a.spool(spoolEntry{Report: api.LocalReport{Spec: spec, Commit: info.Commit, Dirty: info.Dirty, State: job.State,
-		ExitCode: job.ExitCode, Started: job.Started, Finished: job.Finished}, CancelRemote: remoteID}); err != nil {
+		ExitCode: job.ExitCode, Started: job.Started, Finished: job.Finished, Replaces: remote.Key}, CancelRemote: remote.ID}); err != nil {
 		fmt.Fprintf(a.Err, "pcn: could not remember the local run for the hub: %v\n", err)
 	}
 	return job

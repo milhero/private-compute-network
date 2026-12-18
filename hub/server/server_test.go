@@ -220,6 +220,41 @@ func TestJobFlowAndLeaseOwnership(t *testing.T) {
 	}
 }
 
+func TestRepeatedSubmitAndLocalReplacement(t *testing.T) {
+	e := newEnv(t)
+	vps := e.enroll(t, "vps", api.RoleClient)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+	sha := uploadSnapshot(t, e, vps)
+	req := api.SubmitRequest{Spec: spec(), SnapshotBlob: sha, Key: "k1"}
+	var first, again api.Job
+	do(t, vps, "POST", e.ts.URL+"/v1/jobs", req, &first)
+	// The answer to the first submit was lost and the client sends it again.
+	do(t, vps, "POST", e.ts.URL+"/v1/jobs", req, &again)
+	if first.ID == "" || again.ID != first.ID {
+		t.Fatalf("second job for the same submit: %s %s", first.ID, again.ID)
+	}
+	// Another submitter's key is its own.
+	var foreign api.Job
+	do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: uploadSnapshot(t, e, laptop), Key: "k1"}, &foreign)
+	if foreign.ID == first.ID {
+		t.Fatal("key shared between submitters")
+	}
+	// The client gave up and ran the job itself: the hub's copy ends, the other one does not.
+	rep := api.LocalReport{Spec: spec(), State: api.JobSucceeded, Started: time.Now(), Finished: time.Now(), Replaces: "k1"}
+	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs/report-local", rep, nil); st != 201 {
+		t.Fatalf("local report: %d", st)
+	}
+	var got api.Job
+	do(t, vps, "GET", e.ts.URL+"/v1/jobs/"+first.ID, nil, &got)
+	if got.State != api.JobCancelled {
+		t.Fatalf("replaced job %s", got.State)
+	}
+	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+foreign.ID, nil, &got)
+	if got.State == api.JobCancelled {
+		t.Fatal("another submitter's job cancelled")
+	}
+}
+
 func TestEventsStream(t *testing.T) {
 	e := newEnv(t)
 	vps := e.enroll(t, "vps", api.RoleClient)

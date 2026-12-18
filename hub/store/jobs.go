@@ -72,14 +72,35 @@ func (s *Store) CreateJob(req api.SubmitRequest, by string) (api.Job, error) {
 	if err != nil {
 		return api.Job{}, err
 	}
+	if req.Key != "" {
+		if id, err := s.SubmittedJob(by, req.Key); err == nil {
+			return s.Job(id)
+		}
+	}
 	id := newJobID()
-	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, snapshot_blob, commit_hash, dirty, submitted_by, created)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device,
-		req.SnapshotBlob, req.Commit, req.Dirty, by, ms(s.Now()))
+	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, snapshot_blob, commit_hash, dirty, submitted_by, created, submit_key)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device,
+		req.SnapshotBlob, req.Commit, req.Dirty, by, ms(s.Now()), req.Key)
 	if err != nil {
+		// The same submit arrived twice at once; the other one created the job.
+		if req.Key != "" {
+			if id, lookupErr := s.SubmittedJob(by, req.Key); lookupErr == nil {
+				return s.Job(id)
+			}
+		}
 		return api.Job{}, err
 	}
 	return s.Job(id)
+}
+
+// SubmittedJob returns the ID of the job that by submitted with key.
+func (s *Store) SubmittedJob(by, key string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM jobs WHERE submitted_by = ? AND submit_key = ?`, by, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return id, err
 }
 
 // RecordLocal stores a job that ran locally while the hub was unreachable.

@@ -68,6 +68,12 @@ const schemaV7 = `
 ALTER TABLE jobs ADD COLUMN leased_gen INTEGER NOT NULL DEFAULT 0;
 `
 
+// schemaV8 remembers the key a client gave a submit, so a repeated submit finds the first job.
+const schemaV8 = `
+ALTER TABLE jobs ADD COLUMN submit_key TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX jobs_submit_key ON jobs(submitted_by, submit_key) WHERE submit_key != '';
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -117,7 +123,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

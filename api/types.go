@@ -325,6 +325,9 @@ type SubmitRequest struct {
 	Dirty        bool    `json:"dirty,omitempty"`
 	// Device pins the job to one device.
 	Device string `json:"device,omitempty"`
+	// Key is a random value the client picks for each submit. The same request sent again with
+	// the same key returns the job the first one created instead of a second one.
+	Key string `json:"key,omitempty"`
 }
 
 // LocalReport records a job the CLI ran locally while the hub was unreachable.
@@ -336,6 +339,9 @@ type LocalReport struct {
 	ExitCode *int      `json:"exit_code,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
+	// Replaces is the key of a submit whose answer never arrived. The hub cancels the job that
+	// submit created, if it did, so the job does not run a second time.
+	Replaces string `json:"replaces,omitempty"`
 }
 
 // PauseRequest pauses or resumes a device.

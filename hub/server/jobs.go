@@ -192,6 +192,15 @@ func (s *Server) reportLocal(w http.ResponseWriter, r *http.Request) {
 	if !s.maySubmit(w, id, rep.Spec.Project) {
 		return
 	}
+	if rep.Replaces != "" {
+		// The submit timed out on the client after the hub had taken it: end that job.
+		if jid, err := s.Store.SubmittedJob(id.Name, rep.Replaces); err == nil {
+			if cj, err := s.Store.Cancel(jid); err == nil {
+				_ = s.Store.Audit(id.Name, "cancel", cj.ID, "ran locally instead")
+				s.JobChanged(cj)
+			}
+		}
+	}
 	j, err := s.Store.RecordLocal(rep, id.Name)
 	if err != nil {
 		s.storeError(w, err)

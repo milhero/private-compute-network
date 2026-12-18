@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -164,13 +165,19 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		}
 	}
 	var jobs []api.Job
+	// A submit whose answer is lost may still have created the job; its key lets the hub find
+	// and cancel it when the part runs locally instead.
+	keys := make([]string, len(specs))
+	for i := range keys {
+		keys[i] = newSubmitKey()
+	}
 	err = func() error {
 		sha, _, err := c.PutFile(ctx, snapPath)
 		if err != nil {
 			return err
 		}
-		for _, sp := range specs {
-			j, err := c.Submit(ctx, api.SubmitRequest{Spec: sp, SnapshotBlob: sha, Commit: info.Commit, Dirty: info.Dirty, Device: o.Device})
+		for i, sp := range specs {
+			j, err := c.Submit(ctx, api.SubmitRequest{Spec: sp, SnapshotBlob: sha, Commit: info.Commit, Dirty: info.Dirty, Device: o.Device, Key: keys[i]})
 			if err != nil {
 				return err
 			}
@@ -195,9 +202,13 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 				return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("%s (%v); with --wait the job runs on this machine instead", why, err)}
 			}
 			fmt.Fprintf(a.Err, "pcn: %s, running locally\n", why)
-			remote := make([]string, len(specs))
-			for i, j := range jobs {
-				remote[i] = j.ID
+			remote := make([]remoteJob, len(specs))
+			for i := range remote {
+				if i < len(jobs) {
+					remote[i].ID = jobs[i].ID
+				} else {
+					remote[i].Key = keys[i]
+				}
 			}
 			return a.runLocal(ctx, p, specs, snapPath, info, o, logOut, remote)
 		}
@@ -284,9 +295,9 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	if len(lost) > 0 {
 		fmt.Fprintln(a.Err, "pcn: hub unreachable, running locally")
 		var lspecs []api.JobSpec
-		var remote []string
+		var remote []remoteJob
 		for _, i := range lost {
-			lspecs, remote = append(lspecs, specs[i]), append(remote, jobs[i].ID)
+			lspecs, remote = append(lspecs, specs[i]), append(remote, remoteJob{ID: jobs[i].ID})
 		}
 		ran, err := a.runLocalParts(ctx, p, lspecs, snapPath, info, logOut, remote)
 		if err != nil {
@@ -664,4 +675,10 @@ func printJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+func newSubmitKey() string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return hex.EncodeToString(b)
 }

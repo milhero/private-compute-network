@@ -121,6 +121,56 @@ func TestRunFallsBackWhenHubDown(t *testing.T) {
 	}
 }
 
+func TestSpoolSentOnceAndClaimsExpire(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	c, err := app.client()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := api.JobSpec{Project: "demo", Name: "test", Run: "true"}
+	spec.ApplyDefaults()
+	for range 3 {
+		app.spool(spoolEntry{Report: api.LocalReport{Spec: spec, State: api.JobSucceeded, Started: time.Now(), Finished: time.Now()}})
+	}
+	// Another pcn has just taken one of them.
+	entries, _ := os.ReadDir(app.spoolDir())
+	taken := filepath.Join(app.spoolDir(), entries[0].Name())
+	os.Rename(taken, taken+".claimed")
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() { defer wg.Done(); app.flushSpool(context.Background(), c) }()
+	}
+	wg.Wait()
+	local := func() int {
+		jobs, _ := c.Jobs(context.Background(), client.JobQuery{})
+		n := 0
+		for _, j := range jobs {
+			if j.Local {
+				n++
+			}
+		}
+		return n
+	}
+	if n := local(); n != 2 {
+		t.Fatalf("%d local runs reported, want 2", n)
+	}
+	// The other pcn never finished: after a while its file is put back and sent.
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(taken+".claimed", old, old)
+	app.flushSpool(context.Background(), c)
+	app.flushSpool(context.Background(), c)
+	if n := local(); n != 3 {
+		t.Fatalf("%d local runs reported, want 3", n)
+	}
+	if left, _ := os.ReadDir(app.spoolDir()); len(left) != 0 {
+		t.Fatalf("spool not empty: %v", left)
+	}
+}
+
 func TestRunFallsBackWhenHubIsFull(t *testing.T) {
 	h := testhub.New(t)
 	h.Server.Blobs.MinFree = 1 << 30
@@ -136,6 +186,14 @@ func TestRunFallsBackWhenHubIsFull(t *testing.T) {
 	}
 	if !strings.Contains(app.err.String(), "hub out of space, running locally") {
 		t.Fatalf("stderr %q", app.err)
+	}
+	// The report waiting for the hub names the submit, so the hub could end a job it took anyway.
+	spooled, _ := filepath.Glob(filepath.Join(app.Paths.Data, "spool", "*.json"))
+	if len(spooled) != 1 {
+		t.Fatalf("spool %v", spooled)
+	}
+	if b, _ := os.ReadFile(spooled[0]); !strings.Contains(string(b), `"replaces":"`) {
+		t.Fatalf("submit key missing from the local report: %s", b)
 	}
 }
 
