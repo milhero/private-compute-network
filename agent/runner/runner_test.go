@@ -512,3 +512,34 @@ func TestUVCacheKeepsDownloadedPythons(t *testing.T) {
 		t.Fatalf("%v", env)
 	}
 }
+
+// Programs that ask for the user's name (Python's pwd, getpass, ssh) find the job's uid.
+func TestJobUserHasAName(t *testing.T) {
+	r, fake := newRunner(t)
+	var passwd, group string
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		for _, m := range s.Mounts {
+			b, _ := os.ReadFile(m.Source)
+			switch m.Target {
+			case "/etc/passwd":
+				passwd = string(b)
+				if !m.ReadOnly {
+					t.Error("passwd mounted writable")
+				}
+			case "/etc/group":
+				group = string(b)
+			}
+		}
+		return 0, nil
+	}
+	res := r.Run(context.Background(), Job{Lease: lease("j-user"), Snapshot: archive(t, map[string]string{"a": "b"}), Logs: io.Discard})
+	if res.State != api.JobSucceeded {
+		t.Fatalf("%+v", res)
+	}
+	if !strings.Contains(passwd, "\njob:x:1000:1000:pcn job:/tmp/home:/bin/bash\n") || !strings.HasPrefix(passwd, "root:x:0:0:") {
+		t.Fatalf("passwd:\n%s", passwd)
+	}
+	if !strings.Contains(group, "\njob:x:1000:\n") {
+		t.Fatalf("group:\n%s", group)
+	}
+}

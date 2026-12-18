@@ -8,8 +8,8 @@ RUN apt-get update \
       unzip xz-utils zstd jq procps less tzdata mariadb-client \
  && rm -rf /var/lib/apt/lists/*
 
-# Jobs run with the agent's numeric uid, which has no passwd entry and does not own the image's
-# files. Git must accept the job directory anyway.
+# Jobs run with the agent's numeric uid (named "job" by a passwd file the agent mounts), which does
+# not own the image's files. Git must accept the job directory anyway.
 RUN git config --system safe.directory '*' \
  && git config --system init.defaultBranch main \
  && git config --system advice.detachedHead false

@@ -211,6 +211,16 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		}
 		mounts = append(mounts, runtime.Mount{Source: sdir, Target: SecretsDir, ReadOnly: true})
 	}
+	if r.User != "" {
+		// The job's numeric uid gets a name, so programs that look it up (Python's pwd and
+		// getpass, ssh, some build tools) work. The files replace the image's for this container.
+		pw, gr, err := writeUserFiles(dir, r.User)
+		if err != nil {
+			return fail(err)
+		}
+		mounts = append(mounts, runtime.Mount{Source: pw, Target: "/etc/passwd", ReadOnly: true},
+			runtime.Mount{Source: gr, Target: "/etc/group", ReadOnly: true})
+	}
 	env["CI"] = "true"
 	env["HOME"] = HomeDir
 	env["PCN"] = "1"
@@ -486,6 +496,26 @@ func cacheEnv(kind, dir string) map[string]string {
 		return map[string]string{"PLAYWRIGHT_BROWSERS_PATH": dir}
 	}
 	return nil
+}
+
+// writeUserFiles writes passwd and group files with root, nobody and the job user ("uid:gid").
+func writeUserFiles(dir, user string) (passwd, group string, err error) {
+	uid, gid, ok := strings.Cut(user, ":")
+	if !ok {
+		gid = uid
+	}
+	passwd, group = filepath.Join(dir, "passwd"), filepath.Join(dir, "group")
+	pw := "root:x:0:0:root:/root:/bin/bash\n" +
+		"job:x:" + uid + ":" + gid + ":pcn job:" + HomeDir + ":/bin/bash\n" +
+		"nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
+	gr := "root:x:0:\njob:x:" + gid + ":\nnogroup:x:65534:\n"
+	if err := os.WriteFile(passwd, []byte(pw), 0o644); err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(group, []byte(gr), 0o644); err != nil {
+		return "", "", err
+	}
+	return passwd, group, nil
 }
 
 // writeSecrets puts every secret in a file below dir. Single-line values also go into env; values
