@@ -729,3 +729,73 @@ func TestRunSaysWhyTheJobWaits(t *testing.T) {
 		t.Fatalf("jobs:\n%s", app.out)
 	}
 }
+
+// Short hub restarts while a job runs must not add up to one long outage: once the log streams
+// again, the next outage counts from its own start.
+func TestBriefHubOutagesDoNotAddUp(t *testing.T) {
+	h := testhub.New(t)
+	px := testhub.NewProxy(t, strings.TrimPrefix(h.URL, "https://"))
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, px.URL())
+	app.HubGrace = 3 * time.Second
+	app.fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		fmt.Fprintln(out, "ran locally")
+		return 0, nil
+	}
+	done := make(chan int)
+	go func() { done <- app.Execute(context.Background(), []string{"run", "test", "--wait"}) }()
+
+	var remote api.Job
+	for i := 0; i < 100 && remote.ID == ""; i++ {
+		if jobs, _ := h.Server.Store.Jobs(store.JobFilter{}); len(jobs) == 1 {
+			remote = jobs[0]
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if remote.ID == "" {
+		t.Fatal("job never queued")
+	}
+	// A device takes the job, so the log stream stays open while it runs.
+	agent, err := client.New(h.Enroll(t, t.TempDir(), "box", h.URL, api.RoleAgent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := agent.Heartbeat(ctx, api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1, CPUs: 4, Memory: 8 * api.GiB}}); err != nil {
+		t.Fatal(err)
+	}
+	h.Server.Sched.Pass()
+	lease, err := agent.Lease(ctx)
+	if err != nil || lease == nil || lease.Job.ID != remote.ID {
+		t.Fatalf("lease: %v %+v", err, lease)
+	}
+	if err := agent.Start(ctx, remote.ID, lease.Job.LeaseGen); err != nil {
+		t.Fatal(err)
+	}
+	outage := func() {
+		px.Cut()
+		time.Sleep(1500 * time.Millisecond)
+		px.Restore()
+	}
+	time.Sleep(500 * time.Millisecond)
+	outage()
+	time.Sleep(4 * time.Second) // the log streams again for longer than the grace
+	outage()
+	time.Sleep(2 * time.Second)
+	one := 1
+	if err := agent.Finish(ctx, remote.ID, api.FinishReport{LeaseGen: lease.Job.LeaseGen, State: api.JobFailed, ExitCode: &one}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		if strings.Contains(app.err.String(), "running locally") {
+			t.Fatalf("fell back after two short outages: %s", app.err)
+		}
+		if !strings.Contains(app.err.String(), "failed on box") {
+			t.Fatalf("did not follow the job to its end: %s", app.err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("run did not end")
+	}
+}

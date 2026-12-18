@@ -156,6 +156,12 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rc := http.NewResponseController(w)
+	if follow {
+		// Answer at once, before the job prints anything: a client that waits for the stream
+		// learns that the hub is reachable again after a restart.
+		w.WriteHeader(http.StatusOK)
+		_ = rc.Flush()
+	}
 	for {
 		data, err := s.Store.Logs(id, offset)
 		if err != nil {

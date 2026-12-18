@@ -243,7 +243,7 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		go func() {
 			defer wg.Done()
 			defer out.Flush()
-			finals[i], errs[i] = a.follow(fctx, c, j.ID, out, o.QueueTimeout)
+			finals[i], errs[i] = a.follow(fctx, c, j.ID, out, &mu, o.QueueTimeout)
 			if errors.Is(errs[i], errNotStarted) {
 				stop() // one part that cannot start sinks the whole run
 			}
@@ -357,7 +357,7 @@ func (a *App) cancelAll(c *client.Client, jobs []api.Job) {
 
 // follow streams the log until the job ends. It returns errHubLost when the hub stays unreachable
 // for longer than HubGrace.
-func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Writer, queueTimeout time.Duration) (api.Job, error) {
+func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Writer, errMu *sync.Mutex, queueTimeout time.Duration) (api.Job, error) {
 	var offset int64
 	since := time.Now()
 	var lostSince time.Time
@@ -384,7 +384,9 @@ func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Wr
 				break
 			}
 			if j.Waiting != "" && j.Waiting != shown {
-				fmt.Fprintf(a.Err, "pcn: waiting for a device: %s\n", waitingText(j))
+				errMu.Lock() // the parts of a run follow their jobs side by side
+				fmt.Fprintf(a.Err, "pcn: %s waiting for a device: %s\n", j.ID, waitingText(j))
+				errMu.Unlock()
 				shown = j.Waiting
 			}
 			if queueTimeout > 0 && time.Since(since) > queueTimeout {
@@ -405,6 +407,8 @@ func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Wr
 		}
 		rc, err := c.Logs(ctx, id, offset, true)
 		if err == nil {
+			// The hub answered: an outage before this one is over, so the next one counts afresh.
+			lostSince = time.Time{}
 			n, _ := io.Copy(out, rc)
 			rc.Close()
 			offset += n
