@@ -100,10 +100,15 @@ func (a *Agent) localHandler(token string) http.Handler {
 	for _, route := range []string{
 		"GET /v1/devices",
 		"GET /v1/jobs",
+		"GET /v1/jobs/{id}",
 		"GET /v1/jobs/{id}/logs",
 		"GET /v1/events",
+		"GET /v1/stats",
+		"GET /v1/load",
 		"POST /v1/devices/{name}/pause",
 		"POST /v1/devices/{name}/wake",
+		"PUT /v1/devices/{name}/wake",
+		"PUT /v1/devices/{name}/appearance",
 		"POST /v1/jobs/{id}/cancel",
 	} {
 		mux.HandleFunc(route, a.forward)
@@ -138,8 +143,12 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 	st := api.LocalStatus{
 		Device:       a.Cfg.Name,
 		AgentVersion: a.Version,
+		Hub:          a.Cfg.Hub,
 		HubReachable: time.Since(a.lastHub) < hubStaleAfter,
 		Paused:       a.paused,
+	}
+	if st.HubReachable {
+		st.ConnectedSince = a.hubSince
 	}
 	if r := a.blockReason(); r != nil {
 		st.Blocked, st.BlockedReason = r.Text(), r
@@ -176,7 +185,7 @@ func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
 		path += "?" + r.URL.RawQuery
 	}
 	var body io.Reader
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost || r.Method == http.MethodPut {
 		body = io.LimitReader(r.Body, 64<<10)
 	}
 	resp, err := a.Client.Do(r.Context(), r.Method, path, body)

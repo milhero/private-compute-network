@@ -28,7 +28,7 @@ server only) and turns on automatic security updates. It prints the hub's tunnel
 Join codes are made on the hub:
 
 ```sh
-runuser -u pcn-hub -- pcn-hub code --name pc --roles agent,observer
+runuser -u pcn-hub -- pcn-hub code --name pc --roles agent,operator
 runuser -u pcn-hub -- pcn-hub code --name laptop --roles client,agent
 ```
 
@@ -36,9 +36,12 @@ Each code works once and expires (`--ttl`, default 15 minutes). The output conta
 `enroll` command including the CA fingerprint, which the device checks before it sends the code.
 
 Roles: `agent` runs jobs, `client` may do everything (your own computers), `observer` reads state
-without logs and may pause devices (Home Assistant), `submit` may only submit and follow its own jobs.
-A computer with the menu bar or tray app needs `observer` (or `client`) next to `agent`: the app sees
-what the agent's certificate may see.
+without logs and may pause devices (Home Assistant), `operator` may in addition read every job with
+its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
+`submit` may only submit and follow its own jobs.
+A computer with the menu bar or tray app needs `operator` (or `client`) next to `agent`: the app sees
+what the agent's certificate may see. A device that joined without it gets the role later with
+`runuser -u pcn-hub -- pcn-hub grant pc operator`; its agent renews its certificate within a minute.
 `--projects` limits a device to some projects: it submits and runs only their jobs and receives only
 their secrets. `--tags` sets tags the device cannot drop from its own reports. Enrolling a name again
 ends the certificates issued to it before.

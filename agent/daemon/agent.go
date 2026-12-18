@@ -80,9 +80,11 @@ type Agent struct {
 	probes     probeState
 	running    map[string]*task
 	lastHub    time.Time
-	wake       chan struct{}
-	tasks      sync.WaitGroup
-	hbErrLog   time.Time
+	// hubSince is when the hub last became reachable.
+	hubSince time.Time
+	wake     chan struct{}
+	tasks    sync.WaitGroup
+	hbErrLog time.Time
 }
 
 type task struct {
@@ -327,6 +329,9 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.mu.Lock()
 	if time.Since(a.lastHub) > hubStaleAfter && !a.lastHub.IsZero() {
 		a.Log.Info("hub reachable again")
+	}
+	if a.lastHub.IsZero() || time.Since(a.lastHub) > hubStaleAfter {
+		a.hubSince = time.Now()
 	}
 	a.lastHub = time.Now()
 	a.paused = resp.Paused

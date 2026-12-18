@@ -36,6 +36,16 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `presence.throttle_cpus` | 2 | CPUs a running job keeps while the machine is in use; `0` leaves it alone |
 | `presence.calm` | `2m` | how long the machine must be quiet again before it takes jobs |
 | `presence.shutdown` | on WSL2 Windows' `shutdown.exe /s /t 30`, elsewhere none | command that switches the machine off when the hub asks; empty refuses ([power.md](power.md)) |
+| `presence.while_active` | `full` | what jobs do while someone works at the machine: `full` runs them as usual, `gentle` throttles running jobs to `presence.throttle_cpus` (or a quarter of `limits.cpus` when that is `0`) at low priority, `away` starts no new jobs and lets running ones finish. A container engine that cannot throttle (Apple's) treats `gentle` as `away` |
+| `presence.active_idle` | `2m` | someone works at the machine while the desktop app reports input more recent than this; without the app, while someone is signed in |
+
+### agent.local.yml
+
+Next to `agent.yml`. The agent writes it when the desktop app changes a setting and reads it after
+`agent.yml`, so its values win; `agent.yml` stays as you wrote it. It holds only
+`presence.while_active` (as `while_active`), `limits.cpus`, `limits.memory`, `limits.gpu` and
+`cache_limit`; any other key in it is ignored with a warning. Delete the file to go back to
+`agent.yml` alone.
 
 ## hub.yml
 
@@ -52,3 +62,4 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `result_retention` | `168h` | how long job results stay |
 | `log_retention` | `720h` | how long job logs stay |
 | `surface` | no targets | the attack surface report, see [surface.md](surface.md) |
+| `stats.baseline_tag` | `vps` | devices with this tag are what the statistics count saved time against ([api.md](api.md#statistics)) |

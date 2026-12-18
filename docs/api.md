@@ -1,6 +1,6 @@
 # API v1
 
-HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` requires a client certificate issued by the hub CA. Roles come from the certificate (`agent`, `client`, `observer`, `submit`). Errors return a non-2xx status with `APIError {code, message}`.
+HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` requires a client certificate issued by the hub CA. Roles come from the certificate (`agent`, `client`, `observer`, `operator`, `submit`). Errors return a non-2xx status with `APIError {code, message, fields}`; `fields` names what is wrong with each field of a request, by its path such as `limits.cpus`.
 
 Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), times are RFC 3339.
 
@@ -19,18 +19,53 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 |---|---|---|---|
 | GET | `/v1/health` | any | `Health` |
 | GET | `/v1/devices` | any | `[]Device` |
-| GET | `/v1/jobs?state=&project=&limit=` | any | `[]Job` (newest first); a queued job carries `waiting`, the reason it has no device yet, and every job that has not finished carries `estimates`, one `DeviceEstimate` per device as in `/v1/estimate`, best first |
+| GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | any | `[]Job` (newest first); a queued job carries `waiting`, the reason it has no device yet, with `waiting_reason` as a code, and every job that has not finished carries `estimates`, one `DeviceEstimate` per device as in `/v1/estimate`, best first. `since` and `until` (RFC 3339) keep jobs created in `[since, until)`; `before` names the last job of the previous page and continues after it, `400` when no such job exists |
 | GET | `/v1/jobs/{id}` | any | `Job`, with `waiting` and `estimates` as above |
-| GET | `/v1/jobs/{id}/logs?offset=&follow=1` | client, own jobs | `text/plain`, streamed while the job runs when `follow=1` |
+| GET | `/v1/jobs/{id}/logs?offset=&follow=1` | client, operator, own jobs | `text/plain`, streamed while the job runs when `follow=1` |
 | GET | `/v1/jobs/{id}/attestation` | client, submit for its jobs | `Attestation`, the hub's signature over the job's result ([signing.md](signing.md)) |
 | GET | `/v1/blobs/{sha256}` | client; agent for its leases; submit for its jobs | raw bytes |
 | GET | `/v1/toolboxes` | any | `[]ToolboxRef` (current versions) |
 | GET | `/v1/audit?limit=` | client | `[]AuditEntry` |
-| GET | `/v1/surface` | client, observer | `SurfaceReport`, the last attack surface check ([surface.md](surface.md)) |
+| GET | `/v1/surface` | client, observer, operator | `SurfaceReport`, the last attack surface check ([surface.md](surface.md)) |
+| GET | `/v1/stats?from=&to=&bucket=&tz=&group=` | client, observer, operator | `Stats`: finished jobs per hour or day and per device or project, with totals and the time saved against the devices tagged `stats.baseline_tag` (see below) |
+| GET | `/v1/load?minutes=` | client, observer, operator | `LoadHistory`: per device the mean CPU load of each minute, 1 to 60 minutes (default 60), from the hub's memory; a minute without heartbeats has no point |
 | GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`, `surface.updated`) |
 
-Clients see every job. Observers see every job without its command, environment and log. Agents and
-submitters without the client role see only jobs they submitted or that run on them.
+Clients and operators see every job. Observers see every job without its command, environment and log. Agents and
+submitters without those roles see only jobs they submitted or that run on them.
+
+`operator` is the role for a computer with the desktop app: everything an observer may, plus every
+job in full with its log, and cancelling any job. It may not submit jobs or change secrets,
+toolboxes or the network. Join such a computer with `--roles agent,operator`, or give an enrolled
+one the role on the hub with `pcn-hub grant <device> operator`; the agent renews its certificate
+with the next heartbeat.
+
+### Statistics
+
+`/v1/stats` defaults to the seven days up to now, `bucket=day`, `tz=UTC`, `group=device`. `from`
+and `to` are RFC 3339 times, `tz` an IANA zone such as `Europe/Berlin`. Buckets start at local
+midnight or the local full hour and cover the whole range, empty ones included; a day with a
+daylight saving change has 23 or 25 hours. Hourly ranges cover at most 31 days, daily ones 366.
+
+A job counts in the bucket of its finish time. `compute` sums the run phase (`timings.run`) of all
+counted jobs, `median_run` is the median over succeeded jobs, `failed` counts failed, timed out
+and lost jobs. Jobs cancelled before any device took them are left out.
+
+`saved` sums, over succeeded jobs, how much shorter they ran than expected on the fastest device
+with the baseline tag. The hub stores that expectation per job when it assigns the job elsewhere,
+from the job's history and the devices' benchmark; it ignores whether that device was up, busy or
+paused, and the job's `pinned` and `avoid_tags`. `saved.time` is negative when jobs ran slower.
+`saved` is missing when no device has the tag.
+
+### Reason codes
+
+Each text field that says why comes with a code for the apps: `blocked_reason` next to `blocked`
+on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `basis_code` next to
+`reason` and `basis` in estimates. A code is `{code, args}`; the text fields keep their wording.
+
+- Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `other` (`text`, from an agent without codes).
+- Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus`, `too_little_memory`, `no_device`, and the device codes above.
+- Estimate basis: `runs_here` (`runs`), `runs_elsewhere` (`runs`), `no_history` (`kind`), each with `busy_percent` when the run time was stretched for the device's load.
 
 ## Control
 
@@ -38,15 +73,16 @@ submitters without the client role see only jobs they submitted or that run on t
 |---|---|---|---|---|
 | PUT | `/v1/blobs/{sha256}` | client, agent, submit | raw bytes | `201` |
 | POST | `/v1/jobs` | client, submit | `SubmitRequest` | `Job` |
-| POST | `/v1/jobs/{id}/cancel` | client, submit (own jobs) | none | `Job` |
+| POST | `/v1/jobs/{id}/cancel` | client, operator, submit (own jobs) | none | `Job` |
 | POST | `/v1/jobs/report-local` | client, submit | `LocalReport` | `Job` |
-| POST | `/v1/estimate` | client, observer, submit | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
-| POST | `/v1/devices/{name}/pause` | client, observer | `PauseRequest` | `Device` |
-| POST | `/v1/devices/{name}/wake` | client, observer | none | `Device`; sends Wake-on-LAN unless the device is online. `409 not_wakeable` without a MAC address |
-| PUT | `/v1/devices/{name}/wake` | client; observer only `auto` | `WakeSettings` | `Device` |
+| POST | `/v1/estimate` | client, observer, operator, submit | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
+| POST | `/v1/devices/{name}/pause` | client, observer, operator | `PauseRequest` | `Device` |
+| POST | `/v1/devices/{name}/wake` | client, observer, operator | none | `Device`; sends Wake-on-LAN unless the device is online. `409 not_wakeable` without a MAC address |
+| PUT | `/v1/devices/{name}/wake` | client; observer and operator only `auto` | `WakeSettings` | `Device` |
+| PUT | `/v1/devices/{name}/appearance` | client, observer, operator | `{"color": "teal"}` | `Device`; `color` is one of `blue`, `purple`, `teal`, `green`, `orange`, `pink`, `indigo`, `yellow`. New devices that run jobs get the first color no device has, then the least used |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |
-| POST | `/v1/surface/check` | client, observer | none | `202` with the current `SurfaceReport`; `409` without targets in hub.yml |
+| POST | `/v1/surface/check` | client, observer, operator | none | `202` with the current `SurfaceReport`; `409` without targets in hub.yml |
 
 ## Agent
 
@@ -65,11 +101,11 @@ An agent may only act on jobs leased to it. Every lease carries a generation; a 
 
 - Agents send a heartbeat every 10 s. A device without heartbeat for 30 s is offline; its jobs are requeued after 45 s, at most 3 attempts, then `lost`.
 - An assigned job not started within 30 s goes back to the queue.
-- A heartbeat carries `in_use` while someone is signed in at the device; its answer carries `shutdown` when the hub woke the device and it sat idle (see [power.md](power.md)).
+- A heartbeat carries `in_use` while someone is signed in at the device; its answer carries `shutdown` when the hub woke the device and it sat idle (see [power.md](power.md)), and `renew` when the hub granted a role the device's certificate lacks; the agent then renews at once.
 
 ## Local API (desktop apps)
 
-Desktop apps never hold certificates. The local `pcn-agent` serves a small API on the loopback interface and forwards to the hub with its own certificate (the agent of a device with a desktop app needs `observer` or `client` next to `agent`; with `agent` alone the app sees only that device's own jobs and cannot pause or wake, and the agent says so in its log).
+Desktop apps never hold certificates. The local `pcn-agent` serves a small API on the loopback interface and forwards to the hub with its own certificate (the agent of a device with a desktop app needs `operator` next to `agent`; with `agent` alone the app sees only that device's own jobs and cannot pause or wake, and the agent says so in its log).
 
 - Address and token are in `<config>/local-api.json` (mode 0600): `{"url": "http://127.0.0.1:7444", "token": "<random>"}`. `<config>` is the `config` folder of the device folder (macOS: `~/Library/Application Support/Private Compute Network/config`).
 - Every request carries `Authorization: Bearer <token>`.
@@ -77,15 +113,23 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | Method | Path | Response |
 |---|---|---|
 | GET | `/v1/local/status` | `LocalStatus` |
+| GET | `/v1/local/settings` | `LocalSettings`: `while_active`, the `modes` this device supports, `limits` (`cpus`, `memory`, `gpu`), `cache_limit` and the `hardware` that bounds them |
+| PUT | `/v1/local/settings` | `LocalSettings`; body `LocalSettingsUpdate`, every field optional. All or nothing: a field out of bounds changes nothing and answers `400` with a message per field in `fields`. Bounds: CPUs 1 to the cores, memory 1 GiB to the memory minus 2 GiB, cache at least 2 GiB, GPU only when one is found. Saved to `agent.local.yml`; limits reach the hub with the next heartbeat and apply to the next job |
+| POST | `/v1/local/cache/clear` | `{"freed": bytes}`; `409 busy` while a job runs |
 | GET | `/v1/devices` | `[]Device` (forwarded) |
-| GET | `/v1/jobs?state=&limit=` | `[]Job` (forwarded) |
+| GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | `[]Job` (forwarded) |
+| GET | `/v1/jobs/{id}` | `Job` (forwarded) |
 | GET | `/v1/jobs/{id}/logs?offset=&follow=1` | text (forwarded) |
 | GET | `/v1/events` | SSE (forwarded) |
+| GET | `/v1/stats?…` | `Stats` (forwarded) |
+| GET | `/v1/load?minutes=` | `LoadHistory` (forwarded) |
 | POST | `/v1/devices/{name}/pause` | `Device` (forwarded) |
 | POST | `/v1/devices/{name}/wake` | `Device` (forwarded) |
+| PUT | `/v1/devices/{name}/wake` | `Device` (forwarded) |
+| PUT | `/v1/devices/{name}/appearance` | `Device` (forwarded) |
 | POST | `/v1/jobs/{id}/cancel` | `Job` (forwarded) |
-| POST | `/v1/local/presence` | `204`; body `{"fullscreen": bool, "idle": "90s"}`, the desktop app's view of the signed-in session, valid for a minute (see [power.md](power.md)) |
+| POST | `/v1/local/presence` | `204`; body `{"fullscreen": bool, "idle": "90s", "host_cpu_percent": 12.5}`, the desktop app's view of the signed-in session, valid for a minute (see [power.md](power.md)). `host_cpu_percent` is optional: the Windows app sends the load of all of Windows, which the agent inside WSL reports instead of its own while the report is fresh |
 
-`LocalStatus`: `{"device": string, "agent_version": string, "hub_reachable": bool, "paused": PauseMode, "blocked": string, "power": "ac" | "battery" | "", "running": [Job], "cache_used": int, "cache_limit": int}`.
+`LocalStatus`: `{"device": string, "agent_version": string, "hub": string, "hub_reachable": bool, "connected_since": time, "paused": PauseMode, "blocked": string, "blocked_reason": Reason, "power": "ac" | "battery" | "", "running": [Job], "cache_used": int, "cache_limit": int}`. `connected_since` is when the hub last became reachable and is missing while it is not.
 
 When the hub is unreachable, forwarded routes return `502` with `APIError{code: "hub_unreachable"}` and `/v1/local/status` still answers.

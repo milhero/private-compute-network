@@ -454,11 +454,15 @@ const (
 
 // LocalStatus is served by the agent's local API to desktop apps.
 type LocalStatus struct {
-	Device       string    `json:"device"`
-	AgentVersion string    `json:"agent_version"`
-	HubReachable bool      `json:"hub_reachable"`
-	Paused       PauseMode `json:"paused"`
-	Blocked      string    `json:"blocked,omitempty"`
+	Device       string `json:"device"`
+	AgentVersion string `json:"agent_version"`
+	// Hub is the hub's URL from agent.yml.
+	Hub          string `json:"hub"`
+	HubReachable bool   `json:"hub_reachable"`
+	// ConnectedSince is when the hub last became reachable; zero while it is not.
+	ConnectedSince time.Time `json:"connected_since,omitzero"`
+	Paused         PauseMode `json:"paused"`
+	Blocked        string    `json:"blocked,omitempty"`
 	// BlockedReason is Blocked as a code.
 	BlockedReason *Reason `json:"blocked_reason,omitempty"`
 	Power         string  `json:"power,omitempty"`
