@@ -14,7 +14,8 @@
 #   --disk GB             root disk; holds blobs, so quota plus some room [50]
 #   --memory MB           [1024]
 #   --cores N             [2]
-#   --template NAME       template from `pveam available`, newest Debian standard if empty
+#   --template NAME       template from `pveam available`; empty: newest Debian standard for
+#                         the host's architecture
 #   --ssh-key FILE        public key allowed to log in as root (for setup and updates)
 #   --dry-run             only show what would happen
 set -euo pipefail
@@ -45,7 +46,7 @@ while [[ $# -gt 0 ]]; do
 		--template) template="$2"; shift 2 ;;
 		--ssh-key) sshkey="$2"; shift 2 ;;
 		--dry-run) dry=true; shift ;;
-		-h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+		-h | --help) sed -n '2,20p' "$0"; exit 0 ;;
 		*) echo "unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -78,14 +79,19 @@ fi
 
 run pveam update >/dev/null
 if [[ -z "$template" ]]; then
-	template="$(pveam available --section system | awk '{print $2}' | grep -E '^debian-[0-9]+-standard_' | sort -V | tail -n1)"
+	# The list holds templates for several architectures; only the host's own will run.
+	arch="$(dpkg --print-architecture)"
+	template="$(pveam available --section system | awk '{print $2}' |
+		grep -E "^debian-[0-9]+-standard_.*_${arch}\.tar" | sort -V | tail -n1 || true)"
 fi
-[[ -n "$template" ]] || { echo "no Debian template found" >&2; exit 1; }
+[[ -n "$template" ]] || { echo "no Debian template found for this host" >&2; exit 1; }
 tstore="$(pvesm status --content vztmpl | awk 'NR>1 {print $1; exit}')"
 if ! pveam list "$tstore" | grep -q "$template"; then
 	run pveam download "$tstore" "$template"
 fi
 
+# Nesting stays off: the hub runs no containers itself. systemd 257 in Debian 13 then lists
+# tmp.mount, run-lock.mount and dev-mqueue.mount as failed, which does not affect the hub.
 args=(
 	"$ctid" "$tstore:vztmpl/$template"
 	--hostname "$hostname"
