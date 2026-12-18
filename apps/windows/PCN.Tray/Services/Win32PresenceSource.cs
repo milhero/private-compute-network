@@ -18,6 +18,10 @@ internal sealed class Win32PresenceSource : IPresenceSource
             ? PresenceMath.IdleFromTicks(NativeMethods.GetTickCount(), info.Time)
             : TimeSpan.Zero;
 
-        return new PresenceSample(fullscreen, idle);
+        CpuTimes? cpu = NativeMethods.GetSystemTimes(out var idleTime, out var kernelTime, out var userTime)
+            ? new CpuTimes(idleTime, kernelTime, userTime)
+            : null;
+
+        return new PresenceSample(fullscreen, idle, cpu);
     }
 }

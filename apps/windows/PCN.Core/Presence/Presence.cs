@@ -4,8 +4,17 @@ using PCN.Core.Models;
 
 namespace PCN.Core.Presence;
 
-/// <summary>One look at the signed-in user's session, taken by the platform (Win32 in the tray app).</summary>
-public readonly record struct PresenceSample(bool Fullscreen, TimeSpan Idle);
+/// <summary>
+/// One look at the signed-in user's session, taken by the platform (Win32 in the tray app).
+/// <see cref="Cpu"/> is null where the platform cannot read the processor times.
+/// </summary>
+public readonly record struct PresenceSample(bool Fullscreen, TimeSpan Idle, CpuTimes? Cpu = null);
+
+/// <summary>
+/// Processor time since boot, summed over all cores, as GetSystemTimes reports it: kernel time
+/// includes idle time. Units do not matter, only differences between two readings.
+/// </summary>
+public readonly record struct CpuTimes(ulong Idle, ulong Kernel, ulong User);
 
 /// <summary>Reads the session. The tray app implements it with SHQueryUserNotificationState and GetLastInputInfo.</summary>
 public interface IPresenceSource
@@ -46,16 +55,34 @@ public static class PresenceMath
         var ms = unchecked(nowTicks - lastInputTicks);
         return ms > int.MaxValue ? TimeSpan.Zero : TimeSpan.FromMilliseconds(ms);
     }
+
+    /// <summary>
+    /// How busy the whole machine was between two readings, 0 to 100, rounded to a tenth; null
+    /// without an earlier reading or when no time passed (or the counters went backwards).
+    /// </summary>
+    public static double? CpuPercent(CpuTimes? before, CpuTimes after)
+    {
+        if (before is not { } b || after.Kernel < b.Kernel || after.User < b.User || after.Idle < b.Idle) return null;
+        var total = (after.Kernel - b.Kernel) + (after.User - b.User);
+        if (total == 0) return null;
+        var idle = Math.Min(after.Idle - b.Idle, total);
+        return Math.Round(100.0 * (total - idle) / total, 1);
+    }
 }
 
-/// <summary>The body of <c>POST /v1/local/presence</c>: <c>{"fullscreen": bool, "idle": "1m30s"}</c>.</summary>
-public sealed record PresenceReport(bool Fullscreen, TimeSpan Idle)
+/// <summary>
+/// The body of <c>POST /v1/local/presence</c>:
+/// <c>{"fullscreen": bool, "idle": "1m30s", "host_cpu_percent": 42.5}</c>. The machine's load is
+/// left out until two readings exist.
+/// </summary>
+public sealed record PresenceReport(bool Fullscreen, TimeSpan Idle, double? HostCpuPercent = null)
 {
     /// <summary>Idle time is sent in whole seconds; the agent needs no more than that.</summary>
-    public static PresenceReport From(PresenceSample sample)
+    public static PresenceReport From(PresenceSample sample, CpuTimes? before = null)
     {
         var seconds = Math.Max(0, Math.Floor(sample.Idle.TotalSeconds));
-        return new PresenceReport(sample.Fullscreen, TimeSpan.FromSeconds(seconds));
+        return new PresenceReport(sample.Fullscreen, TimeSpan.FromSeconds(seconds),
+            sample.Cpu is { } cpu ? PresenceMath.CpuPercent(before, cpu) : null);
     }
 
     public byte[] ToJsonUtf8()
@@ -66,6 +93,7 @@ public sealed record PresenceReport(bool Fullscreen, TimeSpan Idle)
             writer.WriteStartObject();
             writer.WriteBoolean("fullscreen", Fullscreen);
             writer.WriteString("idle", GoDuration.Format(Idle));
+            if (HostCpuPercent is { } cpu) writer.WriteNumber("host_cpu_percent", cpu);
             writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -85,6 +113,7 @@ public sealed class PresenceReporter
     private readonly IPresenceSource source;
     private readonly Func<bool> isAgentReachable;
     private readonly TimeProvider time;
+    private CpuTimes? lastCpu;
 
     public PresenceReporter(IBackend backend, IPresenceSource source, Func<bool> isAgentReachable, TimeProvider? time = null)
     {
@@ -118,7 +147,10 @@ public sealed class PresenceReporter
         PresenceReport report;
         try
         {
-            report = PresenceReport.From(source.Sample());
+            var sample = source.Sample();
+            report = PresenceReport.From(sample, lastCpu);
+            // The next load covers the time from this reading on, sent or not.
+            lastCpu = sample.Cpu;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

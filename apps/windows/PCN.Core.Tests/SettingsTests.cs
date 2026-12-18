@@ -17,7 +17,12 @@ public class SettingsTests
         Assert.Equal(new AppSettings(), store.Load());
 
         var defaults = new AppSettings();
-        Assert.True(defaults.NotifyOnFinish);
+        Assert.False(defaults.NotifyOnFinish);
+        Assert.True(defaults.NotifyOnFail);
+        Assert.True(defaults.CloseToTray);
+        Assert.Equal((AppLanguage.System, FormatSource.Language, AppTheme.System, "blue", FontSize.Normal),
+            (defaults.Language, defaults.Formats, defaults.Theme, defaults.Accent, defaults.FontSize));
+        Assert.Null(defaults.Window);
         Assert.Equal(PauseMode.AfterJob, defaults.PauseChoice);
         Assert.Null(defaults.WakeTarget);
     }
@@ -27,7 +32,12 @@ public class SettingsTests
     {
         using var dir = new TempDir();
         var store = new SettingsStore(Path.Combine(dir.Path, "tray", "settings.json"));
-        var settings = new AppSettings { NotifyOnFinish = false, PauseChoice = PauseMode.Now, WakeTarget = "workstation" };
+        var settings = new AppSettings
+        {
+            NotifyOnFinish = true, NotifyOnFail = false, PauseChoice = PauseMode.Now, WakeTarget = "workstation",
+            Language = AppLanguage.De, Formats = FormatSource.System, Theme = AppTheme.Dark, Accent = "green",
+            FontSize = FontSize.Large, CloseToTray = false, Window = new WindowBounds(-1800, 40, 1300, 800, true),
+        };
 
         store.Save(settings);
 
@@ -40,6 +50,56 @@ public class SettingsTests
     {
         var settings = SettingsStore.Parse(Encoding.UTF8.GetBytes("""{"notifyOnFinish": "no", "pauseChoice": "", "wakeTarget": 3, "other": true}"""));
         Assert.Equal(new AppSettings(), settings);
+    }
+
+    [Theory]
+    [InlineData("true", true, true)]
+    [InlineData("false", false, false)]
+    public void OldNotifySwitchCoveredBoth(string old, bool finish, bool fail)
+    {
+        var settings = SettingsStore.Parse(Encoding.UTF8.GetBytes($$"""{"notifyOnFinish": {{old}}, "pauseChoice": "now"}"""));
+        Assert.Equal((finish, fail, PauseMode.Now), (settings.NotifyOnFinish, settings.NotifyOnFail, settings.PauseChoice));
+    }
+
+    [Fact]
+    public void OldFileWithoutTheSwitchGetsTheNewDefaults()
+    {
+        var settings = SettingsStore.Parse(Encoding.UTF8.GetBytes("""{"pauseChoice": "now"}"""));
+        Assert.Equal((false, true), (settings.NotifyOnFinish, settings.NotifyOnFail));
+    }
+
+    [Fact]
+    public void NewFilesKeepTheTwoSwitchesApart()
+    {
+        var bytes = SettingsStore.Serialize(new AppSettings { NotifyOnFinish = true, NotifyOnFail = false });
+        Assert.Contains("\"version\": 2", Encoding.UTF8.GetString(bytes));
+        Assert.Equal((true, false), (SettingsStore.Parse(bytes).NotifyOnFinish, SettingsStore.Parse(bytes).NotifyOnFail));
+    }
+
+    [Fact]
+    public void UnknownAccentFallsBackToBlue()
+    {
+        var settings = SettingsStore.Parse(Encoding.UTF8.GetBytes("""{"version": 2, "accent": "chartreuse", "theme": "sepia", "language": "fr"}"""));
+        Assert.Equal(("blue", AppTheme.System, AppLanguage.System), (settings.Accent, settings.Theme, settings.Language));
+    }
+
+    [Fact]
+    public void WindowOffEveryScreenIsDropped()
+    {
+        ScreenArea[] screens = [new(0, 0, 2560, 1400), new(2560, 0, 1920, 1040)];
+        var onSecond = new WindowBounds(3000, 100, 1200, 760, false);
+        Assert.Equal(onSecond, WindowPlacement.Fit(onSecond, screens));
+        Assert.Null(WindowPlacement.Fit(new WindowBounds(-3000, 100, 1200, 760, false), screens));
+        // Only a sliver visible: the title bar cannot be reached, so the window opens at the default place.
+        Assert.Null(WindowPlacement.Fit(new WindowBounds(4460, 100, 1200, 760, false), screens));
+        Assert.Null(WindowPlacement.Fit(null, screens));
+    }
+
+    [Fact]
+    public void WindowLargerThanItsScreenShrinksToIt()
+    {
+        var fitted = WindowPlacement.Fit(new WindowBounds(100, 50, 3000, 2000, false), [new ScreenArea(0, 0, 1920, 1040)]);
+        Assert.Equal(new WindowBounds(0, 0, 1920, 1040, false), fitted);
     }
 
     [Fact]

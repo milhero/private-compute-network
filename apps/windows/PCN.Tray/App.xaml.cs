@@ -58,7 +58,7 @@ public partial class App : Application, IFlyoutActions
         client = new LocalApiClient(LocalApiConfig.DefaultFile());
         model = new NetworkModel(client);
 
-        notifier = new JobNotifier(texts, () => settings.Current.NotifyOnFinish);
+        notifier = new JobNotifier(texts, state => settings.Current.Notifies(state));
         notifier.Invoked += (_, _) => dispatcher.TryEnqueue(CrashLog.Guard("notification", () => flyout.ShowFlyout(nearCursor: false)));
         notifier.Register();
 

@@ -113,4 +113,38 @@ public class PresenceTests
     {
         public PresenceSample Sample() => throw new InvalidOperationException("No session.");
     }
+
+    [Fact]
+    public void HostCpuComesFromTwoSamples()
+    {
+        // Kernel time includes idle time, as GetSystemTimes reports it.
+        var first = new CpuTimes(Idle: 1_000, Kernel: 1_500, User: 500);
+        var second = new CpuTimes(Idle: 1_300, Kernel: 2_100, User: 900);
+        Assert.Equal(70.0, PresenceMath.CpuPercent(first, second)!.Value, 3);
+        Assert.Null(PresenceMath.CpuPercent(null, second));
+        Assert.Null(PresenceMath.CpuPercent(second, second));
+        Assert.Equal(0.0, PresenceMath.CpuPercent(first, first with { Idle = 2_000, Kernel = 2_500 }));
+    }
+
+    [Fact]
+    public async Task FirstReportSendsNoHostCpu()
+    {
+        var backend = new FakeBackend();
+        var source = new SequenceSource(
+            new PresenceSample(false, TimeSpan.Zero, new CpuTimes(1_000, 1_500, 500)),
+            new PresenceSample(false, TimeSpan.Zero, new CpuTimes(1_300, 2_100, 900)));
+        var reporter = new PresenceReporter(backend, source, () => true);
+        await reporter.ReportOnceAsync(TestContext.Current.CancellationToken);
+        await reporter.ReportOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Null(backend.PresenceCalls[0].HostCpuPercent);
+        Assert.Equal(70.0, backend.PresenceCalls[1].HostCpuPercent!.Value, 3);
+        Assert.Equal("""{"fullscreen":false,"idle":"0s","host_cpu_percent":70}""", Encoding.UTF8.GetString(backend.PresenceCalls[1].ToJsonUtf8()));
+        Assert.DoesNotContain("host_cpu", Encoding.UTF8.GetString(backend.PresenceCalls[0].ToJsonUtf8()));
+    }
+
+    private sealed class SequenceSource(params PresenceSample[] samples) : IPresenceSource
+    {
+        private int next;
+        public PresenceSample Sample() => samples[Math.Min(next++, samples.Length - 1)];
+    }
 }

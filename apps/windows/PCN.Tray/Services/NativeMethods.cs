@@ -19,6 +19,11 @@ internal static partial class NativeMethods
     }
 
     /// <summary>Tick count (milliseconds since boot, 32 bit) of the last keyboard or mouse input in this session.</summary>
+    /// <summary>Processor time since boot over all cores, in 100 ns units; kernel time includes idle time.</summary>
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetSystemTimes(out ulong idleTime, out ulong kernelTime, out ulong userTime);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetLastInputInfo(ref LastInputInfo info);

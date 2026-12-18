@@ -19,7 +19,7 @@ public enum NotificationAvailability
 /// Windows notifications for jobs that finish or fail, through the Windows App SDK. Clicking one
 /// opens the app's window. Failures make a sound, successes arrive quietly.
 /// </summary>
-internal sealed class JobNotifier(Texts texts, Func<bool> isEnabled)
+internal sealed class JobNotifier(Texts texts, Func<JobState, bool> isEnabled)
 {
     private bool registered;
 
@@ -84,7 +84,7 @@ internal sealed class JobNotifier(Texts texts, Func<bool> isEnabled)
     /// <summary>Shows the outcome of a job, if the user wants notifications. Safe to call from any thread.</summary>
     public void Show(Job job)
     {
-        if (!registered || !isEnabled()) return;
+        if (!registered || !isEnabled(job.State)) return;
         var (title, body) = texts.Notification(job, DateTimeOffset.Now);
         var builder = new AppNotificationBuilder()
             .AddArgument("action", "open")
