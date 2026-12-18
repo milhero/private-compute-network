@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,11 @@ func TestRunArgsAreLockedDown(t *testing.T) {
 	if !slices.Contains(RunArgs(RunSpec{JobID: "j", GPU: true}), "--gpus") {
 		t.Error("gpu flag missing when requested")
 	}
+	for _, args := range [][]string{RunArgs(RunSpec{JobID: "j", NoIPv6: true}), ServiceArgs(ServiceSpec{JobID: "j", NoIPv6: true})} {
+		if !strings.Contains(strings.Join(args, " "), "--sysctl net.ipv6.conf.all.disable_ipv6=1") {
+			t.Errorf("IPv6 left on: %v", args)
+		}
+	}
 }
 
 func TestServiceArgs(t *testing.T) {
@@ -80,6 +86,12 @@ func TestCreateNetworkSkipsOverlaps(t *testing.T) {
 	}
 	if !slices.Contains(calls[2], "--internal") || !slices.Contains(calls[2], "pcn.managed=true") {
 		t.Fatalf("args %v", calls[2])
+	}
+	// The bridge name follows the subnet, which no other live network has, and starts with the
+	// prefix the isolation rules match.
+	third, _ := strconv.Atoi(strings.Split(n.Subnet, ".")[2])
+	if !slices.Contains(calls[2], "com.docker.network.bridge.name="+BridgePrefix+strconv.Itoa(third)) {
+		t.Fatalf("bridge name missing: %v", calls[2])
 	}
 }
 

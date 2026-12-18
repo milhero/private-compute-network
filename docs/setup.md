@@ -135,7 +135,8 @@ pcn run test --wait   # in a project with .pcn.yml
 ```
 
 A device joins jobs with internet access only after its isolation check passed: a probe container must
-fail to reach the hub and every address in `probe_targets` of `agent.yml`. Until then it takes jobs
+fail to reach the hub, the device itself (its address in the probe's network) and every address in
+`probe_targets` of `agent.yml`. Until then it takes jobs
 with `network: none` only, and `pcn devices` shows `isolated: no`.
 
 ## Ports and addresses used
@@ -145,6 +146,6 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 | hub API | 7443/tcp | `install-hub.sh --port` |
 | tunnel | 51820/udp on the server | `setup-vps.sh --wg-port`, `install-hub.sh --vps-endpoint` |
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
-| job networks | 10.213.0.0/16, one /24 per job | `--pool` and `network_pool` in `agent.yml` |
+| job networks | 10.213.0.0/16, one /24 per job | `--pool` of the installer and of `pcn-agent enroll` (both must match), `network_pool` in `agent.yml` |
 | local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |
 | job networks on a Mac (IPv6) | fd00:7063:6e00::/48, one /64 per job | `--pool6` and `network_pool_v6` in `agent.yml` |

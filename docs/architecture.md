@@ -75,8 +75,8 @@ Lifecycle:
 
 ## Isolation
 
-- Job containers reach the internet only: private address ranges (including tunnel and container networks) are blocked by a dedicated nftables table on each Linux device. Agents verify this with a probe container before accepting internet jobs.
-- No host folders are mounted besides the job folder and the job's cache bucket. Containers are never privileged, run with `no-new-privileges`, without capabilities and with CPU, memory, PID and time limits.
+- Job containers reach the internet only: private address ranges (including tunnel and container networks) and the device itself are blocked by a dedicated nftables table on each Linux device, and by a pf anchor on the Mac. Job networks have no IPv6. Agents verify this with a probe container before accepting internet jobs.
+- No host folders are mounted besides the job folder and the job's cache bucket. Containers are never privileged and run with `no-new-privileges` and CPU, memory, PID and time limits. The job's own container has no capabilities; helper services such as databases keep the few they need to set up their data folder (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`; under Apple container they run in their own virtual machine without `NET_RAW`).
 - The agent only touches containers, networks and volumes labelled `pcn.managed=true`.
 - Secrets are stored encrypted on the hub, handed to a single job, redacted from logs (also when split across lines or encoded) and discarded afterwards.
 

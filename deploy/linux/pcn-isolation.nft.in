@@ -3,7 +3,9 @@
 # not this machine itself, not the tunnel to the hub, not the home network. Docker's own rules
 # keep the job networks apart from each other.
 #
-# @POOL@ is the job network pool from agent.yml (network_pool).
+# @POOL@ is the job network pool from agent.yml (network_pool). Job networks have no IPv6 and their
+# bridges are named pcnj<n>; all IPv6 on them is dropped, link-local included, so a job cannot
+# reach this machine over IPv6 even where the container engine leaves it an address.
 
 table inet pcn_isolation
 delete table inet pcn_isolation
@@ -22,6 +24,8 @@ table inet pcn_isolation {
 	# Before Docker's chains. A drop here is final, whatever Docker accepts later.
 	chain forward {
 		type filter hook forward priority filter - 10; policy accept;
+		iifname "pcnj*" meta nfproto ipv6 counter drop
+		oifname "pcnj*" meta nfproto ipv6 counter drop
 		ip saddr @POOL@ ip daddr @POOL@ accept
 		ip saddr @POOL@ ip daddr @blocked4 counter drop
 		ip saddr @POOL@ meta l4proto { tcp, udp } th dport { 25, 465, 587 } counter drop
@@ -31,5 +35,6 @@ table inet pcn_isolation {
 	chain input {
 		type filter hook input priority filter - 10; policy accept;
 		ip saddr @POOL@ counter drop
+		iifname "pcnj*" meta nfproto ipv6 counter drop
 	}
 }

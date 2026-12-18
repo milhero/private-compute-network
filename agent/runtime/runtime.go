@@ -47,6 +47,9 @@ type RunSpec struct {
 	Tmpfs   []string
 	// DNS replaces the engine's resolvers, for devices whose own resolver is on a blocked network.
 	DNS []string
+	// NoIPv6 turns IPv6 off inside the container. The isolation rules filter IPv4 by address;
+	// without IPv6 a job cannot reach the host over link-local addresses either.
+	NoIPv6 bool
 }
 
 // ServiceSpec describes a helper container next to the job.
@@ -61,6 +64,7 @@ type ServiceSpec struct {
 	CPUs    float64
 	Network string
 	DNS     []string
+	NoIPv6  bool
 }
 
 // Network is a private per-job network.

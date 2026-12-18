@@ -54,6 +54,7 @@ func enrollCmd() *cobra.Command {
 	var hub, name, code, ca string
 	var tags, dns, probes []string
 	var surfaceProbes bool
+	var pool string
 	cmd := &cobra.Command{
 		Use:   "enroll",
 		Short: "Join the hub with a one-time code from 'pcn-hub code'",
@@ -99,6 +100,9 @@ func enrollCmd() *cobra.Command {
 			if surfaceProbes {
 				cfg.Probes = true
 			}
+			if pool != "" {
+				cfg.NetworkPool = pool
+			}
 			if err := cfg.Validate(); err != nil {
 				return fmt.Errorf("settings: %w", err)
 			}
@@ -116,6 +120,7 @@ func enrollCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&tags, "tag", nil, "device tags: vps, away")
 	cmd.Flags().StringSliceVar(&dns, "dns", nil, "public resolvers for job containers, when this device's own resolver is on a private network")
 	cmd.Flags().StringSliceVar(&probes, "probe-target", nil, "host:port on the home network that jobs must not reach (checked regularly)")
+	cmd.Flags().StringVar(&pool, "pool", "", "address range for job networks; must match the --pool given to the installer")
 	cmd.Flags().BoolVar(&surfaceProbes, "surface-probes", false, "let the hub check open ports of public addresses from here, for the attack surface report (only for a device outside the home network)")
 	for _, f := range []string{"hub", "name", "code", "ca"} {
 		cmd.MarkFlagRequired(f)

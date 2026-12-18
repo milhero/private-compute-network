@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"io"
 	"net/netip"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -54,12 +55,22 @@ type Docker struct {
 	// device block this range from reaching private addresses.
 	Pool netip.Prefix
 	CLI  Executor
+	// NoIPv6 turns IPv6 off inside job and service containers; set where the kernel has IPv6.
+	NoIPv6 bool
 }
+
+// BridgePrefix starts the name of every job network's bridge, so the isolation rules can drop all
+// IPv6 traffic on them. It must not be the start of any other interface name (the tunnel is pcn0).
+const BridgePrefix = "pcnj"
 
 // NewDocker returns an adapter using the docker binary on PATH.
 func NewDocker(pool netip.Prefix) *Docker {
 	d := &Docker{Binary: "docker", Pool: pool}
 	d.CLI = d.execCLI
+	// Without this folder the kernel has no IPv6, and setting the sysctl would fail every start.
+	if _, err := os.Stat("/proc/sys/net/ipv6"); err == nil {
+		d.NoIPv6 = true
+	}
 	return d
 }
 
@@ -122,8 +133,10 @@ func (d *Docker) CreateNetwork(ctx context.Context, jobID string, internal bool)
 	name := "pcn-" + jobID
 	var lastErr error
 	for i := 0; i < count; i++ {
-		subnet := nthSubnet(d.Pool, (start+i)%count)
-		args := []string{"network", "create", "--driver", "bridge", "--ipv6=false", "--subnet", subnet.String()}
+		n := (start + i) % count
+		subnet := nthSubnet(d.Pool, n)
+		args := []string{"network", "create", "--driver", "bridge", "--ipv6=false", "--subnet", subnet.String(),
+			"--opt", "com.docker.network.bridge.name=" + BridgePrefix + strconv.Itoa(n)}
 		args = append(args, labels(jobID)...)
 		if internal {
 			args = append(args, "--internal")
@@ -174,6 +187,9 @@ func ServiceArgs(s ServiceSpec) []string {
 	for _, ip := range s.DNS {
 		args = append(args, "--dns", ip)
 	}
+	if s.NoIPv6 {
+		args = append(args, noIPv6Args...)
+	}
 	if s.EnvFile != "" {
 		args = append(args, "--env-file", s.EnvFile)
 	}
@@ -181,10 +197,13 @@ func ServiceArgs(s ServiceSpec) []string {
 	return append(args, s.Command...)
 }
 
+var noIPv6Args = []string{"--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--sysctl", "net.ipv6.conf.default.disable_ipv6=1"}
+
 func (d *Docker) StartService(ctx context.Context, s ServiceSpec) (string, error) {
 	if err := checkImage(s.Image); err != nil {
 		return "", err
 	}
+	s.NoIPv6 = s.NoIPv6 || d.NoIPv6
 	return d.out(ctx, ServiceArgs(s)...)
 }
 
@@ -249,6 +268,9 @@ func RunArgs(s RunSpec) []string {
 	for _, ip := range s.DNS {
 		args = append(args, "--dns", ip)
 	}
+	if s.NoIPv6 {
+		args = append(args, noIPv6Args...)
+	}
 	if s.EnvFile != "" {
 		args = append(args, "--env-file", s.EnvFile)
 	}
@@ -271,6 +293,7 @@ func (d *Docker) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error)
 	if err := checkImage(s.Image); err != nil {
 		return -1, err
 	}
+	s.NoIPv6 = s.NoIPv6 || d.NoIPv6
 	id, err := d.out(ctx, RunArgs(s)...)
 	if err != nil {
 		return -1, err

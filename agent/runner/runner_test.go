@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -322,9 +323,38 @@ func TestIsolationCheck(t *testing.T) {
 	}
 
 	unreachable := func(ctx context.Context, addr string) error { return errors.New("refused") }
-	ok, _, _ = r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.0.0.1:53"}, Dial: unreachable})
+	noListen := func(string) (net.Listener, error) { return nil, errors.New("not here") }
+	ok, _, _ = r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.0.0.1:53"}, Dial: unreachable, Listen: noListen})
 	if ok {
 		t.Fatal("isolation claimed without a reachable target")
+	}
+}
+
+func TestIsolationCheckTestsTheDeviceItself(t *testing.T) {
+	r, fake := newRunner(t)
+	var listened string
+	listen := func(addr string) (net.Listener, error) {
+		listened = addr
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	// The hub is out of reach for other reasons (the tunnel's rules), but the job network's
+	// gateway is not filtered: the check must fail.
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		for _, a := range s.Command[4:] {
+			if strings.HasSuffix(strings.Split(a, ":")[0], ".1") {
+				fmt.Fprintln(out, "reached "+a)
+				return 1, nil
+			}
+		}
+		return 0, nil
+	}
+	unreachable := func(ctx context.Context, addr string) error { return errors.New("refused") }
+	ok, why, err := r.CheckIsolation(context.Background(), IsolationCheck{Image: "busybox:1.37", Targets: []string{"10.86.0.1:7443"}, Dial: unreachable, Listen: listen})
+	if err != nil || ok || !strings.HasPrefix(listened, "10.213.") || !strings.Contains(why, ".1:") {
+		t.Fatalf("ok %v why %q listened %q err %v", ok, why, listened, err)
+	}
+	if fake.Leftovers() != 0 {
+		t.Fatal("probe left behind")
 	}
 }
 
