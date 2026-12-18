@@ -81,7 +81,8 @@ cd apps\windows
 3. With `-Install`: copies that folder to
    `%LOCALAPPDATA%\Programs\Private Compute Network`, adds a Start menu entry
    "Private Compute Network" and starts the app. A copy already running from
-   there is stopped first.
+   there is stopped first. Over SSH, where there is no desktop, the app is
+   installed but not started; start it from the Start menu.
 
 | Parameter | Default |
 |---|---|
@@ -187,6 +188,9 @@ Kept in `%LOCALAPPDATA%\Private Compute Network\tray\settings.json`:
 notifications on or off, the preferred pause mode, and which device to wake.
 "Open at sign-in" lives in the registry (see above), and Windows keeps its own
 switch for the app's notifications under Settings > System > Notifications.
+
+An error that would have ended the app is written to `crash.log` in the same
+folder instead, and the app keeps running.
 
 ## Layout
 

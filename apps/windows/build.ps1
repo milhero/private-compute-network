@@ -94,7 +94,15 @@ if ($running) {
     $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 }
 
-if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+# Windows releases the files of a stopped process a moment after it has exited.
+for ($try = 1; Test-Path $target; $try++) {
+    try {
+        Remove-Item $target -Recurse -Force -ErrorAction Stop
+    } catch {
+        if ($try -ge 10) { throw }
+        Start-Sleep -Milliseconds 500
+    }
+}
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 Copy-Item -Path (Join-Path $Output '*') -Destination $target -Recurse -Force
 $installedExe = Join-Path $target 'PCN.Tray.exe'
@@ -109,5 +117,10 @@ $link.Description = 'Shows what the compute network is doing.'
 $link.Save()
 Write-Host "    Start menu entry: $shortcut"
 
-Write-Host '==> Starting the app'
-Start-Process -FilePath $installedExe
+if ((Get-Process -Id $PID).SessionId -eq 0) {
+    # Over SSH or in a service there is no desktop to show the app on.
+    Write-Host '==> Not starting the app: this session has no desktop. Start it from the Start menu.'
+} else {
+    Write-Host '==> Starting the app'
+    Start-Process -FilePath $installedExe
+}
