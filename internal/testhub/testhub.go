@@ -64,6 +64,7 @@ func New(t testing.TB) *Hub {
 	h.TS = httptest.NewUnstartedServer(h.Server.Handler())
 	h.TS.Config.ErrorLog = log.New(io.Discard, "", 0)
 	h.TS.TLS = tlsCfg
+	h.TS.EnableHTTP2 = true // as the real hub, which serves HTTP/2 through ListenAndServeTLS
 	h.TS.StartTLS()
 	ctx, cancel := context.WithCancel(context.Background())
 	go h.Server.Sched.Run(ctx)

@@ -63,7 +63,10 @@ func IsUnreachable(err error) bool {
 // Client is a hub connection.
 type Client struct {
 	base *url.URL
-	http *http.Client
+	tls  *tls.Config
+	// http is replaced when the certificate changes: a connection keeps the certificate it was
+	// opened with, and one kept busy by a long poll is never idle long enough to be closed.
+	http atomic.Pointer[http.Client]
 	cert atomic.Pointer[tls.Certificate]
 }
 
@@ -89,10 +92,10 @@ func New(id config.Identity) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return c.cert.Load(), nil }
 	if err := c.SetCertificate(certPEM, keyPEM); err != nil {
 		return nil, err
 	}
-	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return c.cert.Load(), nil }
 	return c, nil
 }
 
@@ -103,7 +106,11 @@ func (c *Client) SetCertificate(certPEM, keyPEM []byte) error {
 		return err
 	}
 	c.cert.Store(&cert)
-	c.http.CloseIdleConnections()
+	// Requests from now on open new connections with the new certificate; requests under way
+	// finish on the old ones, which close once idle.
+	if old := c.http.Swap(c.newHTTP()); old != nil {
+		old.CloseIdleConnections()
+	}
 	return nil
 }
 
@@ -112,9 +119,15 @@ func newClient(hub string, cfg *tls.Config) (*Client, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil, fmt.Errorf("hub must be an https URL, got %q", hub)
 	}
+	c := &Client{base: u, tls: cfg}
+	c.http.Store(c.newHTTP())
+	return c, nil
+}
+
+func (c *Client) newHTTP() *http.Client {
 	tr := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		TLSClientConfig:       cfg,
+		TLSClientConfig:       c.tls,
 		TLSHandshakeTimeout:   10 * time.Second,
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       90 * time.Second,
@@ -123,7 +136,7 @@ func newClient(hub string, cfg *tls.Config) (*Client, error) {
 	}
 	// The hub never redirects; following one would send the request somewhere it was not meant for.
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{base: u, http: &http.Client{Transport: tr, CheckRedirect: noRedirect}}, nil
+	return &http.Client{Transport: tr, CheckRedirect: noRedirect}
 }
 
 // Enroll redeems a one-time code. The hub is trusted only if it presents the CA with fingerprint.
@@ -162,7 +175,7 @@ func (c *Client) request(ctx context.Context, method, path string, body io.Reade
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Load().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +336,7 @@ func (c *Client) PutBlob(ctx context.Context, r io.Reader, sha string, size int6
 		return err
 	}
 	req.ContentLength = size
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Load().Do(req)
 	if err != nil {
 		return err
 	}
