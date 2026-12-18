@@ -23,6 +23,10 @@ public struct Job: Sendable, Hashable, Identifiable {
     public var waiting: String?
     /// For a job that has not finished: when it would be done on each device, best first.
     public var estimates: [DeviceEstimate] = []
+    /// `waiting` as a code the app translates; nil from older hubs.
+    public var waitingReason: Reason?
+    /// How long the job's command ran (the run phase only), once it finished.
+    public var runTime: TimeInterval?
 
     /// The job declaration as written in .pcn.yml, after defaults.
     public struct Spec: Sendable, Hashable {
@@ -36,6 +40,15 @@ public struct Job: Sendable, Hashable, Identifiable {
         public var cpus: Double = 0
         public var memory: ByteCount = .zero
         public var gpu: Bool = false
+        /// Number of parts of a split job; 0 or 1 when not split.
+        public var shards: Int = 0
+        /// The part this job runs, 1...shards.
+        public var shard: Int = 0
+
+        /// The job name, with the part for a split job ("api 2/4"), like `JobSpec.Label` in Go.
+        public var label: String {
+            shards > 1 && shard > 0 ? "\(name) \(shard)/\(shards)" : name
+        }
     }
 
     /// Seconds since the job started, or nil before it started.
@@ -77,7 +90,8 @@ public struct Job: Sendable, Hashable, Identifiable {
 extension Job: Decodable {
     private enum Keys: String, CodingKey {
         case id, spec, state, device, attempt, commit, dirty, error, local, created, started, finished
-        case forecast, waiting, estimates
+        case forecast, waiting, estimates, timings
+        case waitingReason = "waiting_reason"
         case submittedBy = "submitted_by", exitCode = "exit_code"
     }
 
@@ -101,12 +115,23 @@ extension Job: Decodable {
         forecast = c.nonEmptyString(.forecast).flatMap(GoDuration.parse)
         waiting = c.nonEmptyString(.waiting)
         estimates = c.lossyList(.estimates)
+        waitingReason = c.optional(.waitingReason)
+        runTime = (c.optional(.timings) as Timings?)?.run
+    }
+
+    /// The phases of a finished job; only the run phase is used.
+    private struct Timings: Decodable {
+        var run: TimeInterval?
+        private enum Keys: String, CodingKey { case run }
+        init(from decoder: any Decoder) throws {
+            run = (try? decoder.container(keyedBy: Keys.self))?.nonEmptyString(.run).flatMap(GoDuration.parse)
+        }
     }
 }
 
 extension Job.Spec: Decodable {
     private enum Keys: String, CodingKey {
-        case project, name, kind, toolbox, timeout, resources
+        case project, name, kind, toolbox, timeout, resources, shards, shard
     }
 
     private enum ResourceKeys: String, CodingKey {
@@ -120,6 +145,8 @@ extension Job.Spec: Decodable {
         kind = c.value(.kind, or: "")
         toolbox = c.value(.toolbox, or: "")
         timeout = c.nonEmptyString(.timeout).flatMap(GoDuration.parse)
+        shards = c.value(.shards, or: 0)
+        shard = c.value(.shard, or: 0)
         if let r = try? c.nestedContainer(keyedBy: ResourceKeys.self, forKey: .resources) {
             cpus = r.value(.cpus, or: 0)
             memory = r.value(.memory, or: .zero)

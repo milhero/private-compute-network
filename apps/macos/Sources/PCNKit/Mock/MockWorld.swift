@@ -8,37 +8,82 @@ struct MockWorld {
     static let thisMac = "macbook-pro"
     static let vps = "vps"
     static let pc = "desktop-pc"
+    /// A device that was registered but never came online (busy layout).
+    static let workshop = "workshop-render-node-in-the-garage"
+    static let laptop = "gaming-laptop"
+
+    /// How full the simulated network is.
+    enum Layout: Sendable {
+        /// Three devices and a few jobs.
+        case normal
+        /// Five devices, one never set up, fifty waiting jobs and very long names.
+        case busy
+        /// Only this Mac, no jobs at all.
+        case empty
+    }
 
     var devices: [Device]
     var jobs: [Job] = []
+    /// Jobs that finished before the simulation started, over the last 30 days.
+    var history: [Job] = []
     var blockedReason: String?
-    private var durations: [String: TimeInterval] = [:]
+    var layout: Layout
+    let startedAt: Date
+    /// The device settings of this Mac as the agent keeps them.
+    var localSettings = LocalSettings(
+        whileActive: .full, modes: [.full, .gentle, .away],
+        limits: LocalLimits(cpus: 8, memory: ByteCount(12 << 30), gpu: false),
+        cacheLimit: ByteCount(20 << 30),
+        hardware: LocalHardware(cpus: 10, memory: ByteCount(16 << 30), gpu: false,
+                                diskFree: ByteCount(180 << 30), cacheUsed: ByteCount(3_400_000_000)))
+    var durations: [String: TimeInterval] = [:]
     private var assignedAt: [String: Date] = [:]
     private var nextSubmission: Date
     private var wakeAt: Date?
     /// The PC goes back to sleep after this long without work.
     private static let pcSleepsAfter: TimeInterval = 240
     private var pcIdleSince: Date?
-    private var rng: SplitMix64
+    var rng: SplitMix64
 
-    init(now: Date, seed: UInt64 = UInt64(Date.now.timeIntervalSince1970), blockedReason: String? = nil, paused: PauseMode = .off) {
+    init(now: Date, seed: UInt64 = UInt64(Date.now.timeIntervalSince1970), blockedReason: String? = nil,
+         paused: PauseMode = .off, layout: Layout = .normal) {
         rng = SplitMix64(seed: seed)
         self.blockedReason = blockedReason
+        self.layout = layout
+        startedAt = now
         nextSubmission = now.addingTimeInterval(15)
         devices = [
             Device(name: Self.vps, tags: ["vps"], os: "linux", arch: "amd64", online: true,
                    limits: .init(maxJobs: 1, cpus: 4, memory: ByteCount(8 << 30)),
                    load: .init(cpuPercent: 8, memFree: ByteCount(6 << 30), memTotal: ByteCount(8 << 30)),
-                   version: "0.2.0", lastSeen: now),
+                   version: "0.2.0", lastSeen: now, color: "blue"),
             Device(name: Self.pc, os: "linux", arch: "amd64", online: false,
                    limits: .init(maxJobs: 3, cpus: 16, memory: ByteCount(32 << 30), gpu: true),
-                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600), wakeable: true),
+                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600), wakeable: true, color: "purple"),
             Device(name: Self.thisMac, os: "darwin", arch: "arm64", online: true, paused: paused, blocked: blockedReason,
-                   limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(16 << 30)),
+                   limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(12 << 30)),
                    load: .init(cpuPercent: 12, memFree: ByteCount(9 << 30), memTotal: ByteCount(16 << 30)),
-                   version: "0.2.0", lastSeen: now),
+                   version: "0.2.0", lastSeen: now, color: "teal",
+                   blockedReason: blockedReason.map { Reason(code: "other", args: ["text": $0]) }),
         ]
-        seedJobs(now: now, macIsFree: blockedReason == nil && !paused.isPaused)
+        switch layout {
+        case .empty:
+            devices.removeAll { $0.name != Self.thisMac }
+        case .busy:
+            devices += [
+                Device(name: Self.workshop, os: "linux", arch: "amd64", color: "green"),
+                Device(name: Self.laptop, os: "linux", arch: "amd64", online: true, blocked: "gaming",
+                       limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(16 << 30), gpu: true),
+                       load: .init(cpuPercent: 71, memFree: ByteCount(4 << 30), memTotal: ByteCount(16 << 30)),
+                       version: "0.2.0", lastSeen: now, color: "orange", blockedReason: Reason(code: "gaming")),
+            ]
+            seedJobs(now: now, macIsFree: blockedReason == nil && !paused.isPaused)
+            seedQueue(now: now)
+            seedHistory(now: now, perDay: 6...14)
+        case .normal:
+            seedJobs(now: now, macIsFree: blockedReason == nil && !paused.isPaused)
+            seedHistory(now: now, perDay: 2...8)
+        }
     }
 
     /// A believable starting point: two jobs running, two waiting, a few finished.
@@ -99,6 +144,7 @@ struct MockWorld {
                 jobs[i].state = failed ? .failed : .succeeded
                 jobs[i].exitCode = failed ? 1 : 0
                 jobs[i].finished = now
+                jobs[i].runTime = now.timeIntervalSince(started)
                 changedJobs.insert(id)
                 if let device = jobs[i].device, let d = index(of: device) {
                     devices[d].running.removeAll { $0 == id }
@@ -107,7 +153,7 @@ struct MockWorld {
             }
         }
 
-        if now >= nextSubmission {
+        if now >= nextSubmission, layout != .empty {
             if jobs.filter({ $0.state == .queued }).count < 4 {
                 let submitted = randomJob(now: now)
                 changedJobs.insert(submitted)
@@ -214,15 +260,18 @@ struct MockWorld {
             blocked: blockedReason,
             power: blockedReason == nil ? .ac : .battery,
             running: jobs.filter { $0.device == Self.thisMac && $0.state.isActive },
-            cacheUsed: ByteCount(3_400_000_000),
-            cacheLimit: ByteCount(20 << 30)
+            cacheUsed: localSettings.hardware.cacheUsed,
+            cacheLimit: localSettings.cacheLimit,
+            hub: "https://hub.example:8443",
+            connectedSince: startedAt.addingTimeInterval(-2 * 3600),
+            blockedReason: me?.blockedReason
         )
     }
 
     // MARK: Helpers
 
     func device(_ name: String) -> Device? { devices.first { $0.name == name } }
-    private func index(of name: String) -> Int? { devices.firstIndex { $0.name == name } }
+    func index(of name: String) -> Int? { devices.firstIndex { $0.name == name } }
 
     /// The jobs as the hub lists them: open ones carry a forecast per device, best first.
     func listedJobs() -> [Job] {
@@ -238,7 +287,7 @@ struct MockWorld {
     }
 
     /// How fast each device runs the demo jobs, compared with this Mac.
-    private static let speed: [String: Double] = [thisMac: 1, pc: 1.6, vps: 0.45]
+    static let speed: [String: Double] = [thisMac: 1, pc: 1.6, vps: 0.45, laptop: 1.2]
 
     private func estimate(_ job: Job, run: TimeInterval, on device: Device) -> DeviceEstimate {
         if job.spec.gpu && !device.limits.gpu { return DeviceEstimate(device: device.name, reason: "no GPU") }
@@ -257,7 +306,7 @@ struct MockWorld {
         return estimate
     }
 
-    private mutating func add(_ job: Job, duration: TimeInterval) {
+    mutating func add(_ job: Job, duration: TimeInterval) {
         jobs.append(job)
         durations[job.id] = duration
         if job.state.isActive, let device = job.device, let d = index(of: device) {
@@ -265,11 +314,11 @@ struct MockWorld {
         }
     }
 
-    private mutating func job(
+    mutating func job(
         _ name: String, project: String, kind: String, timeout: TimeInterval, state: JobState,
         created: Date, started: Date? = nil, finished: Date? = nil, on device: String? = nil, gpu: Bool = false
     ) -> Job {
-        Job(
+        var job = Job(
             id: newID(),
             spec: .init(project: project, name: name, kind: kind, toolbox: kind == "video" ? "video" : "node",
                         timeout: timeout, cpus: 4, memory: ByteCount(6 << 30), gpu: gpu),
@@ -282,6 +331,8 @@ struct MockWorld {
             started: started,
             finished: finished
         )
+        if let started, let finished { job.runTime = finished.timeIntervalSince(started) }
+        return job
     }
 
     /// Job IDs look like the hub's: "j-" and ten base32 characters.

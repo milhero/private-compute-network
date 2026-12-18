@@ -198,7 +198,7 @@ public final class NetworkModel {
         case .notConfigured: setConnection(.notConfigured)
         case .agentUnreachable: setConnection(.agentUnreachable)
         case .unauthorized: setConnection(.unauthorized)
-        case .hubUnreachable, .unavailable, .server, .invalidResponse: setConnection(.agentError)
+        case .hubUnreachable, .unavailable, .server, .invalidResponse, .refused, .busy: setConnection(.agentError)
         case nil: if !(error is CancellationError) { setConnection(.agentError) }
         }
     }

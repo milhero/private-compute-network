@@ -20,6 +20,12 @@ public struct Device: Sendable, Hashable, Identifiable {
     public var lastSeen: Date?
     /// The hub knows how to wake this device (a MAC address is set).
     public var wakeable: Bool = false
+    /// The color of the device in charts and curves, a name from the device palette; nil from older hubs.
+    public var color: String?
+    /// `blocked` as a code the app translates; nil from older hubs.
+    public var blockedReason: Reason?
+    /// The hub wakes the device by itself when a job needs it.
+    public var autoWake: Bool = false
 
     public var id: String { name }
     public var isVPS: Bool { tags.contains("vps") }
@@ -46,7 +52,8 @@ public struct Device: Sendable, Hashable, Identifiable {
 
 extension Device: Decodable {
     private enum Keys: String, CodingKey {
-        case name, roles, tags, os, arch, online, paused, blocked, limits, load, running, version, wake
+        case name, roles, tags, os, arch, online, paused, blocked, limits, load, running, version, wake, color
+        case blockedReason = "blocked_reason"
         case lastSeen = "last_seen"
     }
 
@@ -67,6 +74,18 @@ extension Device: Decodable {
         version = c.nonEmptyString(.version)
         lastSeen = c.optional(.lastSeen)
         wakeable = c.contains(.wake) && (try? c.decodeNil(forKey: .wake)) == false
+        autoWake = (c.optional(.wake) as Wake?)?.auto ?? false
+        color = c.nonEmptyString(.color)
+        blockedReason = c.optional(.blockedReason)
+    }
+
+    /// The `wake` object of a device the hub can wake.
+    private struct Wake: Decodable {
+        var auto = false
+        private enum Keys: String, CodingKey { case auto }
+        init(from decoder: any Decoder) throws {
+            auto = (try? decoder.container(keyedBy: Keys.self))?.value(.auto, or: false) ?? false
+        }
     }
 }
 

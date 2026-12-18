@@ -13,6 +13,10 @@ public enum BackendError: Error, Sendable, Equatable {
     case hubUnreachable
     /// The route does not exist on this agent version (404, 405 or 501).
     case unavailable
+    /// The agent refused a settings change (400 with `fields`); one message per field.
+    case refused(fields: [String: String], message: String)
+    /// The agent cannot do it now, e.g. clear the cache while a job runs (409).
+    case busy
     /// Any other non-2xx answer.
     case server(status: Int, code: String?)
     /// The answer could not be understood.
@@ -26,7 +30,11 @@ public enum BackendError: Error, Sendable, Equatable {
     static func from(status: Int, body: Data) -> BackendError {
         let apiError = try? JSONDecoder().decode(APIError.self, from: body)
         if apiError?.code == APIError.hubUnreachable { return .hubUnreachable }
+        if status == 400, let apiError, !apiError.fields.isEmpty {
+            return .refused(fields: apiError.fields, message: apiError.message)
+        }
         switch status {
+        case 409: return .busy
         case 401, 403: return .unauthorized
         case 404, 405, 501: return .unavailable
         case 502, 503, 504: return .hubUnreachable

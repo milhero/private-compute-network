@@ -9,11 +9,16 @@ public struct LocalAPIBackend: Backend {
     private let streamSession: URLSession
 
     public init(configFile: URL = LocalAPIConfig.defaultFileURL()) {
+        self.init(configFile: configFile, protocolClasses: nil)
+    }
+
+    /// `protocolClasses` lets tests answer requests without a network.
+    init(configFile: URL, protocolClasses: [AnyClass]?) {
         self.configFile = configFile
-        session = Self.makeSession(idleTimeout: 8)
+        session = Self.makeSession(idleTimeout: 8, protocolClasses: protocolClasses)
         // The event stream may be quiet for a while; a long idle timeout avoids
         // needless reconnects, and a reconnect after it is harmless anyway.
-        streamSession = Self.makeSession(idleTimeout: 120)
+        streamSession = Self.makeSession(idleTimeout: 120, protocolClasses: protocolClasses)
     }
 
     public func status() async throws -> LocalStatus {
@@ -37,6 +42,94 @@ public struct LocalAPIBackend: Backend {
 
     public func wake(device: String) async throws {
         _ = try await send("POST", "/v1/devices/\(Self.escape(device))/wake")
+    }
+
+    // MARK: - The window
+
+    public func jobs(_ query: JobQuery) async throws -> [Job] {
+        try decodeList(Job.self, from: try await send("GET", "/v1/jobs", query: query.queryItems))
+    }
+
+    public func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats {
+        let query = [
+            URLQueryItem(name: "from", value: RFC3339.utc(from)),
+            URLQueryItem(name: "to", value: RFC3339.utc(to)),
+            URLQueryItem(name: "bucket", value: bucket.rawValue),
+            URLQueryItem(name: "tz", value: timeZone),
+            URLQueryItem(name: "group", value: group.rawValue),
+        ]
+        return try decode(Stats.self, from: try await send("GET", "/v1/stats", query: query))
+    }
+
+    public func load(minutes: Int) async throws -> LoadHistory {
+        try decode(LoadHistory.self, from: try await send("GET", "/v1/load", query: [URLQueryItem(name: "minutes", value: String(minutes))]))
+    }
+
+    public func log(job: String, offset: Int64) async throws -> LogChunk {
+        let data = try await send("GET", "/v1/jobs/\(Self.escape(job))/logs", query: [URLQueryItem(name: "offset", value: String(offset))])
+        return LogChunk(text: String(decoding: data, as: UTF8.self), next: offset + Int64(data.count))
+    }
+
+    public func followLog(job: String, offset: Int64) -> AsyncThrowingStream<String, any Error> {
+        let configFile = configFile
+        let session = streamSession
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let config = try LocalAPIConfig.load(from: configFile)
+                    let request = try Self.makeRequest(
+                        config: config, method: "GET", path: "/v1/jobs/\(Self.escape(job))/logs",
+                        query: [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "follow", value: "1")])
+                    let (bytes, _) = try await Self.open(request, session: session)
+                    // Bytes are passed on a line at a time, so a character split across reads stays whole.
+                    var line = Data()
+                    for try await byte in bytes {
+                        line.append(byte)
+                        if byte == UInt8(ascii: "\n") {
+                            continuation.yield(String(decoding: line, as: UTF8.self))
+                            line.removeAll(keepingCapacity: true)
+                        }
+                    }
+                    if !line.isEmpty { continuation.yield(String(decoding: line, as: UTF8.self)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error is BackendError ? error : BackendError.from(transport: error))
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    public func cancel(job: String) async throws {
+        _ = try await send("POST", "/v1/jobs/\(Self.escape(job))/cancel")
+    }
+
+    public func settings() async throws -> LocalSettings {
+        try decode(LocalSettings.self, from: try await send("GET", "/v1/local/settings"))
+    }
+
+    public func putSettings(_ update: LocalSettingsUpdate) async throws -> LocalSettings {
+        try decode(LocalSettings.self, from: try await send("PUT", "/v1/local/settings", body: update.json()))
+    }
+
+    public func clearCache() async throws -> ByteCount {
+        struct Freed: Decodable { var freed: ByteCount? }
+        let data = try await send("POST", "/v1/local/cache/clear")
+        return (try? JSONDecoder.pcn().decode(Freed.self, from: data))?.freed ?? .zero
+    }
+
+    public func setColor(device: String, color: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["color": color])
+        _ = try await send("PUT", "/v1/devices/\(Self.escape(device))/appearance", body: body)
+    }
+
+    public func setAutoWake(device: String, enabled: Bool) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["auto": enabled])
+        _ = try await send("PUT", "/v1/devices/\(Self.escape(device))/wake", body: body)
+    }
+
+    public func sendPresence(_ report: PresenceReport) async throws {
+        _ = try await send("POST", "/v1/local/presence", body: report.json())
     }
 
     public func liveUpdates() -> AsyncThrowingStream<LiveUpdate, any Error> {
@@ -66,6 +159,27 @@ public struct LocalAPIBackend: Backend {
         var request = try makeRequest(config: config, method: "GET", path: "/v1/events")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
+        let (bytes, _) = try await open(request, session: session)
+
+        yield(.opened)
+        var lines = LineSplitter()
+        var parser = SSEParser()
+        let decoder = JSONDecoder.pcn()
+        do {
+            for try await byte in bytes {
+                guard let line = lines.feed(byte), let message = parser.feed(line: line) else { continue }
+                // Messages that are not events (or that this version cannot read) are skipped.
+                guard var event = try? decoder.decode(Event.self, from: Data(message.data.utf8)) else { continue }
+                if case .other("") = event.kind { event.kind = Event.Kind(message.event) }
+                yield(.event(event))
+            }
+        } catch {
+            throw BackendError.from(transport: error)
+        }
+    }
+
+    /// Opens a streamed answer and turns a non-2xx status into a `BackendError`.
+    private static func open(_ request: URLRequest, session: URLSession) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
@@ -83,22 +197,7 @@ public struct LocalAPIBackend: Backend {
             }
             throw BackendError.from(status: http.statusCode, body: body)
         }
-
-        yield(.opened)
-        var lines = LineSplitter()
-        var parser = SSEParser()
-        let decoder = JSONDecoder.pcn()
-        do {
-            for try await byte in bytes {
-                guard let line = lines.feed(byte), let message = parser.feed(line: line) else { continue }
-                // Messages that are not events (or that this version cannot read) are skipped.
-                guard var event = try? decoder.decode(Event.self, from: Data(message.data.utf8)) else { continue }
-                if case .other("") = event.kind { event.kind = Event.Kind(message.event) }
-                yield(.event(event))
-            }
-        } catch {
-            throw BackendError.from(transport: error)
-        }
+        return (bytes, http)
     }
 
     // MARK: - Requests
@@ -161,8 +260,9 @@ public struct LocalAPIBackend: Backend {
         return segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment
     }
 
-    private static func makeSession(idleTimeout: TimeInterval) -> URLSession {
+    private static func makeSession(idleTimeout: TimeInterval, protocolClasses: [AnyClass]?) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
         configuration.timeoutIntervalForRequest = idleTimeout
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil

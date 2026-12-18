@@ -17,6 +17,10 @@ public enum MockScenario: String, Sendable, CaseIterable {
     case notConfigured = "not-configured"
     /// The agent does not offer the wake route yet.
     case wakeUnavailable = "wake-unavailable"
+    /// Five devices, one never set up, fifty waiting jobs and very long names.
+    case busy
+    /// Only this Mac, and no jobs at all.
+    case empty
 
     /// Reads `--mock` / `PCN_MOCK=1` and the optional scenario. Returns nil when the mock is off.
     public static func from(arguments: [String], environment: [String: String]) -> MockScenario? {
@@ -43,7 +47,8 @@ public actor MockBackend: Backend {
         world = MockWorld(
             now: .now,
             blockedReason: scenario == .battery ? "on battery" : nil,
-            paused: scenario == .paused ? .now : .off
+            paused: scenario == .paused ? .now : .off,
+            layout: scenario == .busy ? .busy : scenario == .empty ? .empty : .normal
         )
     }
 
@@ -75,6 +80,92 @@ public actor MockBackend: Backend {
         try checkHub()
         if scenario == .wakeUnavailable { throw BackendError.unavailable }
         world.wake(device, now: .now)
+    }
+
+    // MARK: - The window
+
+    public func jobs(_ query: JobQuery) async throws -> [Job] {
+        try checkHub()
+        return world.jobs(matching: query)
+    }
+
+    public func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats {
+        try checkHub()
+        return world.stats(from: from, to: to, bucket: bucket, zone: TimeZone(identifier: timeZone) ?? .current, group: group)
+    }
+
+    public func load(minutes: Int) async throws -> LoadHistory {
+        try checkHub()
+        return world.load(minutes: minutes, now: .now)
+    }
+
+    public func log(job: String, offset: Int64) async throws -> LogChunk {
+        try checkHub()
+        guard let text = world.logText(of: job, now: .now) else { throw BackendError.server(status: 404, code: "not_found") }
+        let bytes = Data(text.utf8)
+        let start = Int(min(max(0, offset), Int64(bytes.count)))
+        return LogChunk(text: String(decoding: bytes[start...], as: UTF8.self), next: Int64(bytes.count))
+    }
+
+    public nonisolated func followLog(job: String, offset: Int64) -> AsyncThrowingStream<String, any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                var offset = offset
+                do {
+                    while !Task.isCancelled {
+                        let chunk = try await self.log(job: job, offset: offset)
+                        if !chunk.text.isEmpty { continuation.yield(chunk.text) }
+                        offset = chunk.next
+                        if await self.hasEnded(job) { break }
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    public func cancel(job: String) async throws {
+        try checkHub()
+        broadcast(world.cancel(job, now: .now))
+    }
+
+    public func settings() async throws -> LocalSettings {
+        try checkAgent()
+        return world.localSettings
+    }
+
+    public func putSettings(_ update: LocalSettingsUpdate) async throws -> LocalSettings {
+        try checkAgent()
+        let (settings, events) = try world.putSettings(update, now: .now)
+        broadcast(events)
+        return settings
+    }
+
+    public func clearCache() async throws -> ByteCount {
+        try checkAgent()
+        return try world.clearCache()
+    }
+
+    public func setColor(device: String, color: String) async throws {
+        try checkHub()
+        broadcast(world.setColor(color, of: device, now: .now))
+    }
+
+    public func setAutoWake(device: String, enabled: Bool) async throws {
+        try checkHub()
+        broadcast(world.setAutoWake(enabled, of: device, now: .now))
+    }
+
+    public func sendPresence(_ report: PresenceReport) async throws {
+        try checkAgent()
+    }
+
+    private func hasEnded(_ job: String) -> Bool {
+        world.jobs.first { $0.id == job }?.state.isTerminal ?? true
     }
 
     public nonisolated func liveUpdates() -> AsyncThrowingStream<LiveUpdate, any Error> {

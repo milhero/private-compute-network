@@ -15,6 +15,12 @@ public struct LocalStatus: Sendable, Hashable {
     public var running: [Job] = []
     public var cacheUsed: ByteCount = .zero
     public var cacheLimit: ByteCount = .zero
+    /// The hub the agent talks to; nil from older agents.
+    public var hub: String?
+    /// When the hub last became reachable; nil while it is not.
+    public var connectedSince: Date?
+    /// `blocked` as a code the app translates; nil from older agents.
+    public var blockedReason: Reason?
 
     public enum Power: String, Sendable, Hashable {
         case ac
@@ -28,6 +34,8 @@ extension LocalStatus: Decodable {
         case device, paused, blocked, power, running
         case agentVersion = "agent_version", hubReachable = "hub_reachable"
         case cacheUsed = "cache_used", cacheLimit = "cache_limit"
+        case hub
+        case connectedSince = "connected_since", blockedReason = "blocked_reason"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -41,5 +49,8 @@ extension LocalStatus: Decodable {
         running = c.lossyList(.running)
         cacheUsed = c.value(.cacheUsed, or: .zero)
         cacheLimit = c.value(.cacheLimit, or: .zero)
+        hub = c.nonEmptyString(.hub)
+        connectedSince = c.optional(.connectedSince)
+        blockedReason = c.optional(.blockedReason)
     }
 }

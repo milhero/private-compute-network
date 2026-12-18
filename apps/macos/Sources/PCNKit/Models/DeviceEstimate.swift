@@ -15,11 +15,19 @@ public struct DeviceEstimate: Sendable, Hashable {
     public var wake: TimeInterval?
     /// Seconds until the job would be done there, waiting and transfers included.
     public var finish: TimeInterval?
+    /// `reason` as a code the app translates; nil from older hubs.
+    public var reasonCode: Reason?
+    /// What the run time is based on, e.g. "median of 5 runs".
+    public var basis: String?
+    public var basisCode: Reason?
+    /// Seconds the job itself would run there, without waiting or waking.
+    public var run: TimeInterval?
 }
 
 extension DeviceEstimate: Decodable {
     private enum Keys: String, CodingKey {
-        case device, eligible, reason, busy, wait, wake, finish
+        case device, eligible, reason, busy, wait, wake, finish, basis, run
+        case reasonCode = "reason_code", basisCode = "basis_code"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -32,5 +40,9 @@ extension DeviceEstimate: Decodable {
         wait = c.nonEmptyString(.wait).flatMap(GoDuration.parse)
         wake = c.nonEmptyString(.wake).flatMap(GoDuration.parse)
         finish = c.nonEmptyString(.finish).flatMap(GoDuration.parse)
+        reasonCode = c.optional(.reasonCode)
+        basis = c.nonEmptyString(.basis)
+        basisCode = c.optional(.basisCode)
+        run = c.nonEmptyString(.run).flatMap(GoDuration.parse)
     }
 }

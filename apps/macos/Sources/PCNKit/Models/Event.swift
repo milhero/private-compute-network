@@ -41,18 +41,22 @@ extension Event: Decodable {
 public struct APIError: Sendable, Hashable, Decodable, Error {
     public var code: String
     public var message: String
+    /// A message per field the agent refused, e.g. `{"limits.cpus": "must be from 1 to 12"}`.
+    public var fields: [String: String] = [:]
 
-    public init(code: String, message: String) {
+    public init(code: String, message: String, fields: [String: String] = [:]) {
         self.code = code
         self.message = message
+        self.fields = fields
     }
 
-    private enum Keys: String, CodingKey { case code, message }
+    private enum Keys: String, CodingKey { case code, message, fields }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         code = try c.decode(String.self, forKey: .code)
         message = c.value(.message, or: "")
+        fields = c.value(.fields, or: [:])
     }
 
     public static let hubUnreachable = "hub_unreachable"
