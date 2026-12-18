@@ -268,6 +268,7 @@ public sealed class NetworkModel : IAsyncDisposable
 
     private static NetworkState UpsertDevice(NetworkState s, Device device)
     {
+        if (!device.RunsJobs) return s;
         var devices = s.Devices.ToList();
         var index = devices.FindIndex(d => d.Name == device.Name);
         if (index >= 0) devices[index] = device;
@@ -305,7 +306,7 @@ public sealed class NetworkModel : IAsyncDisposable
         SortNewestFirst(merged);
         foreach (var job in merged) Report(job, finished);
         tracker.Prune(merged.Select(j => j.Id).ToHashSet());
-        return s with { Devices = devices, Jobs = merged, LastHubUpdate = now };
+        return s with { Devices = devices.Where(d => d.RunsJobs).ToList(), Jobs = merged, LastHubUpdate = now };
     }
 
     /// <summary>

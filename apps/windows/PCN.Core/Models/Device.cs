@@ -4,6 +4,8 @@ namespace PCN.Core.Models;
 public sealed record Device
 {
     public required string Name { get; init; }
+    /// <summary>The roles of its certificate; empty when the hub sent none.</summary>
+    public IReadOnlyList<string> Roles { get; init; } = [];
     public IReadOnlyList<string> Tags { get; init; } = [];
     public string Os { get; init; } = "";
     public string Arch { get; init; } = "";
@@ -21,6 +23,12 @@ public sealed record Device
     public bool Wakeable { get; init; }
 
     public bool IsVps => Tags.Contains("vps");
+
+    /// <summary>
+    /// A machine that runs jobs. Identities without the agent role (a command line, Home Assistant)
+    /// are not shown as devices.
+    /// </summary>
+    public bool RunsJobs => Roles.Count == 0 || Roles.Contains("agent");
 }
 
 public sealed record DeviceLimits

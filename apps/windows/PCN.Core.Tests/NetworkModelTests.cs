@@ -71,13 +71,14 @@ public class NetworkModelTests
         Assert.Equal(ConnectionState.Connected, state.Connection);
         Assert.True(state.HubReachable);
         Assert.Equal(TrayState.Computing, state.TrayState);
-        Assert.Equal(4, state.Devices.Count);
+        // macbook-pro only has the client role: it runs no jobs, so it is no device here, as in `pcn devices`.
+        Assert.Equal(3, state.Devices.Count);
         Assert.Equal(6, state.Jobs.Count);
         Assert.Equal(Fixture.Now, state.LastHubUpdate);
         Assert.True(changes > 0);
 
         // This PC first, then by name.
-        Assert.Equal(["desktop-pc", "macbook-pro", "vps", "workstation"], state.SortedDevices.Select(d => d.Name));
+        Assert.Equal(["desktop-pc", "vps", "workstation"], state.SortedDevices.Select(d => d.Name));
         // Active jobs, longest running first; then the queue.
         Assert.Equal(["j-abcdefghij", "j-shard00002"], state.RunningJobs.Select(j => j.Id));
         Assert.Equal(["j-queued0001"], state.QueuedJobs.Select(j => j.Id));
@@ -99,7 +100,7 @@ public class NetworkModelTests
 
         Assert.Equal(TrayState.HubUnreachable, model.State.TrayState);
         Assert.Equal(0, backend.DeviceCalls); // hub routes are skipped
-        Assert.Equal(4, model.State.Devices.Count); // last known state stays
+        Assert.Equal(3, model.State.Devices.Count); // last known state stays
         Assert.False(model.State.CanPause);
     }
 
@@ -333,6 +334,7 @@ public class NetworkModelTests
         var events = new[]
         {
             new HubEvent { Type = HubEvent.DeviceUpdated, Device = Fixture.Device("workstation") with { Online = true } },
+            new HubEvent { Type = HubEvent.DeviceUpdated, Device = Fixture.Device("vps") with { Name = "homeassistant", Roles = ["observer"] } },
             new HubEvent { Type = HubEvent.JobUpdated, Job = failedNow },
             new HubEvent { Type = "something.new" },
         };
@@ -350,6 +352,7 @@ public class NetworkModelTests
 
         await Wait.Until(() => { lock (finished) return finished.Count == 1; });
         await Wait.Until(() => model.State.Devices.Any(d => d.Name == "workstation" && d.Online));
+        Assert.DoesNotContain(model.State.Devices, d => d.Name == "homeassistant");
         Assert.Equal(JobState.Failed, model.State.JobById("j-abcdefghij")!.State);
 
         await model.StopAsync();

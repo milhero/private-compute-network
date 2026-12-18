@@ -71,6 +71,18 @@ struct NetworkModelTests {
         #expect(model.devices.count == 1)
     }
 
+    @Test func devicesLeaveOutIdentitiesThatRunNoJobs() async {
+        // As in `pcn devices`: a command line or Home Assistant has no agent role and runs no jobs.
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .success([Device(name: "vps", roles: ["agent"]), Device(name: "laptop-cli", roles: ["client"])]))
+        let model = model()
+        await model.refresh()
+        #expect(model.devices.map(\.name) == ["vps"])
+
+        model.apply(Event(kind: .deviceUpdated, device: Device(name: "homeassistant", roles: ["observer"])))
+        #expect(model.devices.map(\.name) == ["vps"])
+    }
+
     @Test func forwardedRoutesReportingHubUnreachable() async {
         await backend.set(status: .success(status()))
         await backend.set(devices: .failure(.hubUnreachable))

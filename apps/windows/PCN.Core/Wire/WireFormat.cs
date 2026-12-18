@@ -118,6 +118,7 @@ public static class WireFormat
         return new Device
         {
             Name = name,
+            Roles = e.StringList("roles"),
             Tags = e.StringList("tags"),
             Os = e.String("os") ?? "",
             Arch = e.String("arch") ?? "",

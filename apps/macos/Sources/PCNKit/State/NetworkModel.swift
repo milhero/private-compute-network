@@ -182,7 +182,7 @@ public final class NetworkModel {
             async let fetchedDevices = backend.devices()
             async let fetchedJobs = backend.jobs()
             let (newDevices, newJobs) = try await (fetchedDevices, fetchedJobs)
-            devices = newDevices
+            devices = newDevices.filter(\.runsJobs)
             replaceJobs(with: newJobs, keeping: status.running)
             lastHubUpdate = .now
         } catch BackendError.hubUnreachable {
@@ -223,6 +223,7 @@ public final class NetworkModel {
     }
 
     private func upsert(_ device: Device) {
+        guard device.runsJobs else { return }
         if let index = devices.firstIndex(where: { $0.name == device.name }) {
             devices[index] = device
         } else {

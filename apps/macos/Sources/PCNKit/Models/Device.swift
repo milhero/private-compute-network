@@ -3,6 +3,8 @@ import Foundation
 /// A registered machine. Mirrors `api.Device`; only the fields the app shows are kept.
 public struct Device: Sendable, Hashable, Identifiable {
     public var name: String
+    /// The roles of its certificate; empty when the hub sent none.
+    public var roles: [String] = []
     public var tags: [String] = []
     public var os: String = ""
     public var arch: String = ""
@@ -22,6 +24,10 @@ public struct Device: Sendable, Hashable, Identifiable {
     public var id: String { name }
     public var isVPS: Bool { tags.contains("vps") }
 
+    /// A machine that runs jobs. Identities without the agent role (a command line, Home Assistant)
+    /// are not shown as devices.
+    public var runsJobs: Bool { roles.isEmpty || roles.contains("agent") }
+
     public struct Limits: Sendable, Hashable {
         public var maxJobs: Int = 0
         public var cpus: Double = 0
@@ -40,7 +46,7 @@ public struct Device: Sendable, Hashable, Identifiable {
 
 extension Device: Decodable {
     private enum Keys: String, CodingKey {
-        case name, tags, os, arch, online, paused, blocked, limits, load, running, version, wake
+        case name, roles, tags, os, arch, online, paused, blocked, limits, load, running, version, wake
         case lastSeen = "last_seen"
     }
 
@@ -48,6 +54,7 @@ extension Device: Decodable {
         let c = try decoder.container(keyedBy: Keys.self)
         // A device without a name cannot be shown or addressed, so this one is required.
         name = try c.decode(String.self, forKey: .name)
+        roles = c.value(.roles, or: [])
         tags = c.value(.tags, or: [])
         os = c.value(.os, or: "")
         arch = c.value(.arch, or: "")
