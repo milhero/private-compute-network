@@ -108,7 +108,7 @@ internal sealed class FlyoutWindow : Window
         ticker = DispatcherQueue.CreateTimer();
         ticker.Interval = TimeSpan.FromSeconds(1);
         // Clocks and "last seen" times move on while the window is open.
-        ticker.Tick += (_, _) => Render(onlyTimes: true);
+        ticker.Tick += (_, _) => CrashLog.Guard("clock", () => Render(onlyTimes: true))();
 
         Build();
     }
@@ -145,7 +145,7 @@ internal sealed class FlyoutWindow : Window
         scroller.Focus(FocusState.Programmatic);
         // The first layout pass only happens once the window is shown; fit again after it.
         placed = default;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Place);
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, CrashLog.Guard("place", Place));
         ticker.Start();
     }
 
@@ -181,7 +181,7 @@ internal sealed class FlyoutWindow : Window
         jobs = new JobsView(palette, texts);
         controls = new ControlsView(palette, texts, settings, actions);
         footer = new FooterView(palette, texts, settings, notifier, actions);
-        footer.ExpandedChanged += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Place);
+        footer.ExpandedChanged += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, CrashLog.Guard("place", Place));
 
         var listPanel = new StackPanel { Padding = new Thickness(0, 0, 0, 4) };
         listPanel.Children.Add(devices);
@@ -224,7 +224,7 @@ internal sealed class FlyoutWindow : Window
             lists.Opacity = state.HubReachable ? 1 : 0.5;
         }
 
-        if (visible) DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Place);
+        if (visible) DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, CrashLog.Guard("place", Place));
     }
 
     // MARK: Size and position

@@ -17,7 +17,6 @@ internal sealed class TrayIconController : IDisposable
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     private readonly TaskbarIcon icon;
-    private readonly Dictionary<string, System.Drawing.Icon> icons = [];
     private string? shown;
 
     public TrayIconController(Texts texts, Action toggle, Action open, Action quit)
@@ -50,22 +49,19 @@ internal sealed class TrayIconController : IDisposable
 
     /// <summary>
     /// Shows the icon for a state. The taskbar colour is read each time, so a switch between light
-    /// and dark taskbars is picked up with the next update.
+    /// and dark taskbars is picked up with the next update. TaskbarIcon disposes the icon it
+    /// replaces, so every change hands it a newly loaded one; a kept icon would be disposed the
+    /// next time the state comes back.
     /// </summary>
     private void SetIcon(TrayState state)
     {
         var name = $"{FileName(state)}-{(TaskbarIsLight() ? "light" : "dark")}";
         if (name == shown) return;
-        if (!icons.TryGetValue(name, out var image))
-        {
-            var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", name + ".ico");
-            if (!File.Exists(path)) return;
-            // The small-icon size for the current DPI; Windows scales from the closest frame otherwise.
-            var size = NativeMethods.GetSystemMetricsForDpi(NativeMethods.SmallIconWidth, NativeMethods.GetDpiForSystem());
-            image = new System.Drawing.Icon(path, size > 0 ? size : 16, size > 0 ? size : 16);
-            icons[name] = image;
-        }
-        icon.Icon = image;
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", name + ".ico");
+        if (!File.Exists(path)) return;
+        // The small-icon size for the current DPI; Windows scales from the closest frame otherwise.
+        var size = NativeMethods.GetSystemMetricsForDpi(NativeMethods.SmallIconWidth, NativeMethods.GetDpiForSystem());
+        icon.Icon = new System.Drawing.Icon(path, size > 0 ? size : 16, size > 0 ? size : 16);
         shown = name;
     }
 
@@ -93,10 +89,5 @@ internal sealed class TrayIconController : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        icon.Dispose();
-        foreach (var image in icons.Values) image.Dispose();
-        icons.Clear();
-    }
+    public void Dispose() => icon.Dispose();
 }

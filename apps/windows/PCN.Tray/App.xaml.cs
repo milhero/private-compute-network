@@ -37,6 +37,10 @@ public partial class App : Application, IFlyoutActions
     public App()
     {
         InitializeComponent();
+        // Leave a trace of anything that would end the app.
+        UnhandledException += (_, e) => CrashLog.Write("ui", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("app", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => CrashLog.Write("task", e.Exception);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -55,7 +59,7 @@ public partial class App : Application, IFlyoutActions
         model = new NetworkModel(client);
 
         notifier = new JobNotifier(texts, () => settings.Current.NotifyOnFinish);
-        notifier.Invoked += (_, _) => dispatcher.TryEnqueue(() => flyout.ShowFlyout(nearCursor: false));
+        notifier.Invoked += (_, _) => dispatcher.TryEnqueue(CrashLog.Guard("notification", () => flyout.ShowFlyout(nearCursor: false)));
         notifier.Register();
 
         flyout = new FlyoutWindow(model, texts, settings, notifier, this);
@@ -88,11 +92,11 @@ public partial class App : Application, IFlyoutActions
             if (renderQueued) return;
             renderQueued = true;
         }
-        dispatcher.TryEnqueue(() =>
+        dispatcher.TryEnqueue(CrashLog.Guard("render", () =>
         {
             lock (renderGate) renderQueued = false;
             Render();
-        });
+        }));
     }
 
     private void Render()
@@ -104,7 +108,7 @@ public partial class App : Application, IFlyoutActions
 
     /// <summary>Someone started the app again (or clicked a notification) while it runs: open the window.</summary>
     private void OnActivatedAgain(object? sender, AppActivationArguments args) =>
-        dispatcher.TryEnqueue(() => flyout.ShowFlyout(nearCursor: false));
+        dispatcher.TryEnqueue(CrashLog.Guard("activation", () => flyout.ShowFlyout(nearCursor: false)));
 
     // MARK: Actions from the window
 
