@@ -506,14 +506,26 @@ type bwEntry struct {
 	at time.Time
 }
 
-// QueueReason explains why a queued job waits, for the CLI and apps.
-func (s *Scheduler) QueueReason(j store.JobRow) string {
+// QueueReasons returns a function that explains why a queued job waits, for the CLI and apps. It
+// judges against the devices and the jobs they run as they are now, read once for all jobs asked
+// about; "" means a device could take the job at the next pass.
+func (s *Scheduler) QueueReasons() func(store.JobRow) string {
 	devices, err := s.Store.Devices()
 	if err != nil {
-		return ""
+		return func(store.JobRow) string { return "" }
 	}
-	_, reason, _ := Pick(j, devices, nil)
-	return reason
+	usage := map[string]Usage{}
+	if jobs, err := s.Store.ActiveJobs(); err == nil {
+		for _, j := range jobs {
+			if j.State != api.JobQueued {
+				addUsage(usage, j.Device, j.Spec)
+			}
+		}
+	}
+	return func(j store.JobRow) string {
+		_, reason, _ := Pick(j, devices, usage)
+		return reason
+	}
 }
 
 func (s *Scheduler) apply(j api.Job, err error) {

@@ -42,6 +42,8 @@ func waitingText(j api.Job) string {
 		return fmt.Sprintf("%s (the job asks for %s)", j.Waiting, j.Spec.Resources.Memory.Human())
 	case "too few CPUs":
 		return fmt.Sprintf("%s (the job asks for %g)", j.Waiting, j.Spec.Resources.CPUs)
+	case "busy":
+		return "busy (the devices that fit run other jobs)"
 	}
 	return j.Waiting
 }

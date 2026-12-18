@@ -102,10 +102,19 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]api.Job, 0, len(jobs))
+	var reason func(store.JobRow) string
 	for _, j := range jobs {
-		if id.canSee(j) {
-			out = append(out, s.withReason(id.view(j)))
+		if !id.canSee(j) {
+			continue
 		}
+		v := id.view(j)
+		if v.State == api.JobQueued {
+			if reason == nil {
+				reason = s.Sched.QueueReasons()
+			}
+			v = withReason(v, s.Store, reason)
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -121,16 +130,17 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "not your job")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.withReason(id.view(j)))
+	v := id.view(j)
+	if v.State == api.JobQueued {
+		v = withReason(v, s.Store, s.Sched.QueueReasons())
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // withReason adds why a queued job waits.
-func (s *Server) withReason(v api.Job) api.Job {
-	if v.State != api.JobQueued {
-		return v
-	}
-	if row, err := s.Store.JobRow(v.ID); err == nil {
-		v.Waiting = s.Sched.QueueReason(row)
+func withReason(v api.Job, st *store.Store, reason func(store.JobRow) string) api.Job {
+	if row, err := st.JobRow(v.ID); err == nil {
+		v.Waiting = reason(row)
 	}
 	return v
 }

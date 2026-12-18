@@ -522,4 +522,20 @@ func TestQueuedJobSaysWhyItWaits(t *testing.T) {
 	if len(list) != 1 || list[0].Waiting != "too little memory" {
 		t.Fatalf("list %+v", list)
 	}
+
+	// A job that fits waits only while the device runs another one.
+	var first, second api.Job
+	do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, &first)
+	e.srv.Sched.Pass()
+	var lease api.Lease
+	if st := do(t, box, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease); st != 200 || lease.Job.ID != first.ID {
+		t.Fatalf("lease: %d %s", st, lease.Job.ID)
+	}
+	do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, &second)
+	e.srv.Sched.Pass()
+	var waits api.Job
+	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+second.ID, nil, &waits)
+	if waits.State != api.JobQueued || waits.Waiting != "busy" {
+		t.Fatalf("second: state %s, waiting %q", waits.State, waits.Waiting)
+	}
 }
