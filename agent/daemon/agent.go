@@ -75,11 +75,17 @@ type Agent struct {
 	gentleLogged bool
 	// settingsMu orders changes to agent.local.yml.
 	settingsMu sync.Mutex
-	gpuOnce    sync.Once
+	// gpu is whether GPUProbe found a GPU when it last looked, at gpuChecked.
+	gpuMu      sync.Mutex
 	gpu        bool
-	probes     probeState
-	running    map[string]*task
-	lastHub    time.Time
+	gpuChecked time.Time
+	// now replaces the clock in tests; nil is time.Now.
+	now func() time.Time
+	// renewMu keeps renewals apart, so the key and certificate on disk belong together.
+	renewMu sync.Mutex
+	probes  probeState
+	running map[string]*task
+	lastHub time.Time
 	// hubSince is when the hub last became reachable.
 	hubSince time.Time
 	wake     chan struct{}
@@ -540,6 +546,8 @@ func (a *Agent) renew(ctx context.Context) { a.renewCert(ctx, false) }
 
 // renewCert replaces the certificate with a new key when it expires soon, or at once with force.
 func (a *Agent) renewCert(ctx context.Context, force bool) {
+	a.renewMu.Lock()
+	defer a.renewMu.Unlock()
 	certPEM, err := os.ReadFile(a.ID.CertPath())
 	if err != nil {
 		a.Log.Error("read certificate", "err", err)

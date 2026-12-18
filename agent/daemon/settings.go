@@ -22,6 +22,9 @@ const (
 	minMemory      = api.GiB
 	memoryHeadroom = 2 * api.GiB // left to the system when jobs take the most memory
 	minCacheLimit  = 2 * api.GiB
+	// gpuRecheck is how long a device that found no GPU waits before it looks again: the driver
+	// may come up after the agent.
+	gpuRecheck = time.Minute
 )
 
 // validateSettings checks an update against the device's hardware and returns a message per
@@ -54,19 +57,31 @@ func validateSettings(u api.LocalSettingsUpdate, hw api.LocalHardware, modes []s
 	return errs
 }
 
-// hardware is what the device has. The GPU is looked for once.
+// hardware is what the device has. A GPU once found stays found; without one the device looks
+// again after gpuRecheck.
 func (a *Agent) hardware() api.LocalHardware {
-	a.gpuOnce.Do(func() {
-		probe := a.GPUProbe
-		if probe == nil {
-			probe = presence.HasNvidiaGPU
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		a.gpu = probe(ctx)
-	})
 	load := a.Load()
-	return api.LocalHardware{CPUs: goruntime.NumCPU(), Memory: load.MemTotal, GPU: a.gpu, DiskFree: load.DiskFree, CacheUsed: api.Bytes(a.Cache.Usage())}
+	return api.LocalHardware{CPUs: goruntime.NumCPU(), Memory: load.MemTotal, GPU: a.hasGPU(), DiskFree: load.DiskFree, CacheUsed: api.Bytes(a.Cache.Usage())}
+}
+
+func (a *Agent) hasGPU() bool {
+	a.gpuMu.Lock()
+	defer a.gpuMu.Unlock()
+	now := time.Now()
+	if a.now != nil {
+		now = a.now()
+	}
+	if a.gpu || (!a.gpuChecked.IsZero() && now.Sub(a.gpuChecked) < gpuRecheck) {
+		return a.gpu
+	}
+	probe := a.GPUProbe
+	if probe == nil {
+		probe = presence.HasNvidiaGPU
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a.gpu, a.gpuChecked = probe(ctx), now
+	return a.gpu
 }
 
 func (a *Agent) settings() api.LocalSettings {
@@ -128,8 +143,9 @@ func (a *Agent) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	l.Apply(&a.Cfg)
-	cacheLimit := a.Cfg.CacheLimit
+	cacheLimit, gpu := a.Cfg.CacheLimit, a.Cfg.Limits.GPU
 	a.mu.Unlock()
+	a.Runner.SetGPU(gpu)
 	if u.CacheLimit != nil {
 		a.Cache.SetLimit(int64(cacheLimit))
 		go a.Cache.Enforce()

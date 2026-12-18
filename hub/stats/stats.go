@@ -83,13 +83,20 @@ func (q Query) floor(t time.Time) time.Time {
 	return t.Add(-time.Duration(t.Minute())*time.Minute - time.Duration(t.Second())*time.Second - time.Duration(t.Nanosecond()))
 }
 
-// next is the start of the bucket after the one starting at t. Days follow the calendar, so a day
-// with a daylight saving change has 23 or 25 hours; hours are real hours, so none repeats.
+// next is the start of the bucket after the one starting at t: the floor of an instant inside
+// the next day or hour, so buckets and jobs share one floor. Days follow the calendar, so a day
+// with a daylight saving change has 23 or 25 hours; where the clocks skip midnight, the day starts
+// where Go puts that midnight. Hours are real hours, so none repeats; where the clocks move by
+// half an hour, the hour after the change starts at the new local full hour.
 func (q Query) next(t time.Time) time.Time {
+	step := time.Hour
 	if q.Bucket == "day" {
-		return t.AddDate(0, 0, 1)
+		step = 36 * time.Hour // days last 22 to 26 hours: this lands inside the next one
 	}
-	return t.Add(time.Hour)
+	if n := q.floor(t.Add(step)); n.After(t) {
+		return n
+	}
+	return t.Add(step)
 }
 
 // Compute counts jobs per bucket and key. haveBaseline says whether any device carries the

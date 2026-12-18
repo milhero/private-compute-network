@@ -55,7 +55,9 @@ and lost jobs. Jobs cancelled before any device took them are left out.
 with the baseline tag. The hub stores that expectation per job when it assigns the job elsewhere,
 from the job's history and the devices' benchmark; it ignores whether that device was up, busy or
 paused, and the job's `pinned` and `avoid_tags`. `saved.time` is negative when jobs ran slower.
-`saved` is missing when no device has the tag.
+A job counts no saved time when no device with the tag has a run time from
+earlier runs to go by, its own or converted by benchmark, since a default for the kind of job
+would only be a guess. `saved` is missing when no device has the tag.
 
 ### Reason codes
 

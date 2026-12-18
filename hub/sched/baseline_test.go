@@ -122,3 +122,21 @@ func TestBaselinePicksFastestServer(t *testing.T) {
 		t.Fatalf("baseline %s %v", got, ok)
 	}
 }
+
+// Without runs to go by, the run time is a guess for the kind of job; a guess stored as the
+// baseline would count as time saved or lost.
+func TestNoBaselineWithoutHistory(t *testing.T) {
+	devices := []api.Device{
+		dev("vps", func(d *api.Device) { d.Tags = []string{api.TagVPS}; d.Score = 100 }),
+		dev("pc", func(d *api.Device) { d.Score = 400 }),
+	}
+	if got, ok := baselineRun(job(nil), devices, nil, api.TagVPS); ok {
+		t.Fatalf("baseline %s from no history", got)
+	}
+	// Runs elsewhere that cannot be converted, because the server has no benchmark, are no basis.
+	devices[0].Score = 0
+	history := []store.Run{{Device: "pc", State: api.JobSucceeded, Timings: api.Timings{Run: api.Duration(50 * time.Second)}}}
+	if got, ok := baselineRun(job(nil), devices, history, api.TagVPS); ok {
+		t.Fatalf("baseline %s without a server benchmark", got)
+	}
+}

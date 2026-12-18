@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,5 +176,39 @@ func TestCacheClear(t *testing.T) {
 	}
 	if a.Cache.Usage() != 0 {
 		t.Fatalf("usage %d", a.Cache.Usage())
+	}
+}
+
+// The GPU switch reaches the jobs: video jobs get the GPU only while it is on.
+func TestGPUSettingReachesRunner(t *testing.T) {
+	_, a, call := settingsAgent(t, runtime.NewFake())
+	a.GPUProbe = func(context.Context) bool { return true }
+	video := api.JobSpec{Kind: api.KindVideo}
+	for _, on := range []bool{true, false, true} {
+		body := `{"limits":{"gpu":` + map[bool]string{true: "true", false: "false"}[on] + `}}`
+		if code, out := call("PUT", "/v1/local/settings", body); code != 200 {
+			t.Fatalf("put %s: %d %s", body, code, out)
+		}
+		if got := a.Runner.UsesGPU(video); got != on {
+			t.Fatalf("after gpu %v a video job gets the GPU: %v", on, got)
+		}
+	}
+}
+
+// A device that found no GPU looks again later, so a GPU whose driver came up after the agent
+// can still be switched on.
+func TestGPUFoundLater(t *testing.T) {
+	_, a, call := settingsAgent(t, runtime.NewFake())
+	var found atomic.Bool
+	a.GPUProbe = func(context.Context) bool { return found.Load() }
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	if code, _ := call("PUT", "/v1/local/settings", `{"limits":{"gpu":true}}`); code != 400 {
+		t.Fatalf("gpu without one: %d", code)
+	}
+	found.Store(true)
+	now = now.Add(2 * gpuRecheck)
+	if code, out := call("PUT", "/v1/local/settings", `{"limits":{"gpu":true}}`); code != 200 {
+		t.Fatalf("gpu found later: %d %s", code, out)
 	}
 }

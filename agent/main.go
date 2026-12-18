@@ -180,9 +180,10 @@ func load() (*setup, error) {
 		Cache:   ch,
 		JobsDir: filepath.Join(p.Data, "jobs"),
 		User:    user,
-		DNS:     cfg.DNS, Registries: cfg.Registries, GPU: cfg.Limits.GPU,
+		DNS:     cfg.DNS, Registries: cfg.Registries,
 		Log: log,
 	}
+	r.SetGPU(cfg.Limits.GPU)
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {
 		return nil, err
 	}

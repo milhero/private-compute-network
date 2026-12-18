@@ -155,3 +155,48 @@ func TestStatsQueryErrors(t *testing.T) {
 		}
 	}
 }
+
+// counted reports whether a job that finished at the given time shows up in a bucket and the
+// totals of the range.
+func counted(t *testing.T, q string, at time.Time) bool {
+	t.Helper()
+	s := Compute(query(t, q), []store.FinishedJob{finished("pc", "wp", api.JobSucceeded, time.Minute, 0, at)}, "vps", true)
+	in := 0
+	for _, b := range s.Buckets {
+		in += len(b.Rows)
+	}
+	return in == 1 && len(s.Totals) == 1
+}
+
+// Where the clocks skip midnight, the day still has a bucket and the days after it keep theirs.
+func TestSkippedMidnight(t *testing.T) {
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip("no time zone data")
+	}
+	q := "tz=America/Santiago&bucket=day&from=2026-09-04T00:00:00-04:00&to=2026-09-10T00:00:00-03:00"
+	for _, at := range []time.Time{
+		time.Date(2026, 9, 6, 12, 0, 0, 0, santiago),
+		time.Date(2026, 9, 8, 12, 0, 0, 0, santiago),
+	} {
+		if !counted(t, q, at) {
+			t.Errorf("job at %v not counted", at)
+		}
+	}
+	if days := starts(t, q); len(days) != 6 {
+		t.Fatalf("%d days: %v", len(days), days)
+	}
+}
+
+// Where the clocks move by half an hour, the hours after the change keep their buckets.
+func TestHalfHourShift(t *testing.T) {
+	lh, err := time.LoadLocation("Australia/Lord_Howe")
+	if err != nil {
+		t.Skip("no time zone data")
+	}
+	q := "tz=Australia/Lord_Howe&bucket=hour&from=2026-10-04T00:00:00%2B10:30&to=2026-10-04T06:00:00%2B11:00"
+	at := time.Date(2026, 10, 4, 4, 10, 0, 0, lh)
+	if !counted(t, q, at) {
+		t.Fatalf("job at %v not counted", at)
+	}
+}

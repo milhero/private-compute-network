@@ -30,6 +30,14 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+# nvidia-smi reads the GPU's load through its device: /dev/dxg under WSL2, /dev/nvidia* elsewhere.
+# Without them the agent cannot see a game or render that keeps the GPU busy, nor offer the GPU in
+# the desktop app. Jobs get the GPU from the Docker daemon, not through these. Missing ones are
+# skipped.
+BindPaths=-/dev/dxg -/dev/nvidiactl -/dev/nvidia0
+DeviceAllow=/dev/dxg rw
+DeviceAllow=/dev/nvidiactl rw
+DeviceAllow=/dev/nvidia0 rw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

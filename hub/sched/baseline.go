@@ -15,6 +15,8 @@ const DefaultBaselineTag = api.TagVPS
 // baselineRun is how long a job would run on the fastest device with the tag that could take it
 // by its hard limits. Whether that device is up, paused, blocked or busy does not matter, and
 // neither do pinned and avoid_tags: those are the submitter's choice, not a limit of the device.
+// Only run times drawn from earlier runs count: a default for the kind of job is a guess, and a
+// guess stored here would show up as time saved or lost in every statistic.
 func baselineRun(job store.JobRow, devices []api.Device, history []store.Run, tag string) (time.Duration, bool) {
 	scores := map[string]float64{}
 	for _, d := range devices {
@@ -29,7 +31,10 @@ func baselineRun(job store.JobRow, devices []api.Device, history []store.Run, ta
 		if !slices.Contains(d.Roles, api.RoleAgent) || !slices.Contains(d.Tags, tag) || !couldRun(j, d) {
 			continue
 		}
-		run := forecast.RunTime(j.Spec, forecast.DeviceState{Device: d}, history, scores)
+		run, known := forecast.RunTime(j.Spec, forecast.DeviceState{Device: d}, history, scores)
+		if !known {
+			continue
+		}
 		if !found || run < best {
 			best, found = run, true
 		}
