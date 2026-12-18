@@ -354,3 +354,68 @@ func TestGrantRole(t *testing.T) {
 		t.Fatalf("roles %v", roles)
 	}
 }
+
+func TestJobsPageWithoutGapsOrRepeats(t *testing.T) {
+	s, _ := openTest(t)
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	at := []time.Duration{0, time.Second, time.Second, time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second}
+	all := map[string]bool{}
+	for _, d := range at {
+		now := base.Add(d)
+		s.Now = func() time.Time { return now }
+		all[submit(t, s).ID] = true
+	}
+	seen := map[string]bool{}
+	var order []api.Job
+	before := ""
+	for range 10 {
+		page, err := s.Jobs(JobFilter{Limit: 2, Before: before})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, j := range page {
+			if seen[j.ID] {
+				t.Fatalf("job %s shown twice", j.ID)
+			}
+			seen[j.ID] = true
+			order = append(order, j)
+		}
+		before = page[len(page)-1].ID
+	}
+	if len(seen) != len(all) {
+		t.Fatalf("saw %d of %d jobs", len(seen), len(all))
+	}
+	for i := 1; i < len(order); i++ {
+		if order[i].Created.After(order[i-1].Created) {
+			t.Fatalf("not newest first at %d", i)
+		}
+	}
+}
+
+func TestJobsSinceUntil(t *testing.T) {
+	s, _ := openTest(t)
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	var ids []string
+	for h := range 3 {
+		now := base.Add(time.Duration(h) * time.Hour)
+		s.Now = func() time.Time { return now }
+		ids = append(ids, submit(t, s).ID)
+	}
+	got, err := s.Jobs(JobFilter{Since: base.Add(time.Hour), Until: base.Add(2 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != ids[1] {
+		t.Fatalf("got %d jobs", len(got))
+	}
+}
+
+func TestJobsUnknownCursor(t *testing.T) {
+	s, _ := openTest(t)
+	if _, err := s.Jobs(JobFilter{Before: "nope"}); !errors.Is(err, ErrUnknownCursor) {
+		t.Fatalf("err %v", err)
+	}
+}

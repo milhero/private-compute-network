@@ -90,3 +90,16 @@ func TestGrantedRoleArrivesWithRenewal(t *testing.T) {
 		t.Fatal("renewal still asked with the new certificate")
 	}
 }
+
+func TestJobsBadQuery(t *testing.T) {
+	e := newEnv(t)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+	for _, q := range []string{"before=nope", "since=yesterday", "until=12"} {
+		if st := do(t, laptop, "GET", e.ts.URL+"/v1/jobs?"+q, nil, nil); st != 400 {
+			t.Errorf("%s: %d", q, st)
+		}
+	}
+	if st := do(t, laptop, "GET", e.ts.URL+"/v1/jobs?since=2026-12-18T10:00:00Z&until=2026-12-18T11:00:00%2B01:00", nil, nil); st != 200 {
+		t.Fatalf("valid times: %d", st)
+	}
+}

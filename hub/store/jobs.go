@@ -147,8 +147,15 @@ type JobFilter struct {
 	Device  string
 	// Owner limits the list to jobs this device submitted or runs.
 	Owner string
-	Limit int
+	// Since and Until limit the list to jobs created in [Since, Until); zero means open.
+	Since, Until time.Time
+	// Before continues a list after this job, the last one of the previous page.
+	Before string
+	Limit  int
 }
+
+// ErrUnknownCursor is returned when Before names no job.
+var ErrUnknownCursor = errors.New("unknown job to continue after")
 
 // Jobs lists jobs, newest first.
 func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
@@ -173,6 +180,26 @@ func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
 		where = append(where, "(submitted_by = ? OR device = ?)")
 		args = append(args, f.Owner, f.Owner)
 	}
+	if !f.Since.IsZero() {
+		where = append(where, "created >= ?")
+		args = append(args, ms(f.Since))
+	}
+	if !f.Until.IsZero() {
+		where = append(where, "created < ?")
+		args = append(args, ms(f.Until))
+	}
+	if f.Before != "" {
+		var created int64
+		err := s.db.QueryRow(`SELECT created FROM jobs WHERE id = ?`, f.Before).Scan(&created)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUnknownCursor
+		}
+		if err != nil {
+			return nil, err
+		}
+		where = append(where, "(created < ? OR (created = ? AND id < ?))")
+		args = append(args, created, created, f.Before)
+	}
 	q := ""
 	if len(where) > 0 {
 		q = "WHERE " + strings.Join(where, " AND ")
@@ -180,7 +207,7 @@ func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 100
 	}
-	q += " ORDER BY created DESC LIMIT ?"
+	q += " ORDER BY created DESC, id DESC LIMIT ?"
 	args = append(args, f.Limit)
 	rows, err := s.queryJobs(q, args...)
 	if err != nil {

@@ -79,6 +79,11 @@ const schemaV9 = `
 ALTER TABLE devices ADD COLUMN blocked_reason TEXT NOT NULL DEFAULT '';
 `
 
+// schemaV10 lists jobs by time and page by page.
+const schemaV10 = `
+CREATE INDEX jobs_created ON jobs(created, id);
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -128,7 +133,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

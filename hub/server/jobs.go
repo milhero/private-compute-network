@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -91,12 +92,26 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		f.Owner = id.Name
 	}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
+	f.Before = q.Get("before")
+	for name, t := range map[string]*time.Time{"since": &f.Since, "until": &f.Until} {
+		if v := q.Get(name); v != "" {
+			var err error
+			if *t, err = time.Parse(time.RFC3339, v); err != nil {
+				writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, name+" must be a time like 2026-12-18T10:00:00+01:00")
+				return
+			}
+		}
+	}
 	for _, st := range strings.Split(q.Get("state"), ",") {
 		if st != "" {
 			f.States = append(f.States, api.JobState(st))
 		}
 	}
 	jobs, err := s.Store.Jobs(f)
+	if errors.Is(err, store.ErrUnknownCursor) {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		s.storeError(w, err)
 		return
