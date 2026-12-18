@@ -122,6 +122,21 @@ func TestFailureStillCollectsReport(t *testing.T) {
 	jobDirGone(t, r, "j-fail")
 }
 
+func TestOutputsTooLargeFailTheJob(t *testing.T) {
+	r, fake := newRunner(t)
+	r.MaxResult = 1 << 10
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		os.MkdirAll(filepath.Join(s.Mounts[0].Source, "reports"), 0o755)
+		os.WriteFile(filepath.Join(s.Mounts[0].Source, "reports", "big.bin"), bytes.Repeat([]byte{1}, 64<<10), 0o644)
+		return 0, nil
+	}
+	res := r.Run(context.Background(), Job{Lease: lease("j-big"), Snapshot: archive(t, nil), Logs: io.Discard})
+	if res.State != api.JobFailed || res.Outputs != "" || !strings.Contains(res.Error, "collecting outputs") {
+		t.Fatalf("%+v", res)
+	}
+	jobDirGone(t, r, "j-big")
+}
+
 func TestTimeout(t *testing.T) {
 	r, fake := newRunner(t)
 	fake.RunFunc = runtime.SleepRun(5*time.Second, 0)

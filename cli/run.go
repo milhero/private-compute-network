@@ -265,6 +265,12 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		if err != nil && !errors.Is(err, errHubLost) {
 			return jobs, err
 		}
+		declared := len(specs[i].Outputs.Reports)+len(specs[i].Outputs.Artifacts) > 0
+		if finals[i].State == api.JobSucceeded && finals[i].ResultBlob == "" && declared && rejected == nil {
+			// An agent that could not deliver the outputs; the files in the project are old ones.
+			fmt.Fprintf(a.Err, "pcn: outputs of %s did not arrive\n", finals[i].ID)
+			rejected = &exitError{code: ExitPCNError, err: fmt.Errorf("outputs of %s did not arrive", finals[i].ID)}
+		}
 		if finals[i].ResultBlob != "" {
 			if err := a.fetchOutputs(ctx, c, finals[i], p.Root, p.Name); err != nil {
 				fmt.Fprintf(a.Err, "pcn: outputs of %s not written: %v\n", finals[i].ID, err)

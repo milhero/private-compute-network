@@ -118,13 +118,19 @@ func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.Toolbox
 	if res.Outputs != "" {
 		// Parts write into the same project; one at a time keeps a shared directory consistent.
 		outMu.Lock()
-		if of, err := os.Open(res.Outputs); err == nil {
-			if err := extractOutputs(of, p.Root, spec, a.Err); err != nil {
-				fmt.Fprintf(a.Err, "pcn: could not write outputs: %v\n", err)
-			}
+		of, err := os.Open(res.Outputs)
+		if err == nil {
+			err = extractOutputs(of, p.Root, spec, a.Err)
 			of.Close()
 		}
 		outMu.Unlock()
+		if err != nil {
+			fmt.Fprintf(a.Err, "pcn: could not write outputs: %v\n", err)
+			// The project still holds the files of an earlier run; they must not pass for this one.
+			if job.State == api.JobSucceeded {
+				job.State, job.Error = api.JobFailed, "writing outputs: "+err.Error()
+			}
+		}
 		os.Remove(res.Outputs)
 	}
 	if job.State == api.JobSucceeded && len(spec.Outputs.Artifacts) > 0 {

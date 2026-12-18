@@ -279,6 +279,10 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		if err := r.collect(work, paths, out, status); err != nil {
 			status("collecting outputs failed: %v", err)
 			_ = os.Remove(out)
+			// Without its outputs a successful run is no success: a deploy would use old files.
+			if res.State == api.JobSucceeded {
+				res.State, res.Error = api.JobFailed, "collecting outputs: "+err.Error()
+			}
 		} else {
 			res.Outputs = out
 			if fi, err := os.Stat(out); err == nil {

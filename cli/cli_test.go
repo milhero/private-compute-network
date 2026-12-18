@@ -289,6 +289,32 @@ func TestRunRemoteWritesOutputs(t *testing.T) {
 	}
 }
 
+func TestOutputsThatDidNotArriveFailTheRun(t *testing.T) {
+	h := testhub.New(t)
+	agentRT := runtime.NewFake()
+	agentRT.Images["pcn-toolbox/base:local"] = true
+	agentRT.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if strings.HasPrefix(s.JobID, "probe-") {
+			return 0, nil
+		}
+		writeReport(s, "remote ok")
+		// The hub's disk fills up while the job runs: the result upload is refused.
+		h.Server.Blobs.MinFree = 1 << 30
+		h.Server.Blobs.DiskFree = func(string) (uint64, bool) { return 1 << 20, true }
+		return 0, nil
+	}
+	startAgent(t, h, "box", agentRT)
+	repo := gitRepo(t)
+	app := newApp(t, repo)
+	app.enroll(t, h, h.URL)
+	if code := app.Execute(context.Background(), []string{"run", "test", "--wait"}); code != ExitPCNError {
+		t.Fatalf("code %d: %s", code, app.err)
+	}
+	if !strings.Contains(app.err.String(), "uploading outputs") {
+		t.Fatalf("reason not shown: %s", app.err)
+	}
+}
+
 func TestOffload(t *testing.T) {
 	h := testhub.New(t)
 	vpsRT := runtime.NewFake()

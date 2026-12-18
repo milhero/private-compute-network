@@ -430,6 +430,9 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 		if err != nil {
 			log.Warn("upload outputs", "err", err)
 			fmt.Fprintf(ship, "[pcn] uploading outputs failed: %v\n", err)
+			if rep.State == api.JobSucceeded {
+				rep.State, rep.Error = api.JobFailed, "uploading outputs: "+err.Error()
+			}
 		} else {
 			rep.ResultBlob = sha
 		}
