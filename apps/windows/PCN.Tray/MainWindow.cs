@@ -130,6 +130,8 @@ internal sealed class MainWindow : Window
         ApplyAccent(palette);
         PaintCaptionButtons(palette);
 
+        // Date pickers and other built-in controls speak the chosen language and formats too.
+        if (texts.Culture.Name.Length > 0) root.Language = texts.Culture.Name;
         var ctx = new ViewContext(palette, texts, model, data, settings, actions, DispatcherQueue);
         root.Children.Clear();
         root.RowDefinitions.Clear();

@@ -197,6 +197,21 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
 
     public string StateName(JobState state) => this["State_" + state];
 
+    // MARK: Settings
+
+    /// <summary>"4 of 16 cores".</summary>
+    public string OfCores(int value, int cores) => Format(K.OfCores, value, cores);
+
+    /// <summary>"8 GB of 24 GB", inside WSL "8 GB of 24 GB for WSL".</summary>
+    public string OfMemory(long value, long total, bool wsl) => Format(wsl ? K.OfMemoryWsl : K.OfMemory, Bytes(value), Bytes(total));
+
+    public string ModeName(WhileActive mode) => this["Mode_" + mode];
+
+    public string ModeDetail(WhileActive mode) => this["Mode_" + mode + "_Detail"];
+
+    /// <summary>The name of an accent or device colour; the token name if none is known.</summary>
+    public string ColorName(string color) => strings.Get("Color_" + color) is var name && name != "Color_" + color ? name : color;
+
     /// <summary>"+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".</summary>
     public string Delta(int delta, Period period)
     {

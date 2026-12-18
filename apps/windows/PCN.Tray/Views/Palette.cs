@@ -55,6 +55,13 @@ internal sealed class Palette
         }
     }
 
+    /// <summary>An accent colour as this mode shows it, for the swatches in the settings.</summary>
+    public SolidColorBrush AccentOf(string name)
+    {
+        var accents = IsLight ? Tokens.Light.Accents : Tokens.Dark.Accents;
+        return Brush(accents.TryGetValue(name, out var argb) ? argb : accents["blue"]);
+    }
+
     public bool IsLight { get; }
     public string AccentName { get; }
     public Color AccentColor { get; }
@@ -81,13 +88,13 @@ internal sealed class Palette
     /// </summary>
     public SolidColorBrush Device(string? colorName, string device)
     {
-        if (colorName is null || !devices.ContainsKey(colorName))
-        {
-            var sum = device.Aggregate(0, (acc, c) => acc + c);
-            colorName = Tokens.DeviceNames[sum % Tokens.DeviceNames.Count];
-        }
+        if (colorName is null || !devices.ContainsKey(colorName)) colorName = StableDeviceColor(device);
         return Brush(devices[colorName]);
     }
+
+    /// <summary>The colour a device without one of its own is drawn in, the same on every start.</summary>
+    public static string StableDeviceColor(string device) =>
+        Tokens.DeviceNames[device.Aggregate(0, (acc, c) => acc + c) % Tokens.DeviceNames.Count];
 
     public SolidColorBrush For(DeviceShow show) => show switch
     {

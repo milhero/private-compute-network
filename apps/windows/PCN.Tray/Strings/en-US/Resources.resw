@@ -640,4 +640,286 @@
   <data name="ResumeDevice" xml:space="preserve">
     <value>Resume</value>
   </data>
+  <data name="Settings_General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Settings_Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings_ThisPc" xml:space="preserve">
+    <value>This PC</value>
+  </data>
+  <data name="Settings_Notifications" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="Settings_Network" xml:space="preserve">
+    <value>Network</value>
+  </data>
+  <data name="Settings_About" xml:space="preserve">
+    <value>About pcn</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Language_System" xml:space="preserve">
+    <value>Same as Windows</value>
+  </data>
+  <data name="Language_De" xml:space="preserve">
+    <value>Deutsch</value>
+  </data>
+  <data name="Language_En" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Formats" xml:space="preserve">
+    <value>Dates and numbers</value>
+  </data>
+  <data name="Formats_Language" xml:space="preserve">
+    <value>Like the language</value>
+  </data>
+  <data name="Formats_System" xml:space="preserve">
+    <value>Like Windows</value>
+  </data>
+  <data name="StartWithWindows" xml:space="preserve">
+    <value>Start with Windows</value>
+  </data>
+  <data name="StartWithWindows_Detail" xml:space="preserve">
+    <value>Starts in the notification area when you sign in.</value>
+  </data>
+  <data name="StartWithWindows_Failed" xml:space="preserve">
+    <value>Windows did not allow the change.</value>
+  </data>
+  <data name="CloseWindow" xml:space="preserve">
+    <value>When the window closes</value>
+  </data>
+  <data name="CloseWindow_Tray" xml:space="preserve">
+    <value>Keep running in the notification area</value>
+  </data>
+  <data name="CloseWindow_Quit" xml:space="preserve">
+    <value>Quit</value>
+  </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Mode</value>
+  </data>
+  <data name="Theme_System" xml:space="preserve">
+    <value>Same as Windows</value>
+  </data>
+  <data name="Theme_Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Theme_Dark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Accent" xml:space="preserve">
+    <value>Accent color</value>
+  </data>
+  <data name="Color_blue" xml:space="preserve">
+    <value>Blue</value>
+  </data>
+  <data name="Color_purple" xml:space="preserve">
+    <value>Purple</value>
+  </data>
+  <data name="Color_pink" xml:space="preserve">
+    <value>Pink</value>
+  </data>
+  <data name="Color_red" xml:space="preserve">
+    <value>Red</value>
+  </data>
+  <data name="Color_orange" xml:space="preserve">
+    <value>Orange</value>
+  </data>
+  <data name="Color_yellow" xml:space="preserve">
+    <value>Yellow</value>
+  </data>
+  <data name="Color_green" xml:space="preserve">
+    <value>Green</value>
+  </data>
+  <data name="Color_graphite" xml:space="preserve">
+    <value>Graphite</value>
+  </data>
+  <data name="Color_teal" xml:space="preserve">
+    <value>Teal</value>
+  </data>
+  <data name="Color_indigo" xml:space="preserve">
+    <value>Indigo</value>
+  </data>
+  <data name="FontSize" xml:space="preserve">
+    <value>Text size</value>
+  </data>
+  <data name="FontSize_Small" xml:space="preserve">
+    <value>Small</value>
+  </data>
+  <data name="FontSize_Normal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="FontSize_Large" xml:space="preserve">
+    <value>Large</value>
+  </data>
+  <data name="DeviceColors" xml:space="preserve">
+    <value>Device colors</value>
+  </data>
+  <data name="DeviceColors_Note" xml:space="preserve">
+    <value>Applies on all your devices.</value>
+  </data>
+  <data name="ComputeForNetwork" xml:space="preserve">
+    <value>Compute for the network</value>
+  </data>
+  <data name="ComputeForNetwork_On" xml:space="preserve">
+    <value>Takes jobs from the hub.</value>
+  </data>
+  <data name="ComputeForNetwork_Paused" xml:space="preserve">
+    <value>Paused: takes no new jobs.</value>
+  </data>
+  <data name="ComputeForNetwork_AfterJob" xml:space="preserve">
+    <value>Pauses when the current job is done.</value>
+  </data>
+  <data name="PauseAsk_Title" xml:space="preserve">
+    <value>Pause this PC</value>
+  </data>
+  <data name="PauseAsk_Body" xml:space="preserve">
+    <value>A job is running here. Pause now and stop it, or after it is done?</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="WhileActive" xml:space="preserve">
+    <value>While I use the PC</value>
+  </data>
+  <data name="Mode_Full" xml:space="preserve">
+    <value>Full power</value>
+  </data>
+  <data name="Mode_Full_Detail" xml:space="preserve">
+    <value>Office work slows nothing; games and a busy graphics card still keep new jobs away.</value>
+  </data>
+  <data name="Mode_Gentle" xml:space="preserve">
+    <value>Only spare power</value>
+  </data>
+  <data name="Mode_Gentle_Detail" xml:space="preserve">
+    <value>While someone works at the PC, jobs run throttled and at low priority.</value>
+  </data>
+  <data name="Mode_Away" xml:space="preserve">
+    <value>Only when I'm away</value>
+  </data>
+  <data name="Mode_Away_Detail" xml:space="preserve">
+    <value>While someone works at the PC, no new job starts.</value>
+  </data>
+  <data name="Limits" xml:space="preserve">
+    <value>Limits for jobs</value>
+  </data>
+  <data name="LimitCpus" xml:space="preserve">
+    <value>Processor at most</value>
+  </data>
+  <data name="LimitMemory" xml:space="preserve">
+    <value>Memory at most</value>
+  </data>
+  <data name="UseGpu" xml:space="preserve">
+    <value>Use the graphics card</value>
+  </data>
+  <data name="OfCores" xml:space="preserve">
+    <value>{0} of {1} cores</value>
+  </data>
+  <data name="OfMemory" xml:space="preserve">
+    <value>{0} of {1}</value>
+  </data>
+  <data name="OfMemoryWsl" xml:space="preserve">
+    <value>{0} of {1} for WSL</value>
+  </data>
+  <data name="CacheLimit" xml:space="preserve">
+    <value>Cache at most</value>
+  </data>
+  <data name="CacheUsed" xml:space="preserve">
+    <value>{0} in use</value>
+  </data>
+  <data name="CacheClear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="CacheCleared" xml:space="preserve">
+    <value>{0} freed</value>
+  </data>
+  <data name="CacheBusy" xml:space="preserve">
+    <value>A job is running; clear the cache when it is done.</value>
+  </data>
+  <data name="DeviceName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="SettingsUnavailable" xml:space="preserve">
+    <value>The settings of this PC could not be loaded: {0}</value>
+  </data>
+  <data name="SettingRefused" xml:space="preserve">
+    <value>Not saved: {0}</value>
+  </data>
+  <data name="NotifyOnFail" xml:space="preserve">
+    <value>When a job fails</value>
+  </data>
+  <data name="NotifyOnFinish" xml:space="preserve">
+    <value>When a job is done</value>
+  </data>
+  <data name="Hub" xml:space="preserve">
+    <value>Hub</value>
+  </data>
+  <data name="Hub_Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="Hub_NotConnected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
+  <data name="Hub_Address" xml:space="preserve">
+    <value>Address</value>
+  </data>
+  <data name="Hub_Since" xml:space="preserve">
+    <value>Connected since</value>
+  </data>
+  <data name="Column_Role" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="Column_Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="Column_LastSeen" xml:space="preserve">
+    <value>Last seen</value>
+  </data>
+  <data name="Online" xml:space="preserve">
+    <value>Online</value>
+  </data>
+  <data name="WakeGroup" xml:space="preserve">
+    <value>Waking devices</value>
+  </data>
+  <data name="WakeTarget_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="AutoWake" xml:space="preserve">
+    <value>Wake {0} automatically when a job needs it</value>
+  </data>
+  <data name="ManageDevices" xml:space="preserve">
+    <value>Manage devices</value>
+  </data>
+  <data name="AddDevice" xml:space="preserve">
+    <value>Add a device</value>
+  </data>
+  <data name="SignOutDevice" xml:space="preserve">
+    <value>Remove this device</value>
+  </data>
+  <data name="ManageDevices_Later" xml:space="preserve">
+    <value>Comes with the setup of new devices.</value>
+  </data>
+  <data name="AppVersion" xml:space="preserve">
+    <value>App version</value>
+  </data>
+  <data name="AgentVersionLabel" xml:space="preserve">
+    <value>Agent version</value>
+  </data>
+  <data name="OpenLogFolder" xml:space="preserve">
+    <value>Open the log folder</value>
+  </data>
+  <data name="Help" xml:space="preserve">
+    <value>Help</value>
+  </data>
+  <data name="Help_Detail" xml:space="preserve">
+    <value>The documentation in the repository</value>
+  </data>
+  <data name="WakeDevice" xml:space="preserve">
+    <value>Wake up</value>
+  </data>
+  <data name="Unknown" xml:space="preserve">
+    <value>unknown</value>
+  </data>
 </root>

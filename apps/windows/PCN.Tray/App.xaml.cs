@@ -153,7 +153,7 @@ public partial class App : Application, IAppActions
     public void ShowLog(Job job) => window.ShowLog(job);
 
     /// <summary>Applies a change of language, look or font size to everything on screen.</summary>
-    internal void Restyle()
+    public void Restyle()
     {
         texts = Localizer.Create(settings.Current);
         notifier.Texts = texts;

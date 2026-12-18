@@ -29,6 +29,9 @@ public interface IAppActions
     void PauseDevice(string device, PauseMode mode);
 
     void Wake(string device);
+
+    /// <summary>Applies a change of language, mode, accent or text size to everything on screen.</summary>
+    void Restyle();
     void Navigate(PageKind page);
 
     /// <summary>Opens the jobs page with the log of this job beside the list.</summary>

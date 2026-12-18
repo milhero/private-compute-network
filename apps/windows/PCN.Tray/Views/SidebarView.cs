@@ -153,14 +153,24 @@ internal sealed class SidebarView : Grid
 
         var button = Parts.RowButton(grid, d.Device.Name, p, new Thickness(10, 7, 10, 7));
         if (d.State == DeviceShow.NotSetUp) button.Opacity = 0.55;
-        if (d.State != DeviceShow.NotSetUp && d.Device.RunsJobs) button.ContextFlyout = PauseMenu(d.Device);
+        if (d.State != DeviceShow.NotSetUp && (d.Device.RunsJobs || d.Device.Wakeable)) button.ContextFlyout = DeviceMenu(d.Device);
         return button;
     }
 
-    private MenuFlyout PauseMenu(Device device)
+    /// <summary>Pause or resume, and for a sleeping device that can be woken, Wake up.</summary>
+    private MenuFlyout DeviceMenu(Device device)
     {
         var t = ctx.Texts;
         var menu = new MenuFlyout();
+        if (!device.Online && device.Wakeable)
+        {
+            var wake = new MenuFlyoutItem { Text = t[TextKeys.WakeDevice], Icon = new FontIcon { Glyph = Glyphs.Refresh } };
+            wake.Click += (_, _) => ctx.Actions.Wake(device.Name);
+            menu.Items.Add(wake);
+            if (!device.RunsJobs) return menu;
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
+        if (!device.RunsJobs) return menu;
         if (device.Paused.IsPaused())
         {
             var resume = new MenuFlyoutItem { Text = t[TextKeys.ResumeDevice], Icon = new FontIcon { Glyph = Glyphs.Play } };
