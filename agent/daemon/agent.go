@@ -359,6 +359,13 @@ func (a *Agent) startTask(ctx context.Context, l *api.Lease) {
 	job.State = api.JobRunning
 	t := &task{job: job, gen: l.LeaseGen, cancel: cancel}
 	a.mu.Lock()
+	if _, dup := a.running[l.Job.ID]; dup {
+		// Two runs of one job would share its folder and containers and wipe each other's.
+		a.mu.Unlock()
+		cancel()
+		a.Log.Warn("hub handed out a job that already runs here; ignoring it", "job", l.Job.ID)
+		return
+	}
 	a.running[l.Job.ID] = t
 	a.mu.Unlock()
 	a.tasks.Add(1)

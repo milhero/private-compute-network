@@ -156,6 +156,48 @@ func TestCancelRunningEndsOnRequeue(t *testing.T) {
 	}
 }
 
+func TestLeaseHandedOutOnce(t *testing.T) {
+	s, _ := openTest(t)
+	j := submit(t, s)
+	a, _ := s.Assign(j.ID, "pc", 0)
+	l, err := s.NextLease("pc")
+	if err != nil || l.ID != j.ID {
+		t.Fatalf("lease %v %v", l.ID, err)
+	}
+	if err := s.MarkLeased(l.ID, l.LeaseGen); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.NextLease("pc"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("same job handed out twice: %v %v", again.ID, err)
+	}
+	// Once the agent never picked it up, the job goes back to the queue and may be leased again.
+	s.Unassign(j.ID)
+	a2, _ := s.Assign(j.ID, "pc", 0)
+	if l, err := s.NextLease("pc"); err != nil || l.LeaseGen != a2.LeaseGen || a2.LeaseGen == a.LeaseGen {
+		t.Fatalf("reassigned job not leased: %v", err)
+	}
+}
+
+func TestCancelAssignedJob(t *testing.T) {
+	s, _ := openTest(t)
+	// Not handed out yet: it ends at once.
+	j := submit(t, s)
+	s.Assign(j.ID, "pc", 0)
+	if c, _ := s.Cancel(j.ID); c.State != api.JobCancelled {
+		t.Fatalf("state %s", c.State)
+	}
+	// Handed out but never started: it ends when the hub takes it back instead of being queued.
+	j = submit(t, s)
+	a, _ := s.Assign(j.ID, "pc", 0)
+	s.MarkLeased(j.ID, a.LeaseGen)
+	if c, _ := s.Cancel(j.ID); c.State != api.JobAssigned {
+		t.Fatalf("state %s", c.State)
+	}
+	if u, _ := s.Unassign(j.ID); u.State != api.JobCancelled {
+		t.Fatalf("cancelled job went back to the queue: %s", u.State)
+	}
+}
+
 func TestAppendLogIdempotent(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)

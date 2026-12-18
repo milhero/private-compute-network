@@ -63,6 +63,11 @@ CREATE TABLE surface (
 );
 `
 
+// schemaV7 records which lease of a job was handed to its device, so it is handed out once.
+const schemaV7 = `
+ALTER TABLE jobs ADD COLUMN leased_gen INTEGER NOT NULL DEFAULT 0;
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -112,7 +117,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

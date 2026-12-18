@@ -15,7 +15,7 @@ import (
 
 const jobColumns = `id, spec, state, device, attempt, lease_gen, snapshot_blob, result_blob, commit_hash, dirty,
 	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned,
-	forecast, timings`
+	forecast, timings, leased_gen`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -27,7 +27,7 @@ func scanJob(r rowScanner) (JobRow, error) {
 	var created, started, finished, assigned, forecast int64
 	if err := r.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
 		&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
-		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings); err != nil {
+		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen); err != nil {
 		return j, err
 	}
 	if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
@@ -53,6 +53,9 @@ type JobRow struct {
 	Pinned          string
 	CancelRequested bool
 	Assigned        time.Time
+	// LeasedGen is the lease generation last handed to the device; equal to LeaseGen once the
+	// current lease went out.
+	LeasedGen int64
 }
 
 func newJobID() string {
@@ -241,6 +244,10 @@ func (s *Store) Unassign(id string) (api.Job, error) {
 		if j.State != api.JobAssigned {
 			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
 		}
+		if j.CancelRequested {
+			_, err := tx.Exec(`UPDATE jobs SET state='cancelled', finished=?, lease_gen=lease_gen+1 WHERE id=?`, ms(s.Now()), id)
+			return api.JobCancelled, err
+		}
 		_, err := tx.Exec(`UPDATE jobs SET state='queued', device='', lease_gen=lease_gen+1, assigned=0 WHERE id=?`, id)
 		return api.JobQueued, err
 	})
@@ -253,9 +260,11 @@ func checkLease(j JobRow, device string, gen int64) error {
 	return nil
 }
 
-// NextLease returns the oldest job assigned to a device that it has not started yet.
+// NextLease returns the oldest job assigned to a device whose current lease has not been handed
+// out yet. Without that check an agent taking several jobs could get the same job again while it
+// is still starting it.
 func (s *Store) NextLease(device string) (JobRow, error) {
-	rows, err := s.queryJobs(`WHERE device = ? AND state = 'assigned' ORDER BY assigned LIMIT 1`, device)
+	rows, err := s.queryJobs(`WHERE device = ? AND state = 'assigned' AND leased_gen != lease_gen ORDER BY assigned LIMIT 1`, device)
 	if err != nil {
 		return JobRow{}, err
 	}
@@ -263,6 +272,13 @@ func (s *Store) NextLease(device string) (JobRow, error) {
 		return JobRow{}, ErrNotFound
 	}
 	return rows[0], nil
+}
+
+// MarkLeased records that lease gen of a job went to its device. If the device never starts it,
+// the pickup timeout takes the job back.
+func (s *Store) MarkLeased(id string, gen int64) error {
+	_, err := s.db.Exec(`UPDATE jobs SET leased_gen = ? WHERE id = ? AND lease_gen = ? AND state = 'assigned'`, gen, id, gen)
+	return err
 }
 
 // Start marks a leased job as running and counts the attempt.
@@ -354,6 +370,11 @@ func (s *Store) Cancel(id string) (api.Job, error) {
 			_, err := tx.Exec(`UPDATE jobs SET state='cancelled', finished=? WHERE id=?`, ms(s.Now()), id)
 			return api.JobCancelled, err
 		case api.JobAssigned, api.JobRunning:
+			if j.State == api.JobAssigned && j.LeasedGen != j.LeaseGen {
+				// The device has not received it yet; nothing to stop.
+				_, err := tx.Exec(`UPDATE jobs SET state='cancelled', finished=?, lease_gen=lease_gen+1 WHERE id=?`, ms(s.Now()), id)
+				return api.JobCancelled, err
+			}
 			_, err := tx.Exec(`UPDATE jobs SET cancel_requested=1 WHERE id=?`, id)
 			return j.State, err
 		}

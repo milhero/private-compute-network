@@ -150,6 +150,46 @@ func TestJobRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSeveralJobsRunOnceEach(t *testing.T) {
+	h := testhub.New(t)
+	cli, err := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	runs := map[string]int{}
+	fake := runtime.NewFake()
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if probeOK(s) {
+			return 0, nil
+		}
+		mu.Lock()
+		runs[s.JobID]++
+		mu.Unlock()
+		time.Sleep(300 * time.Millisecond)
+		os.WriteFile(filepath.Join(s.Mounts[0].Source, "report.txt"), []byte("ok"), 0o644)
+		return 0, nil
+	}
+	startAgent(t, h.Enroll(t, t.TempDir(), "box", h.URL, api.RoleAgent), fake, func(a *Agent) { a.Cfg.Limits.MaxJobs = 3 })
+	snap := snapshotBlob(t, cli)
+	var ids []string
+	for range 3 {
+		ids = append(ids, submit(t, cli, snap).ID)
+	}
+	for _, id := range ids {
+		if j := waitJob(t, cli, id, 20*time.Second, func(j api.Job) bool { return j.State.Terminal() }); j.State != api.JobSucceeded {
+			t.Fatalf("%s: %s %s", id, j.State, j.Error)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, id := range ids {
+		if runs[id] != 1 {
+			t.Fatalf("runs per job: %v", runs)
+		}
+	}
+}
+
 func TestLostAgentIsReplacedAndLateResultRejected(t *testing.T) {
 	h := testhub.New(t)
 	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))

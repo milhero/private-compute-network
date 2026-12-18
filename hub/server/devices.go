@@ -114,6 +114,10 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			lease, ok := s.buildLease(j)
 			if ok {
+				if err := s.Store.MarkLeased(j.ID, j.LeaseGen); err != nil {
+					s.storeError(w, err)
+					return
+				}
 				writeJSON(w, http.StatusOK, lease)
 				return
 			}
