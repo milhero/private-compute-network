@@ -125,6 +125,9 @@ func (a *App) jobCmd() *cobra.Command {
 			if j.Forecast > 0 {
 				fmt.Fprintf(tw, "forecast\t%s run time\n", short(j.Forecast.D()))
 			}
+			if est := estimatesText(j.Estimates, true); est != "" {
+				fmt.Fprintf(tw, "per device\t%s\n", est)
+			}
 			if j.Timings != nil && j.Timings.Run > 0 {
 				fmt.Fprintf(tw, "run time\t%s (fetch %s, prepare %s, collect %s)\n", short(j.Timings.Run.D()),
 					short(j.Timings.Fetch.D()), short(j.Timings.Prepare.D()), short(j.Timings.Collect.D()))

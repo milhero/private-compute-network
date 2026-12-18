@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -95,6 +96,39 @@ func short(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
+}
+
+// estimatesText says when an open job would be done on each device, best first:
+// "pc ~18m00s (busy, waits ~9m00s), mac ~25m00s; not on vps". With reasons, the devices that cannot
+// take the job say why.
+func estimatesText(es []api.DeviceEstimate, reasons bool) string {
+	var can, cannot []string
+	for _, e := range es {
+		if !e.Eligible {
+			name := e.Device
+			if reasons && e.Reason != "" {
+				name += " (" + e.Reason + ")"
+			}
+			cannot = append(cannot, name)
+			continue
+		}
+		s := e.Device + " ~" + short(e.Finish.D())
+		switch {
+		case e.Wake > 0:
+			s += " (asleep, wakes in ~" + short(e.Wake.D()) + ")"
+		case e.Busy:
+			s += " (busy, waits ~" + short(e.Wait.D()) + ")"
+		}
+		can = append(can, s)
+	}
+	out := strings.Join(can, ", ")
+	if len(cannot) > 0 {
+		if out != "" {
+			out += "; "
+		}
+		out += "not on " + strings.Join(cannot, ", ")
+	}
+	return out
 }
 
 func deviceStatus(d api.Device) string {

@@ -506,25 +506,40 @@ type bwEntry struct {
 	at time.Time
 }
 
-// QueueReasons returns a function that explains why a queued job waits, for the CLI and apps. It
-// judges against the devices and the jobs they run as they are now, read once for all jobs asked
-// about; "" means a device could take the job at the next pass.
-func (s *Scheduler) QueueReasons() func(store.JobRow) string {
+// Outlook reads the devices and the jobs they run once and returns a function that tells, for a
+// job that has not finished, why it waits (for a queued job; "" when a device could take it at the
+// next pass) and when it would be done on each device that runs jobs, best first, as if it started
+// there now. A running job is not counted against its own device.
+func (s *Scheduler) Outlook() func(store.JobRow) (waiting string, estimates []api.DeviceEstimate) {
 	devices, err := s.Store.Devices()
 	if err != nil {
-		return func(store.JobRow) string { return "" }
+		return func(store.JobRow) (string, []api.DeviceEstimate) { return "", nil }
 	}
-	usage := map[string]Usage{}
-	if jobs, err := s.Store.ActiveJobs(); err == nil {
-		for _, j := range jobs {
-			if j.State != api.JobQueued {
-				addUsage(usage, j.Device, j.Spec)
+	jobs, _ := s.Store.ActiveJobs()
+	now := s.Store.Now()
+	return func(j store.JobRow) (string, []api.DeviceEstimate) {
+		usage := map[string]Usage{}
+		active := map[string][]forecast.Active{}
+		for _, o := range jobs {
+			if o.State == api.JobQueued || o.ID == j.ID {
+				continue
 			}
+			addUsage(usage, o.Device, o.Spec)
+			active[o.Device] = append(active[o.Device], forecast.Active{Forecast: o.Forecast.D(), Elapsed: now.Sub(o.Assigned)})
 		}
-	}
-	return func(j store.JobRow) string {
-		_, reason, _ := Pick(j, devices, usage)
-		return reason
+		var waiting string
+		if j.State == api.JobQueued {
+			_, waiting, _ = Pick(j, devices, usage)
+		}
+		var size int64
+		if s.BlobSize != nil && j.SnapshotBlob != "" {
+			size = s.BlobSize(j.SnapshotBlob)
+		}
+		est, err := s.estimate(j, size, devices, usage, active)
+		if err != nil {
+			return waiting, nil
+		}
+		return waiting, est.Devices
 	}
 }
 

@@ -102,17 +102,17 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]api.Job, 0, len(jobs))
-	var reason func(store.JobRow) string
+	var outlook func(store.JobRow) (string, []api.DeviceEstimate)
 	for _, j := range jobs {
 		if !id.canSee(j) {
 			continue
 		}
 		v := id.view(j)
-		if v.State == api.JobQueued {
-			if reason == nil {
-				reason = s.Sched.QueueReasons()
+		if !v.State.Terminal() {
+			if outlook == nil {
+				outlook = s.Sched.Outlook()
 			}
-			v = withReason(v, s.Store, reason)
+			v = withOutlook(v, s.Store, outlook)
 		}
 		out = append(out, v)
 	}
@@ -131,16 +131,16 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := id.view(j)
-	if v.State == api.JobQueued {
-		v = withReason(v, s.Store, s.Sched.QueueReasons())
+	if !v.State.Terminal() {
+		v = withOutlook(v, s.Store, s.Sched.Outlook())
 	}
 	writeJSON(w, http.StatusOK, v)
 }
 
-// withReason adds why a queued job waits.
-func withReason(v api.Job, st *store.Store, reason func(store.JobRow) string) api.Job {
+// withOutlook adds why a queued job waits and when an open job would be done on each device.
+func withOutlook(v api.Job, st *store.Store, outlook func(store.JobRow) (string, []api.DeviceEstimate)) api.Job {
 	if row, err := st.JobRow(v.ID); err == nil {
-		v.Waiting = reason(row)
+		v.Waiting, v.Estimates = outlook(row)
 	}
 	return v
 }

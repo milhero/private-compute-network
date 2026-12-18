@@ -315,12 +315,26 @@ func (m topModel) render() string {
 	if m.logsFor != "" {
 		room -= 17
 	}
+	used := 0
 	for i, j := range m.data.Jobs {
-		if i >= max(room, 3) {
+		// An open job gets a second line: when it would be done on each device.
+		est := ""
+		if !j.State.Terminal() {
+			est = estimatesText(j.Estimates, false)
+		}
+		need := 1
+		if est != "" {
+			need = 2
+		}
+		if used+need > max(room, 3) {
 			b.WriteString(stDim.Render(fmt.Sprintf("  ... %d more", len(m.data.Jobs)-i)) + "\n")
 			break
 		}
 		b.WriteString(m.cursor(focusJobs, i) + jobLine(j, now) + "\n")
+		if est != "" {
+			b.WriteString(strings.Repeat(" ", 15) + stDim.Render(clip(est, max(m.width-15, 20))) + "\n")
+		}
+		used += need
 	}
 
 	if m.logsFor != "" {

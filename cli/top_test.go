@@ -140,3 +140,45 @@ func TestTopShowsUnreachableHub(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// An open job shows, under its row, when it would be done on each device.
+func TestTopShowsEstimatesPerDevice(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	src := &fakeTop{paused: map[string]api.PauseMode{}, data: topData{
+		At: now,
+		Jobs: []api.Job{
+			{ID: "j-wait", State: api.JobQueued, Spec: api.JobSpec{Project: "wp", Name: "test"}, Created: now.Add(-time.Minute),
+				Estimates: []api.DeviceEstimate{
+					{Device: "pc", Eligible: true, Busy: true, Wait: api.Duration(9 * time.Minute), Finish: api.Duration(18 * time.Minute)},
+					{Device: "mac", Eligible: true, Wake: api.Duration(time.Minute), Finish: api.Duration(25 * time.Minute)},
+					{Device: "vps", Reason: "too few CPUs"},
+				}},
+			{ID: "j-old", State: api.JobSucceeded, Spec: api.JobSpec{Project: "wp", Name: "build"}, Finished: now.Add(-time.Hour)},
+		},
+	}}
+	m := newTopModel(src)
+	m.now = func() time.Time { return now }
+	next, _ := m.Update(dataMsg(src.data))
+	out := next.(topModel).render()
+	want := "pc ~18m00s (busy, waits ~9m00s), mac ~25m00s (asleep, wakes in ~1m00s); not on vps"
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing %q in\n%s", want, out)
+	}
+}
+
+func TestEstimatesText(t *testing.T) {
+	es := []api.DeviceEstimate{
+		{Device: "pc", Eligible: true, Finish: api.Duration(6 * time.Minute)},
+		{Device: "vps", Reason: "too few CPUs"},
+		{Device: "mac", Reason: "offline"},
+	}
+	if got, want := estimatesText(es, true), "pc ~6m00s; not on vps (too few CPUs), mac (offline)"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := estimatesText(es[1:], false); got != "not on vps, mac" {
+		t.Fatalf("got %q", got)
+	}
+	if got := estimatesText(nil, true); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}

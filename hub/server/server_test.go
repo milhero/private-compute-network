@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -537,5 +538,63 @@ func TestQueuedJobSaysWhyItWaits(t *testing.T) {
 	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+second.ID, nil, &waits)
 	if waits.State != api.JobQueued || waits.Waiting != "busy" {
 		t.Fatalf("second: state %s, waiting %q", waits.State, waits.Waiting)
+	}
+}
+
+// A job that has not finished says how long it would take on each device that runs jobs, best
+// first, so the CLI and the apps can show it. A running job is not counted against its own device.
+func TestOpenJobsCarryEstimates(t *testing.T) {
+	e := newEnv(t)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+	box := e.enroll(t, "box", api.RoleAgent)
+	small := e.enroll(t, "small", api.RoleAgent)
+	do(t, box, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}}, nil)
+	do(t, small, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1, CPUs: 1, Memory: 16 * api.GiB}}, nil)
+	sha := uploadSnapshot(t, e, laptop)
+	var job api.Job
+	if st := do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, &job); st != 201 {
+		t.Fatalf("submit: %d", st)
+	}
+
+	check := func(states ...api.JobState) {
+		t.Helper()
+		state := states[0]
+		var got api.Job
+		do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &got)
+		var list []api.Job
+		do(t, laptop, "GET", e.ts.URL+"/v1/jobs", nil, &list)
+		for _, j := range []api.Job{got, list[0]} {
+			if !slices.Contains(states, j.State) || len(j.Estimates) != 2 {
+				t.Fatalf("%s: %+v", state, j)
+			}
+			first, second := j.Estimates[0], j.Estimates[1]
+			if first.Device != "box" || !first.Eligible || first.Busy || first.Finish <= 0 {
+				t.Fatalf("%s: box %+v", state, first)
+			}
+			if second.Device != "small" || second.Eligible || second.Reason != "too few CPUs" {
+				t.Fatalf("%s: small %+v", state, second)
+			}
+		}
+	}
+	check(api.JobQueued, api.JobAssigned) // the scheduler may have run already
+
+	e.srv.Sched.Pass()
+	var lease api.Lease
+	if st := do(t, box, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease); st != 200 || lease.Job.ID != job.ID {
+		t.Fatalf("lease: %d %s", st, lease.Job.ID)
+	}
+	if st := do(t, box, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/start", map[string]int64{"lease_gen": lease.LeaseGen}, nil); st >= 300 {
+		t.Fatalf("start: %d", st)
+	}
+	check(api.JobRunning)
+
+	one := 0
+	do(t, box, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/finish", api.FinishReport{LeaseGen: lease.LeaseGen, State: api.JobSucceeded, ExitCode: &one}, nil)
+	var done api.Job
+	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &done)
+	if done.State != api.JobSucceeded || done.Estimates != nil {
+		t.Fatalf("finished job: %+v", done)
 	}
 }
