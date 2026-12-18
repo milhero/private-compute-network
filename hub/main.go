@@ -299,7 +299,7 @@ func main() {
 				return err
 			}
 			_ = st.Audit("hub-admin", "grant", name, string(role))
-			fmt.Printf("granted %s to %s; its agent renews its certificate within a minute\n", role, name)
+			fmt.Println(grantMessage(role, d))
 			return nil
 		},
 	}
@@ -438,4 +438,13 @@ func joinRoles(roles []api.Role) string {
 		s[i] = string(r)
 	}
 	return strings.Join(s, ",")
+}
+
+// grantMessage says when a granted role takes effect: an agent renews at once when its heartbeat
+// asks, other devices only at their next renewal.
+func grantMessage(role api.Role, d api.Device) string {
+	if slices.Contains(d.Roles, api.RoleAgent) {
+		return fmt.Sprintf("granted %s to %s; its agent renews its certificate within a minute", role, d.Name)
+	}
+	return fmt.Sprintf("granted %s to %s; the device gets it with its next certificate renewal", role, d.Name)
 }

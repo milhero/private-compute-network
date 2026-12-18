@@ -49,3 +49,14 @@ func TestBlockedReasonReachesHub(t *testing.T) {
 		t.Fatalf("block not cleared: %q %+v", d.Blocked, d.BlockedReason)
 	}
 }
+
+// A code without text still gives older readers the text.
+func TestBlockedCodeWithoutTextGetsText(t *testing.T) {
+	e := newEnv(t)
+	pc := e.enroll(t, "pc", api.RoleAgent, api.RoleObserver)
+	r := api.ReasonGPUBusy(93)
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64", BlockedReason: r}, nil)
+	if d := e.device(t, pc, "pc"); d.Blocked != r.Text() {
+		t.Fatalf("blocked %q", d.Blocked)
+	}
+}

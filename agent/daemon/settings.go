@@ -9,6 +9,7 @@ import (
 	"net/http"
 	goruntime "runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,6 +138,10 @@ func (a *Agent) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changed := merge(&l, u)
+	if len(changed) == 0 {
+		writeLocal(w, http.StatusOK, a.settings())
+		return
+	}
 	if err := config.SaveLocal(a.ConfigDir, l); err != nil {
 		localError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
 		return
@@ -150,21 +155,21 @@ func (a *Agent) putSettings(w http.ResponseWriter, r *http.Request) {
 		a.Cache.SetLimit(int64(cacheLimit))
 		go a.Cache.Enforce()
 	}
-	a.Log.Info("local settings changed", "keys", strings.Join(changed, ","))
+	a.Log.Info("local settings changed", "set", strings.Join(changed, " "))
 	a.signal()
 	writeLocal(w, http.StatusOK, a.settings())
 }
 
-// merge copies the fields an update sets into the local file and names them.
+// merge copies the fields an update sets into the local file and names each with its new value.
 func merge(l *config.Local, u api.LocalSettingsUpdate) []string {
 	var changed []string
 	if u.WhileActive != nil {
 		l.WhileActive = u.WhileActive
-		changed = append(changed, "while_active")
+		changed = append(changed, "while_active="+*u.WhileActive)
 	}
 	if u.CacheLimit != nil {
 		l.CacheLimit = u.CacheLimit
-		changed = append(changed, "cache_limit")
+		changed = append(changed, "cache_limit="+u.CacheLimit.Human())
 	}
 	if ul := u.Limits; ul != nil {
 		if l.Limits == nil {
@@ -172,15 +177,15 @@ func merge(l *config.Local, u api.LocalSettingsUpdate) []string {
 		}
 		if ul.CPUs != nil {
 			l.Limits.CPUs = ul.CPUs
-			changed = append(changed, "limits.cpus")
+			changed = append(changed, "limits.cpus="+strconv.FormatFloat(*ul.CPUs, 'f', -1, 64))
 		}
 		if ul.Memory != nil {
 			l.Limits.Memory = ul.Memory
-			changed = append(changed, "limits.memory")
+			changed = append(changed, "limits.memory="+ul.Memory.Human())
 		}
 		if ul.GPU != nil {
 			l.Limits.GPU = ul.GPU
-			changed = append(changed, "limits.gpu")
+			changed = append(changed, "limits.gpu="+strconv.FormatBool(*ul.GPU))
 		}
 	}
 	return changed

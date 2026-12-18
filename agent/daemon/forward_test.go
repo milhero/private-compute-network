@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,10 +40,31 @@ func TestForwardsPutWithBody(t *testing.T) {
 	if code != 200 || json.Unmarshal(body, &devs) != nil {
 		t.Fatalf("devices: %d %s", code, body)
 	}
-	for _, d := range devs {
-		if d.Name == "desk" && d.Color != "green" {
-			t.Fatalf("color %q", d.Color)
+	i := slices.IndexFunc(devs, func(d api.Device) bool { return d.Name == "desk" })
+	if i < 0 || devs[i].Color != "green" {
+		t.Fatalf("devices %+v", devs)
+	}
+}
+
+// A body over the limit is refused, not cut off and passed on as broken JSON.
+func TestForwardRefusesLargeBody(t *testing.T) {
+	_, _, call := localAgent(t)
+	big := `{"color":"green","x":"` + strings.Repeat("a", 70<<10) + `"}`
+	if code, body := call("PUT", "/v1/devices/desk/appearance", big); code != 413 {
+		t.Fatalf("large body: %d %s", code, body)
+	}
+}
+
+// A load figure outside 0 to 100 percent is an app bug and is refused.
+func TestPresenceRefusesImpossibleLoad(t *testing.T) {
+	_, _, call := localAgent(t)
+	for _, v := range []string{"250", "-5"} {
+		if code, _ := call("POST", "/v1/local/presence", `{"fullscreen":false,"idle":"1s","host_cpu_percent":`+v+`}`); code != 400 {
+			t.Errorf("host_cpu_percent %s: %d", v, code)
 		}
+	}
+	if code, _ := call("POST", "/v1/local/presence", `{"fullscreen":false,"idle":"1s","host_cpu_percent":42.5}`); code != 204 {
+		t.Fatalf("valid report: %d", code)
 	}
 }
 

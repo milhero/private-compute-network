@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,5 +211,27 @@ func TestGPUFoundLater(t *testing.T) {
 	now = now.Add(2 * gpuRecheck)
 	if code, out := call("PUT", "/v1/local/settings", `{"limits":{"gpu":true}}`); code != 200 {
 		t.Fatalf("gpu found later: %d %s", code, out)
+	}
+}
+
+// An update without fields changes nothing: no file, no log line.
+func TestEmptySettingsUpdateWritesNothing(t *testing.T) {
+	_, a, call := settingsAgent(t, runtime.NewFake())
+	if code, body := call("PUT", "/v1/local/settings", `{}`); code != 200 {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(a.ConfigDir, config.LocalFile)); !os.IsNotExist(err) {
+		t.Fatalf("local file written: %v", err)
+	}
+}
+
+// The log names each changed setting with its new value.
+func TestMergeNamesValues(t *testing.T) {
+	cpus, mode, mem := 3.0, "away", api.Bytes(4*api.GiB)
+	var l config.Local
+	got := merge(&l, api.LocalSettingsUpdate{WhileActive: &mode, Limits: &api.LocalLimitsUpdate{CPUs: &cpus, Memory: &mem}})
+	want := []string{"while_active=away", "limits.cpus=3", "limits.memory=4.0 GiB"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
 	}
 }

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -168,9 +169,16 @@ func (a *Agent) localPresence(w http.ResponseWriter, r *http.Request) {
 		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid report")
 		return
 	}
+	if c := rep.HostCPU; c != nil && (*c < 0 || *c > 100) {
+		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_cpu_percent must be from 0 to 100")
+		return
+	}
 	a.SetPresenceReport(rep)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// maxForwardBody bounds what the local API passes on; the forwarded routes take small JSON.
+const maxForwardBody = 64 << 10
 
 // forward passes a request to the hub with the agent's certificate and streams the answer back.
 func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +194,12 @@ func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	var body io.Reader
 	if r.Method == http.MethodPost || r.Method == http.MethodPut {
-		body = io.LimitReader(r.Body, 64<<10)
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxForwardBody))
+		if err != nil {
+			localError(w, http.StatusRequestEntityTooLarge, api.ErrCodeBadRequest, "request body larger than 64 KiB")
+			return
+		}
+		body = bytes.NewReader(b)
 	}
 	resp, err := a.Client.Do(r.Context(), r.Method, path, body)
 	if err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/milhero/private-compute-network/api"
@@ -27,5 +28,14 @@ func TestParseRoles(t *testing.T) {
 	}
 	if _, err := parseRoles("agent,submit", []string{"wp"}); err != nil {
 		t.Fatalf("submit with projects refused: %v", err)
+	}
+}
+
+// Only an agent renews on its own when asked; other devices get the role with their next renewal.
+func TestGrantMessage(t *testing.T) {
+	agent := grantMessage(api.RoleOperator, api.Device{Name: "pc", Roles: []api.Role{api.RoleAgent}})
+	other := grantMessage(api.RoleOperator, api.Device{Name: "ha", Roles: []api.Role{api.RoleObserver}})
+	if !strings.Contains(agent, "within a minute") || strings.Contains(other, "within a minute") || !strings.Contains(other, "next") {
+		t.Fatalf("agent: %q, other: %q", agent, other)
 	}
 }

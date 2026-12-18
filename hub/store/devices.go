@@ -102,7 +102,10 @@ func (s *Store) Enroll(name string, g Grant) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return s.assignColors()
+	// The device is enrolled and its join code used up; a color is only decoration and Open
+	// assigns missing ones again, so a failure here must not fail the enrollment.
+	_ = s.assignColors()
+	return nil
 }
 
 // assignColors gives every device that runs jobs and has no color one, in the order they joined:
@@ -233,6 +236,10 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	r := hb.BlockedReason
 	if r == nil && hb.Blocked != "" {
 		r = api.ReasonOther(hb.Blocked)
+	}
+	// Older apps and Home Assistant read only the text.
+	if r != nil && hb.Blocked == "" {
+		hb.Blocked = r.Text()
 	}
 	reason := ""
 	if r != nil {
