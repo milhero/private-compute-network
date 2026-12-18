@@ -102,7 +102,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]api.Job, 0, len(jobs))
-	var outlook func(store.JobRow) (string, []api.DeviceEstimate)
+	var outlook func(store.JobRow) (*api.Reason, []api.DeviceEstimate)
 	for _, j := range jobs {
 		if !id.canSee(j) {
 			continue
@@ -138,9 +138,10 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 }
 
 // withOutlook adds why a queued job waits and when an open job would be done on each device.
-func withOutlook(v api.Job, st *store.Store, outlook func(store.JobRow) (string, []api.DeviceEstimate)) api.Job {
+func withOutlook(v api.Job, st *store.Store, outlook func(store.JobRow) (*api.Reason, []api.DeviceEstimate)) api.Job {
 	if row, err := st.JobRow(v.ID); err == nil {
-		v.Waiting, v.Estimates = outlook(row)
+		v.WaitingReason, v.Estimates = outlook(row)
+		v.Waiting = v.WaitingReason.Text()
 	}
 	return v
 }

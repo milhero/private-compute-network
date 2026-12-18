@@ -155,6 +155,8 @@ type Job struct {
 	Local        bool     `json:"local,omitempty"`
 	// Waiting says why a queued job has no device yet, e.g. "too little memory" or "offline".
 	Waiting string `json:"waiting,omitempty"`
+	// WaitingReason is Waiting as a code.
+	WaitingReason *Reason `json:"waiting_reason,omitempty"`
 	// Estimates says, for a job that has not finished, when it would be done on each device that
 	// runs jobs, best first, as if it started there now. The hub fills it in when the job is
 	// read; it is not stored, and job events do not carry it.

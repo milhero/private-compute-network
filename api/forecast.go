@@ -21,6 +21,8 @@ type DeviceEstimate struct {
 	Eligible bool   `json:"eligible"`
 	// Reason says why the device is left out, e.g. "offline" or "gaming".
 	Reason string `json:"reason,omitempty"`
+	// ReasonCode is Reason as a code.
+	ReasonCode *Reason `json:"reason_code,omitempty"`
 	// Busy is set when the device could take the job but has no free slot right now.
 	Busy        bool       `json:"busy,omitempty"`
 	Finish      Duration   `json:"finish,omitempty"`
@@ -34,6 +36,8 @@ type DeviceEstimate struct {
 	Confidence  Confidence `json:"confidence,omitempty"`
 	// Basis explains the run time, e.g. "8 runs here" or "no history".
 	Basis string `json:"basis,omitempty"`
+	// BasisCode is Basis as a code.
+	BasisCode *Reason `json:"basis_code,omitempty"`
 }
 
 // Accuracy compares past forecasts with what happened.

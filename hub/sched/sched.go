@@ -31,21 +31,26 @@ type Usage struct {
 
 // Pick chooses a device for a job. It returns the device name, or ok=false with the reason the job
 // cannot be placed right now.
-func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name string, reason string, ok bool) {
+func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name string, reason *api.Reason, ok bool) {
 	var candidates []api.Device
 	reasons := map[string]int{}
+	byText := map[string]*api.Reason{}
 	for _, d := range devices {
 		if !slices.Contains(d.Roles, api.RoleAgent) {
 			continue // a client or observer is no candidate and no reason
 		}
-		if r := ineligible(job, d, usage[d.Name]); r != "" {
-			reasons[r]++
+		if r := ineligible(job, d, usage[d.Name]); r != nil {
+			reasons[r.Text()]++
+			byText[r.Text()] = r
 			continue
 		}
 		candidates = append(candidates, d)
 	}
 	if len(candidates) == 0 {
-		return "", summarize(reasons), false
+		if len(reasons) == 0 {
+			return "", api.NewReason(api.ReasonCodeNoDevice), false
+		}
+		return "", byText[summarize(reasons)], false
 	}
 	sort.SliceStable(candidates, func(i, k int) bool {
 		a, b := candidates[i], candidates[k]
@@ -59,49 +64,52 @@ func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name 
 		}
 		return a.Name < b.Name
 	})
-	return candidates[0].Name, "", true
+	return candidates[0].Name, nil, true
 }
 
-func ineligible(job store.JobRow, d api.Device, u Usage) string {
+func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 	spec := job.Spec
+	because := api.NewReason
 	switch {
 	case job.Pinned != "" && job.Pinned != d.Name:
-		return "pinned elsewhere"
+		return because(api.ReasonCodePinnedElsewhere)
 	case len(d.Projects) > 0 && !slices.Contains(d.Projects, spec.Project):
-		return "not for this project"
+		return because(api.ReasonCodeWrongProject)
 	case slices.ContainsFunc(d.Tags, func(t string) bool { return slices.Contains(spec.AvoidTags, t) }):
-		return "avoided"
+		return because(api.ReasonCodeAvoided)
 	case !d.Online:
-		return "offline"
+		return because(api.ReasonCodeOffline)
 	case d.Paused != api.PauseOff:
-		return "paused"
+		return because(api.ReasonCodePaused)
+	case d.BlockedReason != nil:
+		return d.BlockedReason
 	case d.Blocked != "":
-		return d.Blocked
+		return api.ReasonOther(d.Blocked)
 	case d.Wake != nil && !d.Wake.ShutdownAt.IsZero():
-		return "shutting down"
+		return because(api.ReasonCodeShuttingDown)
 	case len(spec.Arch) > 0 && !slices.Contains(spec.Arch, d.Arch):
-		return "architecture"
+		return because(api.ReasonCodeArch)
 	case spec.Locality == api.LocalityVPSOnly && !slices.Contains(d.Tags, api.TagVPS):
-		return "vps-only"
+		return because(api.ReasonCodeVPSOnly)
 	case spec.Locality == api.LocalityHome && slices.Contains(d.Tags, api.TagAway):
-		return "away from home"
+		return because(api.ReasonCodeAwayFromHome)
 	case spec.Network == api.NetworkInternet && !d.Isolated:
-		return "isolation not verified"
+		return because(api.ReasonCodeNotIsolated)
 	case spec.Resources.GPU && !d.Limits.GPU:
-		return "no GPU"
+		return because(api.ReasonCodeNoGPU)
 	case d.Limits.MaxJobs <= 0 || u.Jobs >= d.Limits.MaxJobs:
-		return "busy"
+		return because(api.ReasonCodeBusy)
 	case d.Limits.CPUs > 0 && spec.Resources.CPUs > d.Limits.CPUs:
-		return "too few CPUs"
+		return because(api.ReasonCodeTooFewCPUs)
 	case d.Limits.Memory > 0 && spec.Resources.Memory+serviceMemory(spec) > d.Limits.Memory:
-		return "too little memory"
+		return because(api.ReasonCodeTooLittleMemory)
 	case d.Limits.Memory > 0 && u.Memory+spec.Resources.Memory+serviceMemory(spec) > d.Limits.Memory:
-		return "busy"
+		return because(api.ReasonCodeBusy)
 	case d.Limits.CPUs > 0 && u.CPUs+spec.Resources.CPUs > d.Limits.CPUs*1.5:
 		// CPU is shared rather than reserved, but a device should not be oversubscribed by far.
-		return "busy"
+		return because(api.ReasonCodeBusy)
 	}
-	return ""
+	return nil
 }
 
 // serviceMemory is what helper services may use on top of the job (default 1 GB each).
@@ -117,10 +125,8 @@ func serviceMemory(spec api.JobSpec) api.Bytes {
 	return total
 }
 
+// summarize returns the text of the most common reason, the first in order on a tie.
 func summarize(reasons map[string]int) string {
-	if len(reasons) == 0 {
-		return "no device runs jobs yet"
-	}
 	best, n := "", 0
 	for r, c := range reasons {
 		if c > n || (c == n && r < best) {
@@ -432,17 +438,17 @@ func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.
 	for _, d := range devices {
 		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name)}
 		r := ineligible(j, d, usage[d.Name])
-		if wake, ok := wakeIn(d, now); r == "offline" && ok {
+		if wake, ok := wakeIn(d, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
 			// Judge a sleeping device by what it can do once up; its last load and block are stale.
 			up := d
-			up.Online, up.Blocked, up.Load.CPUPercent = true, "", 0
-			if ineligible(j, up, Usage{}) == "" {
-				st.Device, st.Wake, r = up, wake, ""
+			up.Online, up.Blocked, up.BlockedReason, up.Load.CPUPercent = true, "", nil, 0
+			if ineligible(j, up, Usage{}) == nil {
+				st.Device, st.Wake, r = up, wake, nil
 			}
 		}
-		switch r {
-		case "":
-		case "busy":
+		switch {
+		case r == nil:
+		case r.Code == api.ReasonCodeBusy:
 			st.Busy = true
 		default:
 			st.Reason = r
@@ -510,14 +516,14 @@ type bwEntry struct {
 // job that has not finished, why it waits (for a queued job; "" when a device could take it at the
 // next pass) and when it would be done on each device that runs jobs, best first, as if it started
 // there now. A running job is not counted against its own device.
-func (s *Scheduler) Outlook() func(store.JobRow) (waiting string, estimates []api.DeviceEstimate) {
+func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates []api.DeviceEstimate) {
 	devices, err := s.Store.Devices()
 	if err != nil {
-		return func(store.JobRow) (string, []api.DeviceEstimate) { return "", nil }
+		return func(store.JobRow) (*api.Reason, []api.DeviceEstimate) { return nil, nil }
 	}
 	jobs, _ := s.Store.ActiveJobs()
 	now := s.Store.Now()
-	return func(j store.JobRow) (string, []api.DeviceEstimate) {
+	return func(j store.JobRow) (*api.Reason, []api.DeviceEstimate) {
 		usage := map[string]Usage{}
 		active := map[string][]forecast.Active{}
 		for _, o := range jobs {
@@ -527,7 +533,7 @@ func (s *Scheduler) Outlook() func(store.JobRow) (waiting string, estimates []ap
 			addUsage(usage, o.Device, o.Spec)
 			active[o.Device] = append(active[o.Device], forecast.Active{Forecast: o.Forecast.D(), Elapsed: now.Sub(o.Assigned)})
 		}
-		var waiting string
+		var waiting *api.Reason
 		if j.State == api.JobQueued {
 			_, waiting, _ = Pick(j, devices, usage)
 		}

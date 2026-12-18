@@ -100,7 +100,7 @@ func TestBusyDeviceWaitAndOverrun(t *testing.T) {
 
 func TestExcludedDevicesKeepTheirReason(t *testing.T) {
 	off := dev("mac", 0)
-	off.Reason = "offline"
+	off.Reason = api.NewReason(api.ReasonCodeOffline)
 	e := Estimate(Input{Spec: spec(), Devices: []DeviceState{off, dev("pc", 0)}})
 	if e.Devices[0].Device != "pc" || e.Devices[1].Reason != "offline" || e.Devices[1].Eligible {
 		t.Fatalf("%+v", e.Devices)
@@ -133,5 +133,28 @@ func TestAccuracy(t *testing.T) {
 	a := Estimate(Input{Spec: spec(), Devices: []DeviceState{dev("pc", 0)}, History: h}).Accuracy
 	if a == nil || a.Runs != 2 || a.MedianError < 0.149 || a.MedianError > 0.151 {
 		t.Fatalf("%+v", a)
+	}
+}
+
+func TestBasisCodes(t *testing.T) {
+	pc := find(Estimate(Input{Spec: spec(), Devices: []DeviceState{dev("pc", 1)}}), "pc")
+	if pc.BasisCode == nil || pc.BasisCode.Code != api.ReasonCodeNoHistory || pc.BasisCode.Args["kind"] != "test" || pc.Basis != "no history, default for test" {
+		t.Fatalf("no history: %q %+v", pc.Basis, pc.BasisCode)
+	}
+	h := []store.Run{run("pc", time.Minute), run("pc", time.Minute), run("pc", time.Minute)}
+	pc = find(Estimate(Input{Spec: spec(), Devices: []DeviceState{dev("pc", 1)}, History: h}), "pc")
+	if pc.BasisCode.Code != api.ReasonCodeRunsHere || pc.BasisCode.Args["runs"] != "3" || pc.Basis != "3 runs here" {
+		t.Fatalf("own runs: %q %+v", pc.Basis, pc.BasisCode)
+	}
+	busy := dev("pc", 1)
+	busy.Load.CPUPercent = 80
+	pc = find(Estimate(Input{Spec: spec(), Devices: []DeviceState{busy}, History: h}), "pc")
+	if pc.BasisCode.Args["busy_percent"] != "80" || pc.Basis != "3 runs here, 80 % busy" {
+		t.Fatalf("busy: %q %+v", pc.Basis, pc.BasisCode)
+	}
+	off := dev("off", 1)
+	off.Reason = api.NewReason(api.ReasonCodeOffline)
+	if e := find(Estimate(Input{Spec: spec(), Devices: []DeviceState{off}}), "off"); e.Reason != "offline" || e.ReasonCode.Code != api.ReasonCodeOffline {
+		t.Fatalf("reason: %q %+v", e.Reason, e.ReasonCode)
 	}
 }

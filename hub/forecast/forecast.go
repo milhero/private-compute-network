@@ -12,6 +12,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -48,8 +49,8 @@ type Active struct {
 // DeviceState is one device as the forecast sees it.
 type DeviceState struct {
 	api.Device
-	// Reason is non-empty when the device cannot take the job at all.
-	Reason string
+	// Reason is set when the device cannot take the job at all.
+	Reason *api.Reason
 	// Busy means the device fits the job but has no free slot now.
 	Busy   bool
 	Active []Active
@@ -78,8 +79,8 @@ func Estimate(in Input) api.Estimate {
 	outBytes := medianResult(in.History)
 	for _, d := range in.Devices {
 		de := api.DeviceEstimate{Device: d.Name}
-		if d.Reason != "" {
-			de.Reason = d.Reason
+		if d.Reason != nil {
+			de.Reason, de.ReasonCode = d.Reason.Text(), d.Reason
 			est.Devices = append(est.Devices, de)
 			continue
 		}
@@ -88,7 +89,7 @@ func Estimate(in Input) api.Estimate {
 		run, low, high, conf, basis := runTime(in.Spec, d, in.History, scores)
 		if f := loadFactor(d.Load); f > 1 {
 			run, low, high = scale(run, f), scale(low, f), scale(high, f)
-			basis += fmt.Sprintf(", %.0f %% busy", d.Load.CPUPercent)
+			basis.Args["busy_percent"] = fmt.Sprintf("%.0f", d.Load.CPUPercent)
 		}
 		bw := d.Bandwidth
 		if bw <= 0 {
@@ -102,7 +103,7 @@ func Estimate(in Input) api.Estimate {
 		}
 		fixed := wait + tin + tout + d.Wake
 		de.Wait, de.TransferIn, de.TransferOut, de.Wake = api.Duration(wait), api.Duration(tin), api.Duration(tout), api.Duration(d.Wake)
-		de.Run, de.Confidence, de.Basis = api.Duration(run), conf, basis
+		de.Run, de.Confidence, de.Basis, de.BasisCode = api.Duration(run), conf, basis.Text(), basis
 		de.Finish, de.Low, de.High = api.Duration(fixed+run), api.Duration(fixed+low), api.Duration(fixed+high)
 		est.Devices = append(est.Devices, de)
 	}
@@ -146,7 +147,7 @@ func isVPS(name string, devices []DeviceState) bool {
 }
 
 // runTime picks the best basis for the run time on d.
-func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[string]float64) (run, low, high time.Duration, c api.Confidence, basis string) {
+func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[string]float64) (run, low, high time.Duration, c api.Confidence, basis *api.Reason) {
 	var own, converted []weighted
 	for i, r := range history {
 		if i >= HistoryRuns {
@@ -173,7 +174,7 @@ func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 		}
 		run, high = quantile(own, 0.5), quantile(own, 0.9)
 		low = quantile(own, 0.1)
-		return run, low, max(high, run), c, plural(len(own), "run here", "runs here")
+		return run, low, max(high, run), c, api.NewReason(api.ReasonCodeRunsHere, "runs", strconv.Itoa(len(own)))
 	case len(converted) > 0:
 		run, high = quantile(converted, 0.5), quantile(converted, 0.9)
 		low = quantile(converted, 0.1)
@@ -181,7 +182,7 @@ func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 		if len(converted) < 2 {
 			c = api.ConfidenceLow
 		}
-		return run, low, max(high, run), c, plural(len(converted), "run elsewhere, scaled by benchmark", "runs elsewhere, scaled by benchmark")
+		return run, low, max(high, run), c, api.NewReason(api.ReasonCodeRunsElsewhere, "runs", strconv.Itoa(len(converted)))
 	}
 	run = defaultRun[spec.Kind]
 	if run == 0 {
@@ -190,7 +191,7 @@ func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 	if t := spec.Timeout.D(); t > 0 && run > t {
 		run = t
 	}
-	return run, run * 3 / 10, run * 3, api.ConfidenceLow, "no history, default for " + string(spec.Kind)
+	return run, run * 3 / 10, run * 3, api.ConfidenceLow, api.NewReason(api.ReasonCodeNoHistory, "kind", string(spec.Kind))
 }
 
 type weighted struct{ v, w float64 }
@@ -277,11 +278,4 @@ func accuracy(history []store.Run) *api.Accuracy {
 		m = (errs[len(errs)/2-1] + errs[len(errs)/2]) / 2
 	}
 	return &api.Accuracy{Runs: len(errs), MedianError: m}
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
 }

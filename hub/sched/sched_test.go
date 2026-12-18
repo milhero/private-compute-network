@@ -32,8 +32,8 @@ func dev(name string, mod func(*api.Device)) api.Device {
 
 func TestPickSkipsUnisolatedForInternetJobs(t *testing.T) {
 	devs := []api.Device{dev("pc", func(d *api.Device) { d.Isolated = false })}
-	if _, reason, ok := Pick(job(nil), devs, nil); ok || reason != "isolation not verified" {
-		t.Fatalf("ok=%v reason=%q", ok, reason)
+	if _, reason, ok := Pick(job(nil), devs, nil); ok || reason.Text() != "isolation not verified" {
+		t.Fatalf("ok=%v reason=%+v", ok, reason)
 	}
 	if name, _, ok := Pick(job(func(s *api.JobSpec) { s.Network = api.NetworkNone }), devs, nil); !ok || name != "pc" {
 		t.Fatal("offline job should run without isolation")
@@ -62,8 +62,8 @@ func TestPickPrefersNonVPS(t *testing.T) {
 func TestPickHonoursAvoidTags(t *testing.T) {
 	j := job(func(s *api.JobSpec) { s.AvoidTags = []string{api.TagVPS} })
 	devs := []api.Device{dev("vps", func(d *api.Device) { d.Tags = []string{api.TagVPS} })}
-	if _, reason, ok := Pick(j, devs, nil); ok || reason == "" {
-		t.Fatalf("placed on an avoided device (%q)", reason)
+	if _, reason, ok := Pick(j, devs, nil); ok || reason == nil {
+		t.Fatalf("placed on an avoided device (%+v)", reason)
 	}
 	devs = append(devs, dev("pc", nil))
 	if name, _, ok := Pick(j, devs, nil); !ok || name != "pc" {
@@ -73,12 +73,12 @@ func TestPickHonoursAvoidTags(t *testing.T) {
 
 func TestPickRespectsCapacity(t *testing.T) {
 	devs := []api.Device{dev("pc", nil)}
-	if _, reason, ok := Pick(job(nil), devs, map[string]Usage{"pc": {Jobs: 2}}); ok || reason != "busy" {
-		t.Fatalf("max jobs ignored: %q", reason)
+	if _, reason, ok := Pick(job(nil), devs, map[string]Usage{"pc": {Jobs: 2}}); ok || reason.Text() != "busy" {
+		t.Fatalf("max jobs ignored: %+v", reason)
 	}
 	big := job(func(s *api.JobSpec) { s.Resources.Memory = 20 * api.GiB })
-	if _, reason, ok := Pick(big, devs, nil); ok || reason != "too little memory" {
-		t.Fatalf("memory ignored: %q", reason)
+	if _, reason, ok := Pick(big, devs, nil); ok || reason.Text() != "too little memory" {
+		t.Fatalf("memory ignored: %+v", reason)
 	}
 	away := []api.Device{dev("mac", func(d *api.Device) { d.Tags = []string{api.TagAway} })}
 	if _, _, ok := Pick(job(func(s *api.JobSpec) { s.Locality = api.LocalityHome }), away, nil); ok {
@@ -347,11 +347,11 @@ func TestPassUsesHistory(t *testing.T) {
 
 func TestLimitedDeviceRunsOnlyItsProjects(t *testing.T) {
 	vps := dev("vps", func(d *api.Device) { d.Projects = []string{"wp"} })
-	if r := ineligible(job(nil), vps, Usage{}); r != "not for this project" {
-		t.Fatalf("reason %q", r)
+	if r := ineligible(job(nil), vps, Usage{}); r.Text() != "not for this project" {
+		t.Fatalf("reason %+v", r)
 	}
-	if r := ineligible(job(func(s *api.JobSpec) { s.Project = "wp" }), vps, Usage{}); r != "" {
-		t.Fatalf("own project refused: %q", r)
+	if r := ineligible(job(func(s *api.JobSpec) { s.Project = "wp" }), vps, Usage{}); r != nil {
+		t.Fatalf("own project refused: %+v", r)
 	}
 }
 
@@ -432,5 +432,23 @@ func TestNewJobClearsShutdownRequest(t *testing.T) {
 	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64", Running: map[string]int64{"j-1": 1}})
 	if st.ShutdownAsked("pc") {
 		t.Fatal("a busy device keeps its shutdown request")
+	}
+}
+
+func TestPickSaysWhyWithCode(t *testing.T) {
+	off := []api.Device{dev("pc", func(d *api.Device) { d.Online = false })}
+	if _, r, ok := Pick(job(nil), off, nil); ok || r.Code != api.ReasonCodeOffline || r.Text() != "offline" {
+		t.Fatalf("offline: %+v", r)
+	}
+	gaming := []api.Device{dev("pc", func(d *api.Device) { d.Blocked, d.BlockedReason = "gaming", api.ReasonGaming() })}
+	if _, r, ok := Pick(job(nil), gaming, nil); ok || r.Code != api.ReasonCodeGaming {
+		t.Fatalf("blocked: %+v", r)
+	}
+	old := []api.Device{dev("pc", func(d *api.Device) { d.Blocked = "cooling down" })}
+	if _, r, ok := Pick(job(nil), old, nil); ok || r.Text() != "cooling down" {
+		t.Fatalf("text only: %+v", r)
+	}
+	if _, r, ok := Pick(job(nil), nil, nil); ok || r.Code != api.ReasonCodeNoDevice {
+		t.Fatalf("no device: %+v", r)
 	}
 }

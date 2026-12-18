@@ -25,7 +25,51 @@ const (
 	ReasonCodeOther = "other"
 )
 
-func reason(code string, kv ...string) *Reason {
+// Codes for a job that no device takes yet, and for a device left out of an estimate. A device
+// that is blocked passes on its own code.
+const (
+	ReasonCodePinnedElsewhere = "pinned_elsewhere"
+	ReasonCodeWrongProject    = "wrong_project"
+	ReasonCodeAvoided         = "avoided"
+	ReasonCodeOffline         = "offline"
+	ReasonCodePaused          = "paused"
+	ReasonCodeShuttingDown    = "shutting_down"
+	ReasonCodeArch            = "arch"
+	ReasonCodeVPSOnly         = "vps_only"
+	ReasonCodeAwayFromHome    = "away_from_home"
+	ReasonCodeNotIsolated     = "not_isolated"
+	ReasonCodeNoGPU           = "no_gpu"
+	ReasonCodeBusy            = "busy"
+	ReasonCodeTooFewCPUs      = "too_few_cpus"
+	ReasonCodeTooLittleMemory = "too_little_memory"
+	ReasonCodeNoDevice        = "no_device"
+)
+
+// Codes for what a forecast's run time is based on. Each may carry busy_percent when the run
+// time was stretched because the device is already busy.
+const (
+	ReasonCodeRunsHere      = "runs_here"      // runs: how many runs on this device
+	ReasonCodeRunsElsewhere = "runs_elsewhere" // runs: how many runs on others, scaled by benchmark
+	ReasonCodeNoHistory     = "no_history"     // kind: the job kind whose default is used
+)
+
+var plainTexts = map[string]string{
+	ReasonCodePinnedElsewhere: "pinned elsewhere",
+	ReasonCodeWrongProject:    "not for this project",
+	ReasonCodeShuttingDown:    "shutting down",
+	ReasonCodeArch:            "architecture",
+	ReasonCodeVPSOnly:         "vps-only",
+	ReasonCodeAwayFromHome:    "away from home",
+	ReasonCodeNotIsolated:     "isolation not verified",
+	ReasonCodeNoGPU:           "no GPU",
+	ReasonCodeTooFewCPUs:      "too few CPUs",
+	ReasonCodeTooLittleMemory: "too little memory",
+	ReasonCodeNoDevice:        "no device runs jobs yet",
+	ReasonCodeInUse:           "in use",
+}
+
+// NewReason makes a reason from a code and pairs of argument names and values.
+func NewReason(code string, kv ...string) *Reason {
 	r := &Reason{Code: code}
 	if len(kv) > 0 {
 		r.Args = make(map[string]string, len(kv)/2)
@@ -37,31 +81,31 @@ func reason(code string, kv ...string) *Reason {
 }
 
 // ReasonGaming: a full-screen program is in front.
-func ReasonGaming() *Reason { return reason(ReasonCodeGaming) }
+func ReasonGaming() *Reason { return NewReason(ReasonCodeGaming) }
 
 // ReasonProcess: a program named in presence.processes runs.
-func ReasonProcess(name string) *Reason { return reason(ReasonCodeProcess, "name", name) }
+func ReasonProcess(name string) *Reason { return NewReason(ReasonCodeProcess, "name", name) }
 
 // ReasonGPUBusy: the GPU is busier than presence.gpu_percent.
 func ReasonGPUBusy(percent int) *Reason {
-	return reason(ReasonCodeGPUBusy, "percent", strconv.Itoa(percent))
+	return NewReason(ReasonCodeGPUBusy, "percent", strconv.Itoa(percent))
 }
 
 // ReasonDiskLow: the disk that holds the job folders is almost full.
 func ReasonDiskLow(free, need Bytes) *Reason {
-	return reason(ReasonCodeDiskLow, "free", free.Human(), "need", need.Human())
+	return NewReason(ReasonCodeDiskLow, "free", free.Human(), "need", need.Human())
 }
 
 // ReasonRuntimeDown: the container engine does not answer.
 func ReasonRuntimeDown(runtime string) *Reason {
-	return reason(ReasonCodeRuntimeDown, "runtime", runtime)
+	return NewReason(ReasonCodeRuntimeDown, "runtime", runtime)
 }
 
 // ReasonInUse: someone works at the device and it runs jobs only while nobody does.
-func ReasonInUse() *Reason { return reason(ReasonCodeInUse) }
+func ReasonInUse() *Reason { return NewReason(ReasonCodeInUse) }
 
 // ReasonOther wraps a text that came without a code.
-func ReasonOther(text string) *Reason { return reason(ReasonCodeOther, "text", text) }
+func ReasonOther(text string) *Reason { return NewReason(ReasonCodeOther, "text", text) }
 
 // Text is the English wording, the same the text fields carried before codes existed. A nil
 // reason has no text.
@@ -79,10 +123,37 @@ func (r *Reason) Text() string {
 		return fmt.Sprintf("disk almost full (%s free, needs %s)", a["free"], a["need"])
 	case ReasonCodeRuntimeDown:
 		return a["runtime"] + " is not running"
-	case ReasonCodeInUse:
-		return "in use"
 	case ReasonCodeOther:
 		return a["text"]
+	case ReasonCodeRunsHere, ReasonCodeRunsElsewhere, ReasonCodeNoHistory:
+		return basisText(r)
+	}
+	if t, ok := plainTexts[r.Code]; ok {
+		return t
 	}
 	return r.Code
+}
+
+func basisText(r *Reason) string {
+	a := r.Args
+	var t string
+	switch r.Code {
+	case ReasonCodeRunsHere:
+		t = runs(a["runs"], "run here", "runs here")
+	case ReasonCodeRunsElsewhere:
+		t = runs(a["runs"], "run elsewhere, scaled by benchmark", "runs elsewhere, scaled by benchmark")
+	case ReasonCodeNoHistory:
+		t = "no history, default for " + a["kind"]
+	}
+	if p, ok := a["busy_percent"]; ok {
+		t += ", " + p + " % busy"
+	}
+	return t
+}
+
+func runs(n, one, many string) string {
+	if n == "1" {
+		return "1 " + one
+	}
+	return n + " " + many
 }

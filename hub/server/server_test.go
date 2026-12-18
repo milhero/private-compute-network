@@ -518,6 +518,9 @@ func TestQueuedJobSaysWhyItWaits(t *testing.T) {
 	if got.State != api.JobQueued || got.Waiting != "too little memory" {
 		t.Fatalf("state %s, waiting %q", got.State, got.Waiting)
 	}
+	if got.WaitingReason == nil || got.WaitingReason.Code != api.ReasonCodeTooLittleMemory {
+		t.Fatalf("waiting reason %+v", got.WaitingReason)
+	}
 	var list []api.Job
 	do(t, laptop, "GET", e.ts.URL+"/v1/jobs", nil, &list)
 	if len(list) != 1 || list[0].Waiting != "too little memory" {
