@@ -391,4 +391,253 @@
   <data name="Code_busy_percent" xml:space="preserve">
     <value>{text}, {percent} % busy</value>
   </data>
+  <data name="State_Unknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="State_Queued" xml:space="preserve">
+    <value>Waiting</value>
+  </data>
+  <data name="State_Assigned" xml:space="preserve">
+    <value>Assigned</value>
+  </data>
+  <data name="State_Running" xml:space="preserve">
+    <value>Running</value>
+  </data>
+  <data name="State_Succeeded" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="State_Failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="State_Cancelled" xml:space="preserve">
+    <value>Cancelled</value>
+  </data>
+  <data name="State_TimedOut" xml:space="preserve">
+    <value>Timed out</value>
+  </data>
+  <data name="State_Lost" xml:space="preserve">
+    <value>Lost</value>
+  </data>
+  <data name="Delta_Today" xml:space="preserve">
+    <value>{0} vs. yesterday</value>
+  </data>
+  <data name="Delta_Week" xml:space="preserve">
+    <value>{0} vs. last week</value>
+  </data>
+  <data name="Delta_Month" xml:space="preserve">
+    <value>{0} vs. last month</value>
+  </data>
+  <data name="Nav_Overview" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="Nav_History" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="Nav_Projects" xml:space="preserve">
+    <value>Projects</value>
+  </data>
+  <data name="Device_NotSetUp" xml:space="preserve">
+    <value>not set up yet</value>
+  </data>
+  <data name="Footer_Connected" xml:space="preserve">
+    <value>Connected to the hub</value>
+  </data>
+  <data name="Period_Today" xml:space="preserve">
+    <value>Today</value>
+  </data>
+  <data name="Period_Week" xml:space="preserve">
+    <value>Week</value>
+  </data>
+  <data name="Period_Month" xml:space="preserve">
+    <value>Month</value>
+  </data>
+  <data name="Kpi_JobsToday" xml:space="preserve">
+    <value>Jobs today</value>
+  </data>
+  <data name="Kpi_JobsWeek" xml:space="preserve">
+    <value>Jobs this week</value>
+  </data>
+  <data name="Kpi_JobsMonth" xml:space="preserve">
+    <value>Jobs this month</value>
+  </data>
+  <data name="Kpi_Computed" xml:space="preserve">
+    <value>Computed</value>
+  </data>
+  <data name="Kpi_Succeeded" xml:space="preserve">
+    <value>Succeeded</value>
+  </data>
+  <data name="Kpi_SucceededOf" xml:space="preserve">
+    <value>{0} of {1}</value>
+  </data>
+  <data name="Kpi_Failed" xml:space="preserve">
+    <value>{0} failed</value>
+  </data>
+  <data name="Kpi_NoneFailed" xml:space="preserve">
+    <value>none failed</value>
+  </data>
+  <data name="Kpi_Faster" xml:space="preserve">
+    <value>Faster</value>
+  </data>
+  <data name="Kpi_FasterDetail" xml:space="preserve">
+    <value>than on the server alone</value>
+  </data>
+  <data name="Kpi_NoJobs" xml:space="preserve">
+    <value>no jobs yet</value>
+  </data>
+  <data name="RunningNow" xml:space="preserve">
+    <value>Running now</value>
+  </data>
+  <data name="ForProject" xml:space="preserve">
+    <value>for {0}</value>
+  </data>
+  <data name="RunningNothing" xml:space="preserve">
+    <value>Nothing running</value>
+  </data>
+  <data name="QueueEmpty" xml:space="preserve">
+    <value>The queue is empty</value>
+  </data>
+  <data name="Next" xml:space="preserve">
+    <value>next</value>
+  </data>
+  <data name="LiveLog" xml:space="preserve">
+    <value>Live log</value>
+  </data>
+  <data name="Log" xml:space="preserve">
+    <value>Log</value>
+  </data>
+  <data name="CancelJob" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="CancelJob_Title" xml:space="preserve">
+    <value>Cancel {0}?</value>
+  </data>
+  <data name="CancelJob_Body" xml:space="preserve">
+    <value>The job stops on {0}. This cannot be undone.</value>
+  </data>
+  <data name="CancelJob_Confirm" xml:space="preserve">
+    <value>Cancel job</value>
+  </data>
+  <data name="CancelJob_Keep" xml:space="preserve">
+    <value>Keep running</value>
+  </data>
+  <data name="CancelJob_Failed" xml:space="preserve">
+    <value>Could not cancel: {0}</value>
+  </data>
+  <data name="Chart_Today" xml:space="preserve">
+    <value>Compute time today</value>
+  </data>
+  <data name="Chart_Week" xml:space="preserve">
+    <value>Compute time this week</value>
+  </data>
+  <data name="Chart_Month" xml:space="preserve">
+    <value>Compute time this month</value>
+  </data>
+  <data name="Timeline_Today" xml:space="preserve">
+    <value>Today's activity</value>
+  </data>
+  <data name="Timeline_Day" xml:space="preserve">
+    <value>Activity on {0}</value>
+  </data>
+  <data name="Timeline_Hint" xml:space="preserve">
+    <value>one bar per job</value>
+  </data>
+  <data name="Recent" xml:space="preserve">
+    <value>Recent</value>
+  </data>
+  <data name="RecentNone" xml:space="preserve">
+    <value>No finished jobs yet</value>
+  </data>
+  <data name="LoadFailed" xml:space="preserve">
+    <value>Could not load: {0}</value>
+  </data>
+  <data name="Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="WaitingForDevice" xml:space="preserve">
+    <value>Waiting for a device</value>
+  </data>
+  <data name="Column_Job" xml:space="preserve">
+    <value>Job</value>
+  </data>
+  <data name="Column_Project" xml:space="preserve">
+    <value>Project</value>
+  </data>
+  <data name="Column_Device" xml:space="preserve">
+    <value>Device</value>
+  </data>
+  <data name="Column_Start" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="Column_Duration" xml:space="preserve">
+    <value>Duration</value>
+  </data>
+  <data name="Column_Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Filter_AllProjects" xml:space="preserve">
+    <value>All projects</value>
+  </data>
+  <data name="Filter_AllDevices" xml:space="preserve">
+    <value>All devices</value>
+  </data>
+  <data name="Filter_AllStates" xml:space="preserve">
+    <value>All states</value>
+  </data>
+  <data name="Range_Today" xml:space="preserve">
+    <value>Today</value>
+  </data>
+  <data name="Range_Week" xml:space="preserve">
+    <value>Last 7 days</value>
+  </data>
+  <data name="Range_Month" xml:space="preserve">
+    <value>Last 30 days</value>
+  </data>
+  <data name="Range_All" xml:space="preserve">
+    <value>All time</value>
+  </data>
+  <data name="HistoryEmpty" xml:space="preserve">
+    <value>No runs for this selection</value>
+  </data>
+  <data name="LoadMore" xml:space="preserve">
+    <value>Load more</value>
+  </data>
+  <data name="ProjectsEmpty" xml:space="preserve">
+    <value>No projects in the last 30 days</value>
+  </data>
+  <data name="Projects_Period" xml:space="preserve">
+    <value>last 30 days</value>
+  </data>
+  <data name="Projects_Success" xml:space="preserve">
+    <value>{0} succeeded</value>
+  </data>
+  <data name="Projects_Median" xml:space="preserve">
+    <value>Typical run per device</value>
+  </data>
+  <data name="Projects_Fastest" xml:space="preserve">
+    <value>fastest</value>
+  </data>
+  <data name="Projects_LastRuns" xml:space="preserve">
+    <value>Last runs</value>
+  </data>
+  <data name="Log_Title" xml:space="preserve">
+    <value>Log of {0}</value>
+  </data>
+  <data name="Log_Empty" xml:space="preserve">
+    <value>No output yet</value>
+  </data>
+  <data name="Log_Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Log_Live" xml:space="preserve">
+    <value>live</value>
+  </data>
+  <data name="ResumeThisPc" xml:space="preserve">
+    <value>Resume this PC</value>
+  </data>
+  <data name="PauseDevice" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="ResumeDevice" xml:space="preserve">
+    <value>Resume</value>
+  </data>
 </root>

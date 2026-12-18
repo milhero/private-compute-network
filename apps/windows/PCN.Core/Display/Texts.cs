@@ -106,7 +106,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
             case DeviceActivity.Paused:
                 return this[K.DevicePaused];
             case DeviceActivity.Blocked:
-                return Reason(device.Blocked);
+                return Reason(device.BlockedReason, device.Blocked);
             case DeviceActivity.Offline:
                 return device.LastSeen is { } seen ? Format(K.DeviceOfflineSince, Ago(seen, now)) : this[K.DeviceOffline];
             default:
@@ -169,7 +169,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     {
         var lines = EstimatesToShow(job)
             .Where(e => !e.Eligible && e.Reason is not null)
-            .Select(e => e.Device + ": " + Reason(e.Reason))
+            .Select(e => e.Device + ": " + Reason(e.ReasonCode, e.Reason))
             .ToList();
         return lines.Count > 0 ? string.Join("\n", lines) : null;
     }
@@ -190,6 +190,32 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         if (e.Busy && e.Wait is { } wait) return Format(K.EstimateWaits, text, MinutesUp(wait));
         return text;
     }
+
+    /// <summary>Why a queued job has no device yet, in the app's language; null when the hub gave no reason.</summary>
+    public string? WaitingReason(Job job) =>
+        job.WaitingReason is null && string.IsNullOrWhiteSpace(job.Waiting) ? null : Reason(job.WaitingReason, job.Waiting);
+
+    public string StateName(JobState state) => this["State_" + state];
+
+    /// <summary>"+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".</summary>
+    public string Delta(int delta, Period period)
+    {
+        var number = Math.Abs(delta).ToString(Culture);
+        var signed = delta > 0 ? "+" + number : delta < 0 ? "\u2212" + number : "\u00B1" + number;
+        return Format(period switch { Period.Today => K.DeltaToday, Period.Week => K.DeltaWeek, _ => K.DeltaMonth }, signed);
+    }
+
+    /// <summary>The label under a chart bar: the hour ("14"), the weekday ("Mo") or, for a month, the day ("7").</summary>
+    public string BarLabel(DateTimeOffset start, StatsBucket bucket, bool month = false)
+    {
+        var local = TimeZoneInfo.ConvertTime(start, zone);
+        if (bucket == StatsBucket.Hour) return local.Hour.ToString(Culture);
+        if (month) return local.Day.ToString(Culture);
+        return Culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek).TrimEnd('.');
+    }
+
+    /// <summary>A date with the time of day in the user's format, e.g. "18.12.2026 14:32".</summary>
+    public string DateAndTime(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("g", Culture);
 
     public string QueuedJobDetail(Job job) =>
         job.Spec.Gpu ? Format(K.NeedsGpu, job.Spec.Project) : job.Spec.Project;

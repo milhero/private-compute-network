@@ -2,6 +2,7 @@ using H.NotifyIcon;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 using PCN.Core.Display;
+using PCN.Core.Models;
 using PCN.Core.State;
 using PCN.Tray.Services;
 
@@ -23,28 +24,67 @@ internal sealed class TrayIconController : IDisposable
     /// <summary>The accent color name the computing icon uses; see Tokens.AccentNames.</summary>
     public string Accent { get; set; } = "blue";
 
-    public TrayIconController(Texts texts, Action toggle, Action open, Action quit)
-    {
-        var menu = new MenuFlyout();
-        menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.Open], Command = new RelayCommand(open) });
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.Quit], Command = new RelayCommand(quit) });
+    private readonly Action open;
+    private readonly Action<PauseMode> pause;
+    private readonly Action quit;
+    private Texts texts;
+    private PauseMode shownPause = PauseMode.Off;
 
+    public TrayIconController(Texts texts, Action open, Action<PauseMode> pause, Action quit)
+    {
+        this.texts = texts;
+        this.open = open;
+        this.pause = pause;
+        this.quit = quit;
         icon = new TaskbarIcon
         {
             ToolTipText = texts[TextKeys.AppName],
             NoLeftClickDelay = true,
-            LeftClickCommand = new RelayCommand(toggle),
+            LeftClickCommand = new RelayCommand(open),
             ContextMenuMode = ContextMenuMode.PopupMenu,
-            ContextFlyout = menu,
+            ContextFlyout = Menu(),
         };
         SetIcon(TrayState.Idle);
         // Efficiency mode would slow the app down while it sits in the tray; it reports presence there.
         icon.ForceCreate(enablesEfficiencyMode: false);
     }
 
+    /// <summary>Open, pause or resume this PC (pausing asks now or after the current job), Quit.</summary>
+    private MenuFlyout Menu()
+    {
+        var menu = new MenuFlyout();
+        menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.Open], Command = new RelayCommand(open) });
+        if (shownPause.IsPaused())
+        {
+            menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.ResumeThisPc], Command = new RelayCommand(() => pause(PauseMode.Off)) });
+        }
+        else
+        {
+            var sub = new MenuFlyoutSubItem { Text = texts[TextKeys.PauseThisPc] };
+            sub.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.PauseNow], Command = new RelayCommand(() => pause(PauseMode.Now)) });
+            sub.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.PauseAfterJob], Command = new RelayCommand(() => pause(PauseMode.AfterJob)) });
+            menu.Items.Add(sub);
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.Quit], Command = new RelayCommand(quit) });
+        return menu;
+    }
+
+    /// <summary>The menu in another language.</summary>
+    public void SetTexts(Texts newTexts)
+    {
+        texts = newTexts;
+        icon.ContextFlyout = Menu();
+    }
+
     public void Update(NetworkState state, Texts texts)
     {
+        // The menu offers what fits: Resume while paused, Pause otherwise.
+        if (state.Paused.IsPaused() != shownPause.IsPaused())
+        {
+            shownPause = state.Paused;
+            icon.ContextFlyout = Menu();
+        }
         // Right after launch there is nothing to tell yet; "idle" is the calm default.
         this.state = state.Connection == ConnectionState.Starting ? TrayState.Idle : state.TrayState;
         SetIcon(this.state);

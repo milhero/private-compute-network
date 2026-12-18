@@ -1,97 +1,159 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using PCN.Core.State;
+using PCN.Core.Design;
 using Windows.UI.Text;
 
 namespace PCN.Tray.Views;
 
-/// <summary>Shared measurements, so every section lines up on the same grid.</summary>
-internal static class Metrics
+/// <summary>Measurements of the window, from the design tokens where they have one.</summary>
+internal static class Ui
 {
-    public const double Width = 360;
-    public const double Inset = 16;
-    public const double IconSize = 32;
+    /// <summary>The font scale from the settings (small, normal, large); set before each build.</summary>
+    public static double Scale { get; set; } = 1;
+
+    public const double TitleHeight = 48;
+    public const double SidebarWidth = 244;
+    public const double PagePadding = 28;
+    public const double Gap = Tokens.Space.Large;
+    public const double LogWidth = 440;
+    public static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
 }
 
-/// <summary>Small builders for the pieces every section uses.</summary>
+/// <summary>Small builders for the pieces every page uses.</summary>
 internal static class Parts
 {
-    public static TextBlock Text(string text = "", double size = 14, FontWeight? weight = null, Brush? brush = null)
+    public static TextBlock Text(string text = "", double size = Tokens.FontSize.Body, FontWeight? weight = null, Brush? brush = null)
     {
         var block = new TextBlock
         {
             Text = text,
-            FontSize = size,
+            FontSize = size * Ui.Scale,
             FontWeight = weight ?? FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap,
             MaxLines = 1,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        // Figures line up in columns and do not jump while a clock runs.
+        Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
         if (brush is not null) block.Foreground = brush;
         return block;
     }
 
-    /// <summary>A text that may wrap, for hints and calm explanations.</summary>
-    public static TextBlock Wrapping(string text, double size, Brush brush) => new()
+    /// <summary>Names of jobs, devices and projects are set in the system's monospaced font.</summary>
+    public static TextBlock Mono(string text = "", double size = 12.5, Brush? brush = null, FontWeight? weight = null)
     {
-        Text = text,
-        FontSize = size,
-        Foreground = brush,
-        TextWrapping = TextWrapping.WrapWholeWords,
-    };
+        var block = Text(text, size, weight, brush);
+        block.FontFamily = Ui.Mono;
+        return block;
+    }
+
+    /// <summary>A text that may wrap, for hints and explanations.</summary>
+    public static TextBlock Wrapping(string text, double size, Brush brush)
+    {
+        var block = Text(text, size, brush: brush);
+        block.TextWrapping = TextWrapping.WrapWholeWords;
+        block.MaxLines = 0;
+        block.TextTrimming = TextTrimming.None;
+        return block;
+    }
+
+    /// <summary>The small grey title above a group, e.g. "Devices".</summary>
+    public static TextBlock Caption(string text, Palette palette) =>
+        Text(text, 12, FontWeights.Medium, palette.TertiaryText);
 
     public static FontIcon Glyph(string glyph, double size, Brush? brush = null)
     {
-        var icon = new FontIcon { Glyph = glyph, FontSize = size };
+        var icon = new FontIcon { Glyph = glyph, FontSize = size * Ui.Scale, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
         if (brush is not null) icon.Foreground = brush;
         return icon;
     }
 
-    /// <summary>A round, neutral icon in front of a row, like the device icons in the Bluetooth settings.</summary>
-    public static Border Badge(FontIcon icon, Palette palette) => new()
-    {
-        Width = Metrics.IconSize,
-        Height = Metrics.IconSize,
-        CornerRadius = new CornerRadius(Metrics.IconSize / 2),
-        Background = palette.SubtleFill,
-        Child = icon,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    public static Ellipse Dot(Brush brush, double size = 8) => new()
+    public static Ellipse Dot(Brush brush, double size = 7) => new()
     {
         Width = size,
         Height = size,
         Fill = brush,
         VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(0, 1, 6, 0),
     };
 
-    public static Border Divider(Palette palette) => new()
+    public static Border Hairline(Palette palette) => new() { Height = 1, Background = palette.Line };
+
+    /// <summary>A card: the raised surface with rounded corners, no border, no shadow.</summary>
+    public static Border Card(Palette palette, UIElement? child = null, Thickness? padding = null) => new()
     {
-        Height = 1,
-        Background = palette.Divider,
-        Margin = new Thickness(Metrics.Inset, 6, Metrics.Inset, 6),
+        Background = palette.Card,
+        CornerRadius = new CornerRadius(Tokens.Radius.Card),
+        Padding = padding ?? new Thickness(18, 16, 18, 16),
+        Child = child,
     };
 
-    /// <summary>A small rounded label after a name, e.g. "This PC".</summary>
-    public static Border Pill(string text, Palette palette) => new()
+    /// <summary>A button in the design's shape. The accent one is the main action of its group.</summary>
+    public static Button Button(string text, Palette palette, bool accent = false, string? glyph = null, bool quiet = false)
     {
-        CornerRadius = new CornerRadius(8),
-        Background = palette.SubtleFill,
-        Padding = new Thickness(7, 1, 7, 2),
-        Margin = new Thickness(8, 0, 0, 0),
-        VerticalAlignment = VerticalAlignment.Center,
-        Child = Text(text, 11, FontWeights.SemiBold, palette.SecondaryText),
-    };
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+        var foreground = accent ? palette.OnAccent : quiet ? palette.SecondaryText : palette.Text;
+        if (glyph is not null) content.Children.Add(Glyph(glyph, 12, foreground));
+        content.Children.Add(Text(text, 13, FontWeights.Medium, foreground));
+        var button = new Button
+        {
+            Content = content,
+            Padding = new Thickness(13, 0, 13, 0),
+            Height = 32 * Ui.Scale,
+            CornerRadius = new CornerRadius(Tokens.Radius.Control),
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (accent) Paint(button, palette.Accent, palette.Accent, palette.Accent, foreground, hoverOpacity: true);
+        else if (quiet) Paint(button, palette.Clear, palette.Hover, palette.Selection, foreground);
+        else Paint(button, palette.Selection, palette.Hover, palette.Line, foreground);
+        AutomationProperties.SetName(button, text);
+        return button;
+    }
+
+    /// <summary>A flat button whose content is a layout, e.g. a list row; it highlights under the pointer.</summary>
+    public static Button RowButton(UIElement content, string name, Palette palette, Thickness? padding = null)
+    {
+        var button = new Button
+        {
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            BorderThickness = new Thickness(0),
+            Padding = padding ?? new Thickness(10, 6, 10, 6),
+            CornerRadius = new CornerRadius(7),
+        };
+        Paint(button, palette.Clear, palette.Hover, palette.Selection, palette.Text);
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
+
+    /// <summary>Sets the lightweight styling resources of a button; must happen before it is shown.</summary>
+    public static void Paint(Button button, Brush normal, Brush hover, Brush pressed, Brush foreground, bool hoverOpacity = false)
+    {
+        var r = button.Resources;
+        r["ButtonBackground"] = normal;
+        r["ButtonBackgroundPointerOver"] = hover;
+        r["ButtonBackgroundPressed"] = pressed;
+        r["ButtonBackgroundDisabled"] = normal;
+        foreach (var key in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) r[key] = foreground;
+        foreach (var key in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed", "ButtonBorderBrushDisabled" })
+            r[key] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        if (hoverOpacity)
+        {
+            button.PointerEntered += (_, _) => button.Opacity = 0.88;
+            button.PointerExited += (_, _) => button.Opacity = 1;
+        }
+    }
 
     /// <summary>
-    /// An on/off switch without the On/Off words, flush with the right edge like the texts above it.
-    /// The template keeps a 12 px gap after the switch for those words; the negative margin takes it back.
+    /// An on/off switch without the On/Off words, flush with the right edge. The template keeps a
+    /// 12 px gap after the switch for those words; the negative margin takes it back.
     /// </summary>
     public static ToggleSwitch Switch(string name)
     {
@@ -104,17 +166,21 @@ internal static class Parts
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, -12, 0),
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);
+        AutomationProperties.SetName(toggle, name);
         return toggle;
     }
-
-    /// <summary>A small, semibold section title with optional trailing detail.</summary>
-    public static SectionHeader Header(string title, Palette palette) => new(title, palette);
 
     public static Grid Columns(params GridLength[] widths)
     {
         var grid = new Grid();
         foreach (var width in widths) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        return grid;
+    }
+
+    public static Grid Rows(params GridLength[] heights)
+    {
+        var grid = new Grid();
+        foreach (var height in heights) grid.RowDefinitions.Add(new RowDefinition { Height = height });
         return grid;
     }
 
@@ -125,256 +191,77 @@ internal static class Parts
         return element;
     }
 
+    public static T Span<T>(this T element, int columns) where T : FrameworkElement
+    {
+        Grid.SetColumnSpan(element, columns);
+        return element;
+    }
+
+    public static StackPanel Stack(double spacing = 0, Orientation orientation = Orientation.Vertical, params UIElement[] children)
+    {
+        var panel = new StackPanel { Spacing = spacing, Orientation = orientation };
+        foreach (var child in children) panel.Children.Add(child);
+        return panel;
+    }
+
+    public static GridLength Px(double value) => new(value, GridUnitType.Pixel);
+    public static GridLength Stars(double value) => new(value, GridUnitType.Star);
     public static readonly GridLength Auto = GridLength.Auto;
     public static readonly GridLength Star = new(1, GridUnitType.Star);
 }
 
-internal sealed class SectionHeader : Grid
+/// <summary>A segmented choice, e.g. Today, Week, Month: the chosen one is raised.</summary>
+internal sealed class Segmented : Grid
 {
-    private readonly TextBlock detail;
-
-    public SectionHeader(string title, Palette palette)
-    {
-        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
-        Margin = new Thickness(Metrics.Inset, 10, Metrics.Inset, 4);
-        Children.Add(Parts.Text(title, 12, FontWeights.SemiBold, palette.SecondaryText));
-        detail = Parts.Text("", 12, brush: palette.TertiaryText).At(1);
-        Children.Add(detail);
-    }
-
-    public string Detail
-    {
-        set => detail.Text = value;
-    }
-}
-
-/// <summary>
-/// A list row: round icon, a title with an optional label, a detail line with an optional coloured
-/// dot, and two trailing lines on the right (or a small load bar). An optional dim note below spans
-/// the width next to the icon.
-/// </summary>
-internal sealed class ListRow : Grid
-{
-    private readonly FontIcon icon;
-    private readonly Border badge;
-    private readonly TextBlock title;
-    private readonly StackPanel titleLine;
-    private readonly Ellipse dot;
-    private readonly TextBlock detail;
-    private readonly TextBlock trailingTop;
-    private readonly TextBlock trailingBottom;
-    private readonly ProgressBar load;
-    private readonly TextBlock note;
-    private Border? pill;
+    private readonly List<Button> buttons = [];
     private readonly Palette palette;
+    private int selected;
 
-    public ListRow(Palette palette)
+    public Segmented(Palette palette, string name, params string[] options)
     {
         this.palette = palette;
-        Padding = new Thickness(Metrics.Inset, 4, Metrics.Inset, 4);
-        ColumnSpacing = 12;
-        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
-        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-
-        icon = Parts.Glyph("", 16, palette.SecondaryText);
-        badge = Parts.Badge(icon, palette).At(0);
-
-        title = Parts.Text();
-        titleLine = new StackPanel { Orientation = Orientation.Horizontal };
-        titleLine.Children.Add(title);
-
-        dot = Parts.Dot(palette.Idle);
-        detail = Parts.Text("", 12, brush: palette.SecondaryText);
-        var detailLine = new StackPanel { Orientation = Orientation.Horizontal };
-        detailLine.Children.Add(dot);
-        detailLine.Children.Add(detail);
-
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 }.At(1);
-        text.Children.Add(titleLine);
-        text.Children.Add(detailLine);
-
-        trailingTop = Parts.Text("", 14, FontWeights.SemiBold);
-        trailingTop.HorizontalAlignment = HorizontalAlignment.Right;
-        trailingBottom = Parts.Text("", 12, brush: palette.SecondaryText);
-        trailingBottom.HorizontalAlignment = HorizontalAlignment.Right;
-        load = new ProgressBar
+        // A Grid, not a Border: WinUI's Border is sealed.
+        Background = palette.Card;
+        CornerRadius = new CornerRadius(Tokens.Radius.Control);
+        Padding = new Thickness(2);
+        VerticalAlignment = VerticalAlignment.Center;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        for (var i = 0; i < options.Length; i++)
         {
-            Width = 48,
-            Minimum = 0,
-            Maximum = 100,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-        var trailing = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 }.At(2);
-        trailing.Children.Add(trailingTop);
-        trailing.Children.Add(trailingBottom);
-        trailing.Children.Add(load);
-
-        // Under the title and the trailing lines, so a long note has the whole width next to the icon.
-        note = Parts.Text("", 12, brush: palette.TertiaryText).At(1, row: 1);
-        note.TextWrapping = TextWrapping.WrapWholeWords;
-        note.MaxLines = 2;
-        note.Margin = new Thickness(0, 1, 0, 0);
-        note.Visibility = Visibility.Collapsed;
-        Grid.SetColumnSpan(note, 2);
-
-        Children.Add(badge);
-        Children.Add(text);
-        Children.Add(trailing);
-        Children.Add(note);
-    }
-
-    public void SetIcon(string glyph, Brush? tint = null, bool dimmed = false)
-    {
-        icon.Glyph = glyph;
-        icon.Foreground = tint ?? palette.SecondaryText;
-        badge.Opacity = dimmed ? 0.55 : 1;
-    }
-
-    public void SetTitle(string text, string? label = null)
-    {
-        title.Text = text;
-        if (label is null)
-        {
-            if (pill is not null) titleLine.Children.Remove(pill);
-            pill = null;
+            var index = i;
+            var button = new Button
+            {
+                Content = Parts.Text(options[i], 12.5),
+                Padding = new Thickness(12, 3, 12, 4),
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(0),
+            };
+            Parts.Paint(button, palette.Clear, palette.Hover, palette.Selection, palette.SecondaryText);
+            button.Click += (_, _) => Select(index, raise: true);
+            buttons.Add(button);
+            row.Children.Add(button);
         }
-        else if (pill is null)
+        Children.Add(row);
+        AutomationProperties.SetName(this, name);
+        Select(0, raise: false);
+    }
+
+    public int Selected => selected;
+
+    public event EventHandler<int>? SelectionChanged;
+
+    public void Select(int index, bool raise)
+    {
+        selected = index;
+        for (var i = 0; i < buttons.Count; i++)
         {
-            pill = Parts.Pill(label, palette);
-            titleLine.Children.Add(pill);
+            var on = i == index;
+            var button = buttons[i];
+            if (button.Content is TextBlock label) label.Foreground = on ? palette.Text : palette.SecondaryText;
+            // The styling resources are read once; the chosen one carries its own background instead.
+            button.Background = on ? palette.Selection : palette.Clear;
+            AutomationProperties.SetItemStatus(button, on ? "selected" : "");
         }
-    }
-
-    public void SetDetail(string text, Brush? dotColor = null)
-    {
-        detail.Text = text;
-        dot.Visibility = dotColor is null ? Visibility.Collapsed : Visibility.Visible;
-        if (dotColor is not null) dot.Fill = dotColor;
-    }
-
-    public void SetTrailing(string? top, string? bottom, Brush? bottomBrush = null)
-    {
-        trailingTop.Text = top ?? "";
-        trailingTop.Visibility = top is null ? Visibility.Collapsed : Visibility.Visible;
-        trailingBottom.Text = bottom ?? "";
-        trailingBottom.Visibility = bottom is null ? Visibility.Collapsed : Visibility.Visible;
-        trailingBottom.Foreground = bottomBrush ?? palette.SecondaryText;
-    }
-
-    /// <summary>Shows a dim note under the row, with an optional tooltip, or hides it.</summary>
-    public void SetNote(string? text, string? toolTip = null)
-    {
-        note.Text = text ?? "";
-        note.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
-        ToolTipService.SetToolTip(note, text is null ? null : toolTip);
-    }
-
-    /// <summary>Shows a small load bar under the top trailing text, or hides it.</summary>
-    public void SetLoad(double? percent, Brush? color = null)
-    {
-        load.Visibility = percent is null ? Visibility.Collapsed : Visibility.Visible;
-        if (percent is { } value)
-        {
-            load.Value = Math.Clamp(value, 0, 100);
-            if (color is not null) load.Foreground = color;
-        }
-    }
-}
-
-/// <summary>
-/// The state symbol of the header, drawn with the same shapes as the tray icon (see
-/// tools/make-icons.cs): three connected nodes, a pause sign, a no-entry sign, a crossed-out
-/// network, or a dashed circle.
-/// </summary>
-internal static class StateMark
-{
-    private static readonly (double X, double Y)[] Nodes = [(8, 3.2), (3.2, 12.4), (12.8, 12.4)];
-
-    public static FrameworkElement Create(TrayState state, Palette palette, double size)
-    {
-        var color = palette.For(state);
-        var canvas = new Canvas { Width = 16, Height = 16 };
-        switch (state)
-        {
-            case TrayState.Paused:
-                canvas.Children.Add(Bar(4.4, 3, 2.6, 10, color));
-                canvas.Children.Add(Bar(9, 3, 2.6, 10, color));
-                break;
-            case TrayState.Blocked:
-                canvas.Children.Add(Ring(8, 8, 5.8, 1.6, color));
-                canvas.Children.Add(Stroke(4.9, 8, 11.1, 8, 1.8, color));
-                break;
-            case TrayState.AgentNotRunning:
-                var ring = Ring(8, 8, 5.6, 1.6, color);
-                ring.StrokeDashArray = [1.6, 1.4];
-                canvas.Children.Add(ring);
-                break;
-            case TrayState.HubUnreachable:
-                AddNetwork(canvas, palette.Idle, 0.6);
-                canvas.Children.Add(Stroke(2.2, 2.2, 13.8, 13.8, 1.6, color));
-                break;
-            default:
-                AddNetwork(canvas, color, 1);
-                break;
-        }
-        return new Viewbox { Width = size, Height = size, Child = canvas };
-    }
-
-    private static void AddNetwork(Canvas canvas, Brush color, double opacity)
-    {
-        for (var i = 0; i < Nodes.Length; i++)
-        {
-            var (ax, ay) = Nodes[i];
-            var (bx, by) = Nodes[(i + 1) % Nodes.Length];
-            var edge = Stroke(ax, ay, bx, by, 1.1, color);
-            edge.Opacity = opacity;
-            canvas.Children.Add(edge);
-        }
-        foreach (var (x, y) in Nodes)
-        {
-            var node = new Ellipse { Width = 4.4, Height = 4.4, Fill = color, Opacity = opacity };
-            Canvas.SetLeft(node, x - 2.2);
-            Canvas.SetTop(node, y - 2.2);
-            canvas.Children.Add(node);
-        }
-    }
-
-    private static Line Stroke(double x1, double y1, double x2, double y2, double width, Brush color) => new()
-    {
-        X1 = x1,
-        Y1 = y1,
-        X2 = x2,
-        Y2 = y2,
-        Stroke = color,
-        StrokeThickness = width,
-        StrokeStartLineCap = PenLineCap.Round,
-        StrokeEndLineCap = PenLineCap.Round,
-    };
-
-    private static Rectangle Bar(double x, double y, double width, double height, Brush color)
-    {
-        var bar = new Rectangle { Width = width, Height = height, RadiusX = 1, RadiusY = 1, Fill = color };
-        Canvas.SetLeft(bar, x);
-        Canvas.SetTop(bar, y);
-        return bar;
-    }
-
-    private static Ellipse Ring(double cx, double cy, double radius, double width, Brush color)
-    {
-        var ring = new Ellipse
-        {
-            Width = radius * 2,
-            Height = radius * 2,
-            Stroke = color,
-            StrokeThickness = width,
-        };
-        Canvas.SetLeft(ring, cx - radius);
-        Canvas.SetTop(ring, cy - radius);
-        return ring;
+        if (raise) SelectionChanged?.Invoke(this, index);
     }
 }

@@ -391,4 +391,253 @@
   <data name="Code_busy_percent" xml:space="preserve">
     <value>{text}, {percent} % ausgelastet</value>
   </data>
+  <data name="State_Unknown" xml:space="preserve">
+    <value>Unbekannt</value>
+  </data>
+  <data name="State_Queued" xml:space="preserve">
+    <value>Wartet</value>
+  </data>
+  <data name="State_Assigned" xml:space="preserve">
+    <value>Zugewiesen</value>
+  </data>
+  <data name="State_Running" xml:space="preserve">
+    <value>Läuft</value>
+  </data>
+  <data name="State_Succeeded" xml:space="preserve">
+    <value>Fertig</value>
+  </data>
+  <data name="State_Failed" xml:space="preserve">
+    <value>Fehlgeschlagen</value>
+  </data>
+  <data name="State_Cancelled" xml:space="preserve">
+    <value>Abgebrochen</value>
+  </data>
+  <data name="State_TimedOut" xml:space="preserve">
+    <value>Zeit überschritten</value>
+  </data>
+  <data name="State_Lost" xml:space="preserve">
+    <value>Verloren</value>
+  </data>
+  <data name="Delta_Today" xml:space="preserve">
+    <value>{0} zu gestern</value>
+  </data>
+  <data name="Delta_Week" xml:space="preserve">
+    <value>{0} zur Vorwoche</value>
+  </data>
+  <data name="Delta_Month" xml:space="preserve">
+    <value>{0} zum Vormonat</value>
+  </data>
+  <data name="Nav_Overview" xml:space="preserve">
+    <value>Übersicht</value>
+  </data>
+  <data name="Nav_History" xml:space="preserve">
+    <value>Verlauf</value>
+  </data>
+  <data name="Nav_Projects" xml:space="preserve">
+    <value>Projekte</value>
+  </data>
+  <data name="Device_NotSetUp" xml:space="preserve">
+    <value>noch nicht eingerichtet</value>
+  </data>
+  <data name="Footer_Connected" xml:space="preserve">
+    <value>Mit dem Hub verbunden</value>
+  </data>
+  <data name="Period_Today" xml:space="preserve">
+    <value>Heute</value>
+  </data>
+  <data name="Period_Week" xml:space="preserve">
+    <value>Woche</value>
+  </data>
+  <data name="Period_Month" xml:space="preserve">
+    <value>Monat</value>
+  </data>
+  <data name="Kpi_JobsToday" xml:space="preserve">
+    <value>Jobs heute</value>
+  </data>
+  <data name="Kpi_JobsWeek" xml:space="preserve">
+    <value>Jobs diese Woche</value>
+  </data>
+  <data name="Kpi_JobsMonth" xml:space="preserve">
+    <value>Jobs diesen Monat</value>
+  </data>
+  <data name="Kpi_Computed" xml:space="preserve">
+    <value>Gerechnet</value>
+  </data>
+  <data name="Kpi_Succeeded" xml:space="preserve">
+    <value>Erfolgreich</value>
+  </data>
+  <data name="Kpi_SucceededOf" xml:space="preserve">
+    <value>{0} von {1}</value>
+  </data>
+  <data name="Kpi_Failed" xml:space="preserve">
+    <value>{0} fehlgeschlagen</value>
+  </data>
+  <data name="Kpi_NoneFailed" xml:space="preserve">
+    <value>keiner fehlgeschlagen</value>
+  </data>
+  <data name="Kpi_Faster" xml:space="preserve">
+    <value>Schneller</value>
+  </data>
+  <data name="Kpi_FasterDetail" xml:space="preserve">
+    <value>als nur auf dem Server</value>
+  </data>
+  <data name="Kpi_NoJobs" xml:space="preserve">
+    <value>noch keine Jobs</value>
+  </data>
+  <data name="RunningNow" xml:space="preserve">
+    <value>Gerade läuft</value>
+  </data>
+  <data name="ForProject" xml:space="preserve">
+    <value>für {0}</value>
+  </data>
+  <data name="RunningNothing" xml:space="preserve">
+    <value>Gerade läuft nichts</value>
+  </data>
+  <data name="QueueEmpty" xml:space="preserve">
+    <value>Die Warteschlange ist leer</value>
+  </data>
+  <data name="Next" xml:space="preserve">
+    <value>als Nächstes</value>
+  </data>
+  <data name="LiveLog" xml:space="preserve">
+    <value>Live-Log</value>
+  </data>
+  <data name="Log" xml:space="preserve">
+    <value>Log</value>
+  </data>
+  <data name="CancelJob" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="CancelJob_Title" xml:space="preserve">
+    <value>{0} abbrechen?</value>
+  </data>
+  <data name="CancelJob_Body" xml:space="preserve">
+    <value>Der Job wird auf {0} beendet. Das lässt sich nicht rückgängig machen.</value>
+  </data>
+  <data name="CancelJob_Confirm" xml:space="preserve">
+    <value>Job abbrechen</value>
+  </data>
+  <data name="CancelJob_Keep" xml:space="preserve">
+    <value>Weiterlaufen lassen</value>
+  </data>
+  <data name="CancelJob_Failed" xml:space="preserve">
+    <value>Abbrechen ging nicht: {0}</value>
+  </data>
+  <data name="Chart_Today" xml:space="preserve">
+    <value>Rechenzeit heute</value>
+  </data>
+  <data name="Chart_Week" xml:space="preserve">
+    <value>Rechenzeit diese Woche</value>
+  </data>
+  <data name="Chart_Month" xml:space="preserve">
+    <value>Rechenzeit diesen Monat</value>
+  </data>
+  <data name="Timeline_Today" xml:space="preserve">
+    <value>Verlauf heute</value>
+  </data>
+  <data name="Timeline_Day" xml:space="preserve">
+    <value>Verlauf am {0}</value>
+  </data>
+  <data name="Timeline_Hint" xml:space="preserve">
+    <value>jeder Balken ein Job</value>
+  </data>
+  <data name="Recent" xml:space="preserve">
+    <value>Zuletzt</value>
+  </data>
+  <data name="RecentNone" xml:space="preserve">
+    <value>Noch keine beendeten Jobs</value>
+  </data>
+  <data name="LoadFailed" xml:space="preserve">
+    <value>Konnte nicht geladen werden: {0}</value>
+  </data>
+  <data name="Retry" xml:space="preserve">
+    <value>Erneut versuchen</value>
+  </data>
+  <data name="WaitingForDevice" xml:space="preserve">
+    <value>Wartet auf ein Gerät</value>
+  </data>
+  <data name="Column_Job" xml:space="preserve">
+    <value>Job</value>
+  </data>
+  <data name="Column_Project" xml:space="preserve">
+    <value>Projekt</value>
+  </data>
+  <data name="Column_Device" xml:space="preserve">
+    <value>Gerät</value>
+  </data>
+  <data name="Column_Start" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="Column_Duration" xml:space="preserve">
+    <value>Dauer</value>
+  </data>
+  <data name="Column_Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Filter_AllProjects" xml:space="preserve">
+    <value>Alle Projekte</value>
+  </data>
+  <data name="Filter_AllDevices" xml:space="preserve">
+    <value>Alle Geräte</value>
+  </data>
+  <data name="Filter_AllStates" xml:space="preserve">
+    <value>Alle Zustände</value>
+  </data>
+  <data name="Range_Today" xml:space="preserve">
+    <value>Heute</value>
+  </data>
+  <data name="Range_Week" xml:space="preserve">
+    <value>Letzte 7 Tage</value>
+  </data>
+  <data name="Range_Month" xml:space="preserve">
+    <value>Letzte 30 Tage</value>
+  </data>
+  <data name="Range_All" xml:space="preserve">
+    <value>Gesamt</value>
+  </data>
+  <data name="HistoryEmpty" xml:space="preserve">
+    <value>Keine Läufe für diese Auswahl</value>
+  </data>
+  <data name="LoadMore" xml:space="preserve">
+    <value>Mehr laden</value>
+  </data>
+  <data name="ProjectsEmpty" xml:space="preserve">
+    <value>Keine Projekte in den letzten 30 Tagen</value>
+  </data>
+  <data name="Projects_Period" xml:space="preserve">
+    <value>letzte 30 Tage</value>
+  </data>
+  <data name="Projects_Success" xml:space="preserve">
+    <value>{0} erfolgreich</value>
+  </data>
+  <data name="Projects_Median" xml:space="preserve">
+    <value>Typische Dauer je Gerät</value>
+  </data>
+  <data name="Projects_Fastest" xml:space="preserve">
+    <value>am schnellsten</value>
+  </data>
+  <data name="Projects_LastRuns" xml:space="preserve">
+    <value>Letzte Läufe</value>
+  </data>
+  <data name="Log_Title" xml:space="preserve">
+    <value>Log von {0}</value>
+  </data>
+  <data name="Log_Empty" xml:space="preserve">
+    <value>Noch keine Ausgabe</value>
+  </data>
+  <data name="Log_Close" xml:space="preserve">
+    <value>Schließen</value>
+  </data>
+  <data name="Log_Live" xml:space="preserve">
+    <value>live</value>
+  </data>
+  <data name="ResumeThisPc" xml:space="preserve">
+    <value>Diesen PC fortsetzen</value>
+  </data>
+  <data name="PauseDevice" xml:space="preserve">
+    <value>Pausieren</value>
+  </data>
+  <data name="ResumeDevice" xml:space="preserve">
+    <value>Fortsetzen</value>
+  </data>
 </root>

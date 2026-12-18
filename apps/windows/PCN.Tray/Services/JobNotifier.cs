@@ -21,6 +21,9 @@ public enum NotificationAvailability
 /// </summary>
 internal sealed class JobNotifier(Texts texts, Func<JobState, bool> isEnabled)
 {
+    /// <summary>The words of the notifications; replaced when the user picks another language.</summary>
+    public Texts Texts { get; set; } = texts;
+
     private bool registered;
 
     /// <summary>A notification was clicked. Raised on a background thread.</summary>
@@ -36,7 +39,7 @@ internal sealed class JobNotifier(Texts texts, Func<JobState, bool> isEnabled)
             // The handler must be in place before Register, or a click that started the app is lost.
             manager.NotificationInvoked += (_, _) => Invoked?.Invoke(this, EventArgs.Empty);
             var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.png");
-            if (File.Exists(icon)) manager.Register(texts[TextKeys.AppName], new Uri(icon));
+            if (File.Exists(icon)) manager.Register(Texts[TextKeys.AppName], new Uri(icon));
             else manager.Register();
             registered = true;
         }
@@ -85,7 +88,7 @@ internal sealed class JobNotifier(Texts texts, Func<JobState, bool> isEnabled)
     public void Show(Job job)
     {
         if (!registered || !isEnabled(job.State)) return;
-        var (title, body) = texts.Notification(job, DateTimeOffset.Now);
+        var (title, body) = Texts.Notification(job, DateTimeOffset.Now);
         var builder = new AppNotificationBuilder()
             .AddArgument("action", "open")
             .AddArgument("job", job.Id)

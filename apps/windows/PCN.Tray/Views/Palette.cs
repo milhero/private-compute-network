@@ -1,89 +1,150 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using PCN.Core.Design;
+using PCN.Core.Display;
+using PCN.Core.Models;
 using PCN.Core.State;
 using Windows.UI;
 
 namespace PCN.Tray.Views;
 
 /// <summary>
-/// The few colours the window uses, for light and dark: one per state, the rest neutral and
-/// close to the Fluent text and fill colours. The window is rebuilt when the theme changes.
+/// The colours of the window for light or dark and one accent, all taken from
+/// <see cref="Tokens"/>; no colour value is written anywhere else. The window is rebuilt when
+/// the mode or the accent changes.
 /// </summary>
 internal sealed class Palette
 {
-    private Palette(bool light)
+    private readonly IReadOnlyDictionary<string, uint> devices;
+
+    private Palette(bool light, string accent)
     {
         IsLight = light;
-        SecondaryText = Brush(light ? 0x9E000000u : 0xC5FFFFFFu);
-        TertiaryText = Brush(light ? 0x72000000u : 0x87FFFFFFu);
-        SubtleFill = Brush(light ? 0x0C000000u : 0x15FFFFFFu);
-        HoverFill = Brush(light ? 0x09000000u : 0x0FFFFFFFu);
-        Divider = Brush(light ? 0x14000000u : 0x18FFFFFFu);
-        Idle = SecondaryText;
-        Computing = Brush(light ? 0xFF005FB8u : 0xFF60CDFFu);
-        Paused = Brush(light ? 0xFF9D5D00u : 0xFFFCE100u);
-        Blocked = Brush(light ? 0xFFBC5B00u : 0xFFF7A146u);
-        Offline = Brush(light ? 0xFFC42B1Cu : 0xFFFF99A4u);
+        uint Pick(uint l, uint d) => light ? l : d;
+        Background = Brush(Pick(Tokens.Light.Background, Tokens.Dark.Background));
+        Sidebar = Brush(Pick(Tokens.Light.Sidebar, Tokens.Dark.Sidebar));
+        Card = Brush(Pick(Tokens.Light.Card, Tokens.Dark.Card));
+        Selection = Brush(Pick(Tokens.Light.Selection, Tokens.Dark.Selection));
+        Hover = Brush(Pick(Tokens.Light.Hover, Tokens.Dark.Hover));
+        Line = Brush(Pick(Tokens.Light.Line, Tokens.Dark.Line));
+        Text = Brush(Pick(Tokens.Light.Text, Tokens.Dark.Text));
+        SecondaryText = Brush(Pick(Tokens.Light.TextSecondary, Tokens.Dark.TextSecondary));
+        TertiaryText = Brush(Pick(Tokens.Light.TextTertiary, Tokens.Dark.TextTertiary));
+        Success = Brush(Pick(Tokens.Light.Success, Tokens.Dark.Success));
+        Failure = Brush(Pick(Tokens.Light.Failure, Tokens.Dark.Failure));
+        Waiting = Brush(Pick(Tokens.Light.Waiting, Tokens.Dark.Waiting));
+        Paused = Brush(Pick(Tokens.Light.Paused, Tokens.Dark.Paused));
+        var accents = light ? Tokens.Light.Accents : Tokens.Dark.Accents;
+        AccentName = accents.ContainsKey(accent) ? accent : "blue";
+        AccentColor = ColorOf(accents[AccentName]);
+        Accent = new SolidColorBrush(AccentColor);
+        // Yellow and the light graphite need dark text to stay readable.
+        OnAccent = new SolidColorBrush(Luminance(AccentColor) > 0.6 ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White);
+        devices = light ? Tokens.Light.Devices : Tokens.Dark.Devices;
     }
 
-    public static readonly Palette Light = new(light: true);
-    public static readonly Palette Dark = new(light: false);
+    private static readonly Dictionary<(bool, string), Palette> Cache = [];
 
-    public static Palette For(ElementTheme theme) => theme == ElementTheme.Light ? Light : Dark;
+    public static Palette For(ElementTheme theme, string accent)
+    {
+        var key = (theme == ElementTheme.Light, accent);
+        lock (Cache)
+        {
+            if (!Cache.TryGetValue(key, out var palette)) Cache[key] = palette = new Palette(key.Item1, accent);
+            return palette;
+        }
+    }
 
     public bool IsLight { get; }
+    public string AccentName { get; }
+    public Color AccentColor { get; }
+    public SolidColorBrush Background { get; }
+    public SolidColorBrush Sidebar { get; }
+    public SolidColorBrush Card { get; }
+    public SolidColorBrush Selection { get; }
+    public SolidColorBrush Hover { get; }
+    public SolidColorBrush Line { get; }
+    public SolidColorBrush Text { get; }
     public SolidColorBrush SecondaryText { get; }
     public SolidColorBrush TertiaryText { get; }
-    public SolidColorBrush SubtleFill { get; }
-    public SolidColorBrush HoverFill { get; }
-    public SolidColorBrush Divider { get; }
-    public SolidColorBrush Idle { get; }
-    public SolidColorBrush Computing { get; }
+    public SolidColorBrush Success { get; }
+    public SolidColorBrush Failure { get; }
+    public SolidColorBrush Waiting { get; }
     public SolidColorBrush Paused { get; }
-    public SolidColorBrush Blocked { get; }
-    public SolidColorBrush Offline { get; }
+    public SolidColorBrush Accent { get; }
+    public SolidColorBrush OnAccent { get; }
+    public SolidColorBrush Clear { get; } = new(Microsoft.UI.Colors.Transparent);
+
+    /// <summary>
+    /// A device's colour by the name the hub gave it. Before it gave one, a colour from the same
+    /// palette chosen by the device name, so the device looks the same on every start.
+    /// </summary>
+    public SolidColorBrush Device(string? colorName, string device)
+    {
+        if (colorName is null || !devices.ContainsKey(colorName))
+        {
+            var sum = device.Aggregate(0, (acc, c) => acc + c);
+            colorName = Tokens.DeviceNames[sum % Tokens.DeviceNames.Count];
+        }
+        return Brush(devices[colorName]);
+    }
+
+    public SolidColorBrush For(DeviceShow show) => show switch
+    {
+        DeviceShow.Computing => Accent,
+        DeviceShow.Ready => Success,
+        DeviceShow.Blocked => Waiting,
+        DeviceShow.Offline => Failure,
+        _ => Paused,
+    };
+
+    public SolidColorBrush For(JobState state) => state switch
+    {
+        JobState.Succeeded => Success,
+        JobState.Failed or JobState.TimedOut or JobState.Lost => Failure,
+        JobState.Queued => Waiting,
+        JobState.Running or JobState.Assigned => Accent,
+        _ => Paused,
+    };
 
     public SolidColorBrush For(TrayState state) => state switch
     {
-        TrayState.Computing => Computing,
+        TrayState.Computing => Accent,
         TrayState.Paused => Paused,
-        TrayState.Blocked => Blocked,
-        TrayState.HubUnreachable or TrayState.AgentNotRunning => Offline,
-        _ => Idle,
+        TrayState.Blocked => Waiting,
+        TrayState.HubUnreachable or TrayState.AgentNotRunning => Failure,
+        _ => Success,
     };
 
-    public SolidColorBrush For(DeviceActivity activity) => activity switch
+    /// <summary>Two colours blended: <paramref name="amount"/> 0 gives a, 1 gives b.</summary>
+    public static Color Mix(Color a, Color b, double amount)
     {
-        DeviceActivity.Computing => Computing,
-        DeviceActivity.Paused => Paused,
-        DeviceActivity.Blocked => Blocked,
-        DeviceActivity.Offline => Offline,
-        _ => Idle,
-    };
+        byte M(byte x, byte y) => (byte)Math.Round(x + (y - x) * amount);
+        return Color.FromArgb(255, M(a.R, b.R), M(a.G, b.G), M(a.B, b.B));
+    }
 
-    private static SolidColorBrush Brush(uint argb) => new(Color.FromArgb(
-        (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+    public static Color ColorOf(uint argb) => Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+
+    private static SolidColorBrush Brush(uint argb) => new(ColorOf(argb));
+
+    private static double Luminance(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
 }
 
 /// <summary>Segoe Fluent Icons code points (Segoe MDL2 Assets on Windows 10 has the same ones).</summary>
 internal static class Glyphs
 {
-    public const string Laptop = "";
-    public const string Desktop = "";
-    public const string Cloud = "";
-    public const string Checklist = "";
-    public const string Wrench = "";
-    public const string Video = "";
-    public const string Package = "";
-    public const string Power = "";
-    public const string ChevronDown = "";
-    public const string ChevronUp = "";
-
-    public static string ForJobKind(string kind) => kind switch
-    {
-        "test" => Checklist,
-        "build" => Wrench,
-        "video" => Video,
-        _ => Package,
-    };
+    public const string Home = "\uE80F";
+    public const string Jobs = "\uE9D5";
+    public const string History = "\uE81C";
+    public const string Projects = "\uE8B7";
+    public const string Settings = "\uE713";
+    public const string Log = "\uE8A5";
+    public const string Cancel = "\uE711";
+    public const string Close = "\uE8BB";
+    public const string Pause = "\uE769";
+    public const string Play = "\uE768";
+    public const string Refresh = "\uE72C";
+    public const string Folder = "\uE838";
+    public const string Link = "\uE71B";
+    public const string Check = "\uE73E";
 }

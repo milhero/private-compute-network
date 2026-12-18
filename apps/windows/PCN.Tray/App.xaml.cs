@@ -16,7 +16,7 @@ namespace PCN.Tray;
 /// Wires everything together: the model that talks to the local agent, the tray icon, the window,
 /// notifications and the presence reports. Lives until Quit.
 /// </summary>
-public partial class App : Application, IFlyoutActions
+public partial class App : Application, IAppActions
 {
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
 
@@ -28,9 +28,10 @@ public partial class App : Application, IFlyoutActions
     private SettingsService settings = null!;
     private LocalApiClient client = null!;
     private NetworkModel model = null!;
+    private PageData data = null!;
     private JobNotifier notifier = null!;
     private TrayIconController tray = null!;
-    private FlyoutWindow flyout = null!;
+    private MainWindow window = null!;
     private bool renderQueued;
     private bool quitting;
 
@@ -51,25 +52,31 @@ public partial class App : Application, IFlyoutActions
         var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         var startedAtSignIn = Program.StartedAtSignIn(Environment.GetCommandLineArgs());
 
-        texts = new Texts(new ResourceStrings());
         settings = new SettingsService(new SettingsStore(SettingsStore.DefaultPath()));
+        texts = Localizer.Create(settings.Current);
 
         // %LOCALAPPDATA%\Private Compute Network\config\local-api.json, or PCN_CONFIG_DIR.
         client = new LocalApiClient(LocalApiConfig.DefaultFile());
         model = new NetworkModel(client);
+        data = new PageData(client, TimeZoneInfo.Local);
 
         notifier = new JobNotifier(texts, state => settings.Current.Notifies(state));
-        notifier.Invoked += (_, _) => dispatcher.TryEnqueue(CrashLog.Guard("notification", () => flyout.ShowFlyout(nearCursor: false)));
+        notifier.Invoked += (_, _) => dispatcher.TryEnqueue(CrashLog.Guard("notification", () => window.ShowWindow()));
         notifier.Register();
 
-        flyout = new FlyoutWindow(model, texts, settings, notifier, this);
-        tray = new TrayIconController(texts,
-            toggle: () => flyout.Toggle(),
-            open: () => flyout.ShowFlyout(nearCursor: false),
-            quit: Quit);
+        window = new MainWindow(model, data, texts, settings, this);
+        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, quit: Quit)
+        {
+            Accent = settings.Current.Accent,
+        };
 
         model.Changed += (_, _) => QueueRender();
-        model.JobFinished += (_, job) => notifier.Show(job);
+        model.JobFinished += (_, job) =>
+        {
+            notifier.Show(job);
+            data.Invalidate();
+            dispatcher.TryEnqueue(CrashLog.Guard("finished", () => window.DataChanged()));
+        };
         AppInstance.GetCurrent().Activated += OnActivatedAgain;
         model.Start();
 
@@ -78,10 +85,10 @@ public partial class App : Application, IFlyoutActions
         _ = Task.Run(() => presence.RunAsync(lifetime.Token));
 
         Render();
-        // Started from the Start menu or by clicking a notification: show the window, so the user
-        // sees the app is there even when Windows tucks the icon away. At sign-in, stay in the tray.
+        // Started from the Start menu or by clicking a notification: show the window. At sign-in,
+        // stay in the tray.
         if (!startedAtSignIn || activation.Kind == ExtendedActivationKind.AppNotification)
-            flyout.ShowFlyout(nearCursor: false);
+            window.ShowWindow();
     }
 
     /// <summary>Model changes arrive on background threads; they are drawn once per UI turn.</summary>
@@ -103,29 +110,57 @@ public partial class App : Application, IFlyoutActions
     {
         if (quitting) return;
         tray.Update(model.State, texts);
-        flyout.Render();
+        if (window.IsShown) window.Render();
     }
 
     /// <summary>Someone started the app again (or clicked a notification) while it runs: open the window.</summary>
     private void OnActivatedAgain(object? sender, AppActivationArguments args) =>
-        dispatcher.TryEnqueue(CrashLog.Guard("activation", () => flyout.ShowFlyout(nearCursor: false)));
+        dispatcher.TryEnqueue(CrashLog.Guard("activation", () => window.ShowWindow()));
 
-    // MARK: Actions from the window
+    // MARK: Actions from the window and the tray
 
-    public void SetPause(PauseMode mode) => _ = Run(() => model.SetPauseAsync(mode, lifetime.Token));
+    public void SetPause(PauseMode mode)
+    {
+        if (mode.IsPaused()) settings.Update(s => s with { PauseChoice = mode });
+        _ = Run(() => model.SetPauseAsync(mode, lifetime.Token));
+    }
+
+    public void PauseDevice(string device, PauseMode mode)
+    {
+        if (device == model.State.ThisDeviceName)
+        {
+            SetPause(mode);
+            return;
+        }
+        _ = Run(async () =>
+        {
+            try
+            {
+                await client.SetPauseAsync(device, mode, lifetime.Token);
+            }
+            catch (BackendException)
+            {
+                // The device keeps its state; the next update shows it as it is.
+            }
+            await model.RefreshAsync(lifetime.Token);
+        });
+    }
 
     public void Wake(string device) => _ = Run(() => model.WakeAsync(device, lifetime.Token));
 
-    public void SetNotifications(bool enabled)
-    {
-        settings.Update(s => s with { NotifyOnFinish = enabled });
-        Render();
-    }
+    public void Navigate(PageKind page) => window.Navigate(page);
 
-    public void SetOpenAtSignIn(bool enabled)
+    public void ShowLog(Job job) => window.ShowLog(job);
+
+    /// <summary>Applies a change of language, look or font size to everything on screen.</summary>
+    internal void Restyle()
     {
-        LoginItem.Set(enabled);
-        Render();
+        texts = Localizer.Create(settings.Current);
+        notifier.Texts = texts;
+        tray.Accent = settings.Current.Accent;
+        tray.SetTexts(texts);
+        tray.Update(model.State, texts);
+        window.Rebuild(texts);
     }
 
     private static async Task Run(Func<Task> action)
@@ -138,6 +173,10 @@ public partial class App : Application, IFlyoutActions
         {
             // The app is quitting.
         }
+        catch (BackendException)
+        {
+            // Shown by the model's state where it matters.
+        }
     }
 
     public async void Quit()
@@ -146,7 +185,7 @@ public partial class App : Application, IFlyoutActions
         quitting = true;
         lifetime.Cancel();
         tray.Dispose();
-        flyout.CloseForGood();
+        window.CloseForGood();
         notifier.Unregister();
         try
         {

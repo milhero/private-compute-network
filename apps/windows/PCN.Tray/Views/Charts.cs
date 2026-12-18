@@ -1,0 +1,273 @@
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using PCN.Core.Display;
+using PCN.Core.Models;
+using Windows.Foundation;
+
+namespace PCN.Tray.Views;
+
+/// <summary>Compute time per bucket, one stacked segment per device in its colour.</summary>
+internal sealed class StackedBars : Grid
+{
+    private const double ChartHeight = 132;
+
+    public StackedBars(ComputeChart chart, Palette palette, Texts texts, bool month)
+    {
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Px(ChartHeight) });
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        RowSpacing = 6;
+        var baseline = Parts.Hairline(palette);
+        baseline.VerticalAlignment = VerticalAlignment.Bottom;
+        Children.Add(baseline.Span(Math.Max(1, chart.Bars.Count)));
+        if (chart.Bars.Count == 0 || chart.Max <= TimeSpan.Zero)
+        {
+            var none = Parts.Text(texts[TextKeys.KpiNoJobs], 12.5, brush: palette.TertiaryText);
+            none.HorizontalAlignment = HorizontalAlignment.Center;
+            Children.Add(none);
+        }
+        for (var i = 0; i < chart.Bars.Count; i++)
+        {
+            ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
+            var bar = chart.Bars[i];
+            var stack = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Bottom,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                MaxWidth = month ? 14 : 28,
+                Margin = new Thickness(month ? 1.5 : 4, 0, month ? 1.5 : 4, 1),
+            }.At(i);
+            var segments = bar.Segments.Reverse().ToList();
+            for (var s = 0; s < segments.Count; s++)
+            {
+                var segment = segments[s];
+                stack.Children.Add(new Border
+                {
+                    Height = Math.Max(1.5, segment.Time / chart.Max * (ChartHeight - 8)),
+                    Background = palette.Device(segment.Color, segment.Device),
+                    CornerRadius = s == 0 ? new CornerRadius(3, 3, 0, 0) : new CornerRadius(0),
+                });
+            }
+            if (bar.Segments.Count > 0)
+            {
+                var tip = texts.BarLabel(bar.Start, chart.Bucket, month) + ": " +
+                    string.Join(" · ", bar.Segments.Select(seg => seg.Device + " " + texts.Length(seg.Time)));
+                ToolTipService.SetToolTip(stack, tip);
+            }
+            Children.Add(stack);
+
+            var text = texts.BarLabel(bar.Start, chart.Bucket, month);
+            // A month has too many bars to label each: the 1st and every 5th day.
+            var show = chart.Bucket == StatsBucket.Hour ? i % 3 == 0
+                : !month || (int.TryParse(text, out var day) && (day == 1 || day % 5 == 0));
+            var label = Parts.Text(show ? text : "", 11.5,
+                brush: bar.IsCurrent ? palette.Text : palette.TertiaryText).At(i, 1);
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.TextTrimming = TextTrimming.None;
+            Children.Add(label);
+        }
+    }
+
+    /// <summary>The devices in the chart, as coloured dots with names.</summary>
+    public static StackPanel Legend(ComputeChart chart, Palette palette)
+    {
+        var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var device in chart.Bars.SelectMany(b => b.Segments).GroupBy(s => s.Device).Select(g => g.First()))
+        {
+            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            item.Children.Add(Parts.Dot(palette.Device(device.Color, device.Device)));
+            item.Children.Add(Parts.Mono(device.Device, 12, palette.SecondaryText));
+            legend.Children.Add(item);
+        }
+        return legend;
+    }
+}
+
+/// <summary>A device's load over the last hour; gaps where no heartbeat came stay empty.</summary>
+internal sealed class Sparkline : Canvas
+{
+    public Sparkline(IReadOnlyList<double?> points, Brush brush, double width = 64, double height = 18)
+    {
+        Width = width;
+        Height = height;
+        if (points.Count < 2) return;
+        var step = width / (points.Count - 1);
+        Polyline? line = null;
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (points[i] is not { } value)
+            {
+                line = null;
+                continue;
+            }
+            var point = new Point(i * step, 1 + (height - 2) * (1 - Math.Clamp(value, 0, 100) / 100));
+            if (line is null)
+            {
+                line = new Polyline { Stroke = brush, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round };
+                Children.Add(line);
+            }
+            line.Points.Add(point);
+        }
+        // A single reading has no line to draw; show it as a short dash.
+        foreach (var single in Children.OfType<Polyline>().Where(l => l.Points.Count == 1).ToList())
+            single.Points.Add(new Point(single.Points[0].X + 1.5, single.Points[0].Y));
+    }
+}
+
+/// <summary>A day's jobs: one row per device, one bar per job, and a line for now.</summary>
+internal sealed class TimelineChart : Grid
+{
+    private const double RowHeight = 22;
+    private readonly TimelineModel model;
+    private readonly Palette palette;
+    private readonly Texts texts;
+    private readonly Action<Job>? open;
+    private readonly List<(Canvas Track, TimelineRow Row)> tracks = [];
+    private readonly Canvas overlay = new() { IsHitTestVisible = false };
+    private readonly Canvas ticks = new() { Height = 16 };
+
+    public TimelineChart(TimelineModel model, Palette palette, Texts texts, Action<Job>? open)
+    {
+        this.model = model;
+        this.palette = palette;
+        this.texts = texts;
+        this.open = open;
+        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
+        ColumnSpacing = 12;
+        RowSpacing = 6;
+        for (var i = 0; i < model.Rows.Count; i++)
+        {
+            RowDefinitions.Add(new RowDefinition { Height = Parts.Px(RowHeight) });
+            var row = model.Rows[i];
+            var name = Parts.Mono(row.Device, 12, palette.SecondaryText).At(0, i);
+            name.MaxWidth = 96;
+            Children.Add(name);
+            var track = new Canvas { Height = RowHeight, Background = palette.Clear }.At(1, i);
+            track.SizeChanged += (_, _) => Layout();
+            tracks.Add((track, row));
+            Children.Add(track);
+        }
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        Children.Add(ticks.At(1, model.Rows.Count));
+        Grid.SetRowSpan(overlay.At(1), Math.Max(1, model.Rows.Count));
+        Children.Add(overlay);
+        SizeChanged += (_, _) => Layout();
+    }
+
+    private double X(DateTimeOffset t, double width)
+    {
+        var span = (model.End - model.Start).TotalSeconds;
+        return span <= 0 ? 0 : Math.Clamp((t - model.Start).TotalSeconds / span, 0, 1) * width;
+    }
+
+    private void Layout()
+    {
+        var width = tracks.Count > 0 ? tracks[0].Track.ActualWidth : ticks.ActualWidth;
+        if (width <= 0) return;
+        foreach (var (track, row) in tracks)
+        {
+            track.Children.Clear();
+            var lane = new Rectangle { Width = width, Height = 1, Fill = palette.Line };
+            Canvas.SetTop(lane, RowHeight / 2);
+            track.Children.Add(lane);
+            foreach (var bar in row.Bars) AddBar(track, bar, row, width);
+        }
+
+        ticks.Children.Clear();
+        overlay.Children.Clear();
+        foreach (var tick in model.Ticks)
+        {
+            var label = Parts.Text(texts.TimeOfDay(tick), 11, brush: palette.TertiaryText);
+            label.TextTrimming = TextTrimming.None;
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(label, Math.Clamp(X(tick, width) - label.DesiredSize.Width / 2, 0, Math.Max(0, width - label.DesiredSize.Width)));
+            ticks.Children.Add(label);
+        }
+        if (model.Now is { } now)
+        {
+            var line = new Rectangle
+            {
+                Width = 1.5,
+                Height = Math.Max(0, tracks.Count * (RowHeight + RowSpacing) - RowSpacing),
+                Fill = palette.SecondaryText,
+            };
+            Canvas.SetLeft(line, X(now, width) - 0.75);
+            overlay.Children.Add(line);
+        }
+    }
+
+    private void AddBar(Canvas track, TimelineBar bar, TimelineRow row, double width)
+    {
+        var failed = bar.Job.State.IsFailure();
+        var color = failed ? palette.Failure : palette.Device(row.Color, row.Device);
+        var left = X(bar.Start, width);
+        var right = Math.Max(left + 3, X(bar.End, width));
+        var block = new Border
+        {
+            Width = right - left,
+            Height = 14,
+            CornerRadius = new CornerRadius(3),
+            Background = color,
+        };
+        Canvas.SetLeft(block, left);
+        Canvas.SetTop(block, (RowHeight - 14) / 2);
+        var tip = Texts.JobName(bar.Job) + "\n" + texts.TimeOfDay(bar.Start) + " – " +
+            (bar.Job.State.IsActive() ? texts.StateName(bar.Job.State) : texts.TimeOfDay(bar.End)) + " · " + texts.StateName(bar.Job.State);
+        ToolTipService.SetToolTip(block, tip);
+        if (open is not null) block.Tapped += (_, _) => open(bar.Job);
+        track.Children.Add(block);
+
+        if (bar.ExpectedEnd is { } expected)
+        {
+            // The rest of a running job's forecast: a faint fill with a dashed edge.
+            var start = right;
+            var rest = new Rectangle
+            {
+                Width = Math.Max(0, X(expected, width) - start),
+                Height = 14,
+                RadiusX = 3,
+                RadiusY = 3,
+                Fill = color,
+                Opacity = 0.3,
+                Stroke = color,
+                StrokeThickness = 1,
+                StrokeDashArray = [2, 2],
+            };
+            Canvas.SetLeft(rest, start);
+            Canvas.SetTop(rest, (RowHeight - 14) / 2);
+            track.Children.Add(rest);
+        }
+    }
+}
+
+/// <summary>
+/// The small logo: a laptop on four devices, in the accent colour with the screen filled by the
+/// accent mixed into the background. Drawn from the same shapes as apps/design/logo/small-filled.svg.
+/// </summary>
+internal static class LogoMark
+{
+    public static Viewbox Create(Palette palette, double size)
+    {
+        var fg = palette.Accent;
+        var screen = new SolidColorBrush(Palette.Mix(palette.AccentColor, ((SolidColorBrush)palette.Sidebar).Color, 0.35));
+        var canvas = new Canvas { Width = 16, Height = 16 };
+        void Add(double x, double y, double w, double h, double r, Brush fill)
+        {
+            var rect = new Rectangle { Width = w, Height = h, RadiusX = r, RadiusY = r, Fill = fill };
+            Canvas.SetLeft(rect, x);
+            Canvas.SetTop(rect, y);
+            canvas.Children.Add(rect);
+        }
+        Add(6.75, 0, 2.5, 2.5, 0.6, fg);
+        Add(13.5, 6.25, 2.5, 2.5, 0.6, fg);
+        Add(6.75, 13.5, 2.5, 2.5, 0.6, fg);
+        Add(0, 6.25, 2.5, 2.5, 0.6, fg);
+        Add(3.5, 3.75, 9, 6.5, 1, fg);
+        Add(4.75, 5, 6.5, 4, 0, screen);
+        Add(2.75, 11, 10.5, 1.5, 0.75, fg);
+        return new Viewbox { Width = size, Height = size, Child = canvas, VerticalAlignment = VerticalAlignment.Center };
+    }
+}
