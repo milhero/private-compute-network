@@ -68,7 +68,14 @@ since the check before. The places are set in hub.yml (see docs/surface.md).
 
 func printSurface(w io.Writer, r api.SurfaceReport, now time.Time) {
 	if len(r.Targets) == 0 && r.Checked.IsZero() {
-		fmt.Fprintln(w, "no checks yet; set surface targets in hub.yml (docs/surface.md)")
+		switch {
+		case r.Running:
+			fmt.Fprintln(w, "the first check is running")
+		case r.Next.After(now):
+			fmt.Fprintf(w, "no checks yet; the first check starts in %s\n", short(r.Next.Sub(now)))
+		default:
+			fmt.Fprintln(w, "no checks yet; set surface targets in hub.yml (docs/surface.md)")
+		}
 		return
 	}
 	if r.Checked.IsZero() {

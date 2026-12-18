@@ -42,3 +42,21 @@ func TestPrintSurface(t *testing.T) {
 		t.Fatal("status without any setup")
 	}
 }
+
+func TestPrintSurfaceBeforeFirstCheck(t *testing.T) {
+	now := time.Date(2026, 12, 18, 14, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		r    api.SurfaceReport
+		want string
+	}{
+		{api.SurfaceReport{}, "set surface targets in hub.yml"},
+		{api.SurfaceReport{Next: now.Add(90 * time.Second)}, "the first check starts in 1m30s"},
+		{api.SurfaceReport{Running: true}, "the first check is running"},
+	} {
+		var b bytes.Buffer
+		printSurface(&b, c.r, now)
+		if !strings.Contains(b.String(), c.want) {
+			t.Fatalf("want %q, got %q", c.want, b.String())
+		}
+	}
+}
