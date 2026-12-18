@@ -27,6 +27,9 @@ type Report struct {
 	Fullscreen bool `json:"fullscreen"`
 	// Idle is how long since the last keyboard or mouse input.
 	Idle api.Duration `json:"idle"`
+	// HostCPU is the CPU load of the whole machine, from an app that can see more than the agent
+	// (the Windows app, while the agent runs inside WSL).
+	HostCPU *float64 `json:"host_cpu_percent,omitempty"`
 }
 
 // Env reads the machine; tests replace it.
@@ -74,6 +77,16 @@ func (m *Monitor) SetReport(r Report) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.report, m.reportAt = r, m.now()
+}
+
+// HostCPU returns the CPU load from the desktop app's report while that report is fresh.
+func (m *Monitor) HostCPU() (float64, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.report.HostCPU == nil || m.reportAt.IsZero() || m.now().Sub(m.reportAt) >= ReportTTL {
+		return 0, false
+	}
+	return *m.report.HostCPU, true
 }
 
 func (m *Monitor) now() time.Time {

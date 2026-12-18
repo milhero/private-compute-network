@@ -290,6 +290,12 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	inUse := a.inUse
 	a.mu.Unlock()
 	load := a.Load()
+	if a.Presence != nil {
+		// Memory stays the agent's own reading: jobs run inside its VM.
+		if cpu, ok := a.Presence.HostCPU(); ok {
+			load.CPUPercent = cpu
+		}
+	}
 	load.CacheUsed = api.Bytes(a.Cache.Usage())
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,

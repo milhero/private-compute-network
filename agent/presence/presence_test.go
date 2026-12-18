@@ -109,3 +109,24 @@ func TestMatchProgram(t *testing.T) {
 		}
 	}
 }
+
+func TestHostCPUOnlyWhileFresh(t *testing.T) {
+	now := time.Now()
+	m := &Monitor{Env: Env{Now: func() time.Time { return now }}}
+	if _, ok := m.HostCPU(); ok {
+		t.Fatal("host CPU without a report")
+	}
+	cpu := 42.0
+	m.SetReport(Report{HostCPU: &cpu})
+	if got, ok := m.HostCPU(); !ok || got != 42 {
+		t.Fatalf("%v %v", got, ok)
+	}
+	now = now.Add(ReportTTL)
+	if _, ok := m.HostCPU(); ok {
+		t.Fatal("stale host CPU used")
+	}
+	m.SetReport(Report{})
+	if _, ok := m.HostCPU(); ok {
+		t.Fatal("report without host CPU gave one")
+	}
+}

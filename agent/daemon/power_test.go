@@ -154,3 +154,45 @@ func TestShutdownOnlyWhenNobodyIsSignedIn(t *testing.T) {
 		t.Fatalf("shutdown calls: %v", calls)
 	}
 }
+
+func TestHeartbeatUsesHostCPU(t *testing.T) {
+	h := testhub.New(t)
+	cliID := h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient)
+	cli, err := client.New(cliID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	game := &gameEnv{}
+	mon := game.monitor()
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent), runtime.NewFake(), func(a *Agent) {
+		a.Presence = mon
+		a.Load = func() api.Load { return api.Load{CPUPercent: 7} }
+	})
+	cpu := func() float64 {
+		devs, err := cli.Devices(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range devs {
+			if d.Name == "pc" {
+				return d.Load.CPUPercent
+			}
+		}
+		return -1
+	}
+	waitFor(t, 5*time.Second, func() bool { return cpu() == 7 })
+	host := 42.0
+	mon.SetReport(presence.Report{HostCPU: &host})
+	waitFor(t, 5*time.Second, func() bool { return cpu() == 42 })
+}
+
+func waitFor(t *testing.T, timeout time.Duration, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
