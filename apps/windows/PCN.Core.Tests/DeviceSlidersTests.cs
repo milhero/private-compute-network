@@ -65,6 +65,8 @@ public class DeviceSlidersTests
         Assert.Equal("4 of 16 cores", For("en-US").OfCores(4, 16));
         Assert.Equal("8 GB von 24 GB für WSL", For("de-DE").OfMemory(8 * G, 24 * G, wsl: true));
         Assert.Equal("8 GB of 24 GB", For("en-US").OfMemory(8 * G, 24 * G, wsl: false));
+        // WSL shows a little less than .wslconfig gives it; the line names the configured amount.
+        Assert.Equal("8 GB von 24 GB für WSL", For("de-DE").OfMemory(8 * G, 24 * G - 600L * 1024 * 1024, wsl: true));
     }
 
     [Fact]

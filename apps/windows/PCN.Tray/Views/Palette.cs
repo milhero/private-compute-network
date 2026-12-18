@@ -88,9 +88,14 @@ internal sealed class Palette
     /// </summary>
     public SolidColorBrush Device(string? colorName, string device)
     {
-        if (colorName is null || !devices.ContainsKey(colorName)) colorName = StableDeviceColor(device);
+        if (colorName is not null && devices.ContainsKey(colorName)) Seen[device] = colorName;
+        // While the hub is away its colours are not at hand; the last one seen stays.
+        else colorName = Seen.TryGetValue(device, out var seen) ? seen : StableDeviceColor(device);
         return Brush(devices[colorName]);
     }
+
+    /// <summary>The colours the hub gave, kept for the app's run so a short loss of the hub changes nothing.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Seen = new();
 
     /// <summary>The colour a device without one of its own is drawn in, the same on every start.</summary>
     public static string StableDeviceColor(string device) =>

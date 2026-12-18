@@ -58,7 +58,7 @@ public static class Overview
                 totals.Where(r => r.Compute > TimeSpan.Zero).OrderByDescending(r => r.Compute)
                     .Select(r => new DeviceTime(r.Key, colors.GetValueOrDefault(r.Key), r.Compute)).ToList()),
             Success = new SuccessFigure(succeeded, succeeded + failed, failed),
-            Saved = current.Saved,
+            Saved = current.Saved is { Time.Ticks: > 0 } saved ? saved : null,
             Running = jobs.Where(j => j.State.IsActive())
                 .OrderBy(j => j.Started ?? DateTimeOffset.MaxValue)
                 .Select(j => Running(j, colors.GetValueOrDefault(j.Device ?? ""), now)).ToList(),

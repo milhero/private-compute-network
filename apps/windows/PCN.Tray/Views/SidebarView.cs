@@ -124,11 +124,18 @@ internal sealed class SidebarView : Grid
         footerText.Text = connected ? t[TextKeys.FooterConnected] : t.HeaderTitle(state);
         ToolTipService.SetToolTip(footerText, state.ThisDevice?.Hub);
 
-        var key = string.Join("|", model.Devices.Select(d => $"{d.Device.Name}{d.State}{d.Load:0}{d.Device.Color}{d.Device.Paused}{d.Device.BlockedReason?.Code}"));
+        var key = string.Join("|", model.Devices.Select(d => $"{d.Device.Name}{d.State}{d.Load:0}{d.Device.Color}{d.Device.Paused}{d.Device.BlockedReason?.Code}")) + connected;
         if (key == shownDevices) return;
         shownDevices = key;
         devices.Children.Clear();
         foreach (var device in model.Devices) devices.Children.Add(DeviceRow(device, state, now));
+        // Without the hub there is no list; say so rather than leave an empty space.
+        if (model.Devices.Count == 0 && !connected)
+        {
+            var note = Parts.Wrapping(t[TextKeys.DevicesWithoutHub], 12, p.TertiaryText);
+            note.Margin = new Thickness(10, 2, 10, 0);
+            devices.Children.Add(note);
+        }
     }
 
     private Button DeviceRow(SidebarDevice d, NetworkState state, DateTimeOffset now)

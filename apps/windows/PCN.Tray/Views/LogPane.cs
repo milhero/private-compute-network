@@ -106,7 +106,7 @@ internal sealed class LogPane : Grid
         }
         catch (BackendException e)
         {
-            if (!token.IsCancellationRequested) Note(string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LoadFailed], e.Message));
+            if (!token.IsCancellationRequested) Note(string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LoadFailed], ctx.Texts.LoadProblem(e)));
         }
     }
 

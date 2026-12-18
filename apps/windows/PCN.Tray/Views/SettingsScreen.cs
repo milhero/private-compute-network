@@ -56,7 +56,7 @@ internal sealed class SettingsScreen : Screen
         AddTab(bar, Tab.Network, TextKeys.SettingsNetwork);
         AddTab(bar, Tab.About, TextKeys.SettingsAbout);
         var line = Parts.Hairline(P);
-        var strip = new Grid().At(0, 1);
+        var strip = new Grid { MaxWidth = body.MaxWidth, HorizontalAlignment = HorizontalAlignment.Left }.At(0, 1);
         Grid.SetColumnSpan(strip, 2);
         strip.Children.Add(line);
         line.VerticalAlignment = VerticalAlignment.Bottom;
@@ -64,6 +64,8 @@ internal sealed class SettingsScreen : Screen
         HeaderRow.Children.Add(strip);
         Scroller.Padding = new Thickness(Ui.PagePadding, 20, Ui.PagePadding, Ui.PagePadding);
         Scroller.Content = body;
+        // All groups as wide as the page allows, up to a readable width, flush left.
+        Scroller.SizeChanged += (_, e) => body.Width = strip.Width = Math.Max(0, Math.Min(body.MaxWidth, e.NewSize.Width - 2 * Ui.PagePadding));
         Select(tab);
     }
 
@@ -261,7 +263,7 @@ internal sealed class SettingsScreen : Screen
             catch (BackendException e)
             {
                 box.SelectedIndex = previous;
-                row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], e.Message));
+                row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
             }
         };
         return row;
@@ -354,7 +356,7 @@ internal sealed class SettingsScreen : Screen
             }
             catch (BackendException e)
             {
-                cacheRow.Problem(e.Status == 409 ? T[TextKeys.CacheBusy] : string.Format(T.Culture, T[TextKeys.SettingRefused], e.Message));
+                cacheRow.Problem(e.Status == 409 ? T[TextKeys.CacheBusy] : string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
             }
             finally
             {
@@ -390,8 +392,7 @@ internal sealed class SettingsScreen : Screen
         catch (BackendException e)
         {
             undo();
-            var reason = e.Fields.Count > 0 ? string.Join("; ", e.Fields.Values) : e.Message;
-            row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], reason));
+            row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
         }
     }
 
@@ -472,7 +473,7 @@ internal sealed class SettingsScreen : Screen
         address.IsTextSelectionEnabled = true;
         var since = state.ThisDevice?.ConnectedSince is { } at ? T.DateAndTime(at) + " · " + T.Ago(at, now) : "–";
         yield return rows.Group(T[TextKeys.Hub],
-            rows.Row(T[TextKeys.Hub], null, status),
+            rows.Row(T[TextKeys.HubStatus], null, status),
             rows.Row(T[TextKeys.HubAddress], null, address),
             connected ? rows.Row(T[TextKeys.HubSince], null, Parts.Text(since, 13, brush: P.SecondaryText)) : null);
 
@@ -504,7 +505,7 @@ internal sealed class SettingsScreen : Screen
         var add = Parts.Button(T[TextKeys.AddDevice], P);
         var remove = Parts.Button(T[TextKeys.SignOutDevice], P, quiet: true);
         add.IsEnabled = remove.IsEnabled = false;
-        yield return rows.Group(T[TextKeys.ManageDevices],
+        yield return rows.Group(null,
             rows.Row(T[TextKeys.ManageDevices], T[TextKeys.ManageDevicesLater], Parts.Stack(8, Orientation.Horizontal, add, remove)));
     }
 
@@ -515,10 +516,7 @@ internal sealed class SettingsScreen : Screen
         line.Padding = new Thickness(0, header ? 10 : 9, 0, header ? 8 : 9);
         var size = header ? 12 : 13;
         var brush = header ? P.TertiaryText : P.Text;
-        var first = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (dot is not null) first.Children.Add(Parts.Dot(dot));
-        first.Children.Add(header ? Parts.Text(name, size, FontWeights.Medium, brush) : Parts.Mono(name, size, brush));
-        line.Children.Add(first);
+        line.Children.Add(Parts.Dotted(dot, header ? Parts.Text(name, size, FontWeights.Medium, brush) : Parts.Mono(name, size, brush)));
         line.Children.Add(Parts.Text(role, size, header ? FontWeights.Medium : null, header ? brush : P.SecondaryText).At(1));
         line.Children.Add(Parts.Text(version, size, header ? FontWeights.Medium : null, header ? brush : P.SecondaryText).At(2));
         line.Children.Add(Parts.Text(seen, size, header ? FontWeights.Medium : null, header ? brush : P.SecondaryText).At(3));
@@ -540,7 +538,7 @@ internal sealed class SettingsScreen : Screen
             catch (BackendException e)
             {
                 toggle!.IsOn = !on;
-                row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], e.Message));
+                row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
             }
         });
         row = rows.Row(string.Format(T.Culture, T[TextKeys.AutoWake], device.Name), null, toggle);
@@ -555,7 +553,7 @@ internal sealed class SettingsScreen : Screen
         // A build adds "+<commit>"; the version alone is enough here.
         version = version.Split('+')[0];
         var folder = Path.GetDirectoryName(SettingsStore.DefaultPath())!;
-        var open = Parts.Button(T[TextKeys.OpenLogFolder], P, glyph: Glyphs.Folder);
+        var open = Parts.Button(T[TextKeys.OpenFolder], P, glyph: Glyphs.Folder);
         open.Click += (_, _) =>
         {
             try
@@ -573,7 +571,7 @@ internal sealed class SettingsScreen : Screen
         yield return rows.Group(null,
             rows.Row(T[TextKeys.AppVersion], null, Parts.Mono(version, 13, P.SecondaryText)),
             rows.Row(T[TextKeys.AgentVersionLabel], null, Parts.Mono(state.ThisDevice?.AgentVersion ?? T[TextKeys.Unknown], 13, P.SecondaryText)),
-            rows.Row(T[TextKeys.OpenLogFolder], null, open),
+            rows.Row(T[TextKeys.Logs], null, open),
             rows.Row(T[TextKeys.Help], null, help));
     }
 }

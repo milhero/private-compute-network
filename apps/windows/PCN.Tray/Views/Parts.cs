@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using PCN.Core.Design;
+using PCN.Core.Display;
 using Windows.UI.Text;
 
 namespace PCN.Tray.Views;
@@ -42,6 +43,13 @@ internal static class Parts
         // Figures line up in columns and do not jump while a clock runs.
         Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
         if (brush is not null) block.Foreground = brush;
+        // A shortened text shows in full when pointed at, unless it already has a tooltip of its own.
+        block.IsTextTrimmedChanged += (sender, _) =>
+        {
+            var current = ToolTipService.GetToolTip(sender) as string;
+            if (sender.IsTextTrimmed) { if (current is null) ToolTipService.SetToolTip(sender, sender.Text); }
+            else if (current == sender.Text) ToolTipService.SetToolTip(sender, null);
+        };
         return block;
     }
 
@@ -113,6 +121,8 @@ internal static class Parts
         else if (quiet) Paint(button, palette.Clear, palette.Hover, palette.Selection, foreground);
         else Paint(button, palette.Selection, palette.Hover, palette.Line, foreground);
         AutomationProperties.SetName(button, text);
+        // The colours above are set by hand, so a button that cannot be used fades instead.
+        button.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => content.Opacity = button.IsEnabled ? 1 : 0.4);
         return button;
     }
 
@@ -168,6 +178,16 @@ internal static class Parts
         };
         AutomationProperties.SetName(toggle, name);
         return toggle;
+    }
+
+    /// <summary>A coloured dot before a text that may be shortened, such as a long device name.</summary>
+    public static Grid Dotted(Brush? dot, TextBlock text, double spacing = 8)
+    {
+        var grid = Columns(Auto, Star);
+        grid.ColumnSpacing = dot is null ? 0 : spacing;
+        if (dot is not null) grid.Children.Add(Dot(dot));
+        grid.Children.Add(text.At(1));
+        return grid;
     }
 
     public static Grid Columns(params GridLength[] widths)
@@ -263,5 +283,44 @@ internal sealed class Segmented : Grid
             AutomationProperties.SetItemStatus(button, on ? "selected" : "");
         }
         if (raise) SelectionChanged?.Invoke(this, index);
+    }
+}
+
+/// <summary>
+/// A name and a quieter detail side by side, such as a job and its project. When both do not fit,
+/// the detail keeps up to a third of the width and both end in an ellipsis instead of being cut off.
+/// </summary>
+internal sealed class NameLine : Panel
+{
+    private double first, second;
+
+    public NameLine(UIElement name, UIElement? detail = null, double spacing = 8)
+    {
+        Spacing = spacing;
+        Children.Add(name);
+        if (detail is not null) Children.Add(detail);
+    }
+
+    public double Spacing { get; }
+
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
+    {
+        var free = new Windows.Foundation.Size(double.PositiveInfinity, available.Height);
+        foreach (var child in Children) child.Measure(free);
+        var name = Children[0].DesiredSize.Width;
+        var detail = Children.Count > 1 ? Children[1].DesiredSize.Width : 0;
+        (first, second) = NameSplit.Of(available.Width, name, detail, Spacing);
+        Children[0].Measure(new Windows.Foundation.Size(first, available.Height));
+        if (Children.Count > 1) Children[1].Measure(new Windows.Foundation.Size(second, available.Height));
+        var height = Children.Max(c => c.DesiredSize.Height);
+        return new Windows.Foundation.Size(first + (second > 0 ? Spacing + second : 0), height);
+    }
+
+    protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size final)
+    {
+        (first, second) = NameSplit.Of(final.Width, Children[0].DesiredSize.Width, Children.Count > 1 ? Children[1].DesiredSize.Width : 0, Spacing);
+        Children[0].Arrange(new Windows.Foundation.Rect(0, 0, first, final.Height));
+        if (Children.Count > 1) Children[1].Arrange(new Windows.Foundation.Rect(first + Spacing, 0, second, final.Height));
+        return final;
     }
 }

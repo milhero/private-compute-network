@@ -87,4 +87,15 @@ public class LocalApiConfigTests
         string? Empty(string name) => name == LocalApiConfig.ConfigDirVariable ? "" : Env(name);
         Assert.Equal(Path.Combine(root, "Private Compute Network", "config"), LocalApiConfig.DefaultDirectory(Empty));
     }
+
+    [Fact]
+    public void OneCopyPerAgent()
+    {
+        Assert.Equal("PrivateComputeNetwork.Tray", LocalApiConfig.InstanceKey(null));
+        Assert.Equal("PrivateComputeNetwork.Tray", LocalApiConfig.InstanceKey(""));
+        var other = LocalApiConfig.InstanceKey(@"C:\pcn-mock\config");
+        Assert.StartsWith("PrivateComputeNetwork.Tray.", other);
+        Assert.Equal(other, LocalApiConfig.InstanceKey(@"c:\PCN-MOCK\config"));
+        Assert.NotEqual(other, LocalApiConfig.InstanceKey(@"C:\pcn-mock\other"));
+    }
 }

@@ -922,4 +922,40 @@
   <data name="Unknown" xml:space="preserve">
     <value>unknown</value>
   </data>
+  <data name="Hub_Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Logs" xml:space="preserve">
+    <value>Logs</value>
+  </data>
+  <data name="OpenFolder" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="Kpi_NoneFinished" xml:space="preserve">
+    <value>none finished yet</value>
+  </data>
+  <data name="Load_HubUnreachable" xml:space="preserve">
+    <value>The hub can't be reached right now.</value>
+  </data>
+  <data name="Load_AgentUnreachable" xml:space="preserve">
+    <value>The pcn agent on this PC isn't answering.</value>
+  </data>
+  <data name="Load_Unauthorized" xml:space="preserve">
+    <value>The agent on this PC turned the app away.</value>
+  </data>
+  <data name="Load_Unavailable" xml:space="preserve">
+    <value>This agent version can't do this yet.</value>
+  </data>
+  <data name="Load_Server" xml:space="preserve">
+    <value>The agent reports an error ({0}).</value>
+  </data>
+  <data name="Load_Invalid" xml:space="preserve">
+    <value>The agent's answer could not be read.</value>
+  </data>
+  <data name="Load_Refused" xml:space="preserve">
+    <value>The agent did not accept this value.</value>
+  </data>
+  <data name="Devices_WithoutHub" xml:space="preserve">
+    <value>Shown again once the hub can be reached.</value>
+  </data>
 </root>

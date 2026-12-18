@@ -107,23 +107,19 @@ internal abstract class Screen : Grid
     }
 
     /// <summary>Runs a load on the UI thread and hands the result or the error to the page.</summary>
-    protected async void Load<T>(Func<Task<T>> load, Action<T> show, Action<string> fail)
+    protected async void Load<TValue>(Func<Task<TValue>> load, Action<TValue> show, Action<string> fail)
     {
         try
         {
             var value = await load();
             show(value);
         }
-        catch (BackendException e)
-        {
-            fail(e.Message);
-        }
         catch (OperationCanceledException)
         {
         }
-        catch (Exception e) when (e is HttpRequestException or IOException)
+        catch (Exception e) when (e is BackendException or HttpRequestException or IOException)
         {
-            fail(e.Message);
+            fail(T.LoadProblem(e));
         }
     }
 
@@ -170,7 +166,7 @@ internal abstract class Screen : Grid
             {
                 XamlRoot = XamlRoot,
                 RequestedTheme = ask.RequestedTheme,
-                Title = string.Format(T.Culture, T[TextKeys.CancelJobFailed], e.Message),
+                Title = string.Format(T.Culture, T[TextKeys.CancelJobFailed], T.LoadProblem(e)),
                 CloseButtonText = T[TextKeys.LogClose],
             }.ShowAsync();
         }

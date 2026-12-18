@@ -128,7 +128,7 @@ internal sealed class OverviewScreen : Screen
         var success = model.Success;
         cards.Add(Figure(T[TextKeys.KpiSucceeded],
             success.Counted == 0 ? "–" : string.Format(T.Culture, T[TextKeys.KpiSucceededOf], success.Succeeded, success.Counted),
-            success.Counted == 0 ? T[TextKeys.KpiNoJobs]
+            success.Counted == 0 ? T[model.Jobs.Count > 0 ? TextKeys.KpiNoneFinished : TextKeys.KpiNoJobs]
                 : success.Failed == 0 ? T[TextKeys.KpiNoneFailed]
                 : string.Format(T.Culture, T[TextKeys.KpiFailed], success.Failed),
             success.Failed > 0 ? P.Failure : null));
@@ -206,10 +206,8 @@ internal sealed class OverviewScreen : Screen
         device.Children.Add(Parts.Dot(P.Device(r.Color, job.Device ?? "")));
         device.Children.Add(Parts.Mono(job.Device ?? "", 12.5, P.SecondaryText));
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        name.Children.Add(Parts.Mono(Texts.JobTitle(job), 16, P.Text, FontWeights.SemiBold));
-        if (job.Spec.Project.Length > 0)
-            name.Children.Add(Parts.Text(string.Format(T.Culture, T[TextKeys.ForProject], job.Spec.Project), 13, brush: P.SecondaryText));
+        var name = new NameLine(Parts.Mono(Texts.JobTitle(job), 16, P.Text, FontWeights.SemiBold),
+            job.Spec.Project.Length > 0 ? Parts.Text(string.Format(T.Culture, T[TextKeys.ForProject], job.Spec.Project), 13, brush: P.SecondaryText) : null);
 
         var progress = Parts.Columns(Parts.Star, Parts.Auto);
         progress.ColumnSpacing = 12;
@@ -248,12 +246,12 @@ internal sealed class OverviewScreen : Screen
 
     private Button CompactRow(Job job, Microsoft.UI.Xaml.Media.Brush dot, string detail, string trailing, out TextBlock note)
     {
-        var row = Parts.Columns(Parts.Auto, Parts.Auto, Parts.Star, Parts.Auto);
+        var row = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
         row.ColumnSpacing = 10;
         row.Children.Add(Parts.Dot(dot).At(0));
-        row.Children.Add(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text).At(1));
-        row.Children.Add(Parts.Text(detail, 12.5, brush: P.SecondaryText).At(2));
-        note = Parts.Text(trailing, 12, brush: P.TertiaryText).At(3);
+        row.Children.Add(new NameLine(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text),
+            detail.Length > 0 ? Parts.Text(detail, 12.5, brush: P.SecondaryText) : null, 10).At(1));
+        note = Parts.Text(trailing, 12, brush: P.TertiaryText).At(2);
         note.MaxWidth = 220;
         ToolTipService.SetToolTip(note, trailing.Length > 0 ? trailing : null);
         row.Children.Add(note);

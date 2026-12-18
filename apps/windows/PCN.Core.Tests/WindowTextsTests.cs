@@ -1,5 +1,6 @@
 using System.Globalization;
 using PCN.Core.Display;
+using PCN.Core.LocalApi;
 using PCN.Core.Models;
 using PCN.Core.State;
 
@@ -65,5 +66,22 @@ public class WindowTextsTests
     {
         var t = new DateTimeOffset(2026, 12, 18, 13, 32, 0, TimeSpan.Zero);
         Assert.Equal("18.12.2026 14:32", For("de-DE").DateAndTime(t));
+    }
+
+    [Fact]
+    public void LoadProblemsAreToldInPlainWords()
+    {
+        var de = For("de-DE");
+        Assert.Equal("Der Hub ist gerade nicht erreichbar.",
+            de.LoadProblem(BackendException.FromStatus(502, "{\"code\":\"hub_unreachable\",\"message\":\"no route\"}"u8.ToArray())));
+        Assert.Equal("Der pcn-Agent auf diesem PC antwortet nicht.",
+            de.LoadProblem(new BackendException(BackendErrorKind.AgentUnreachable, "refused")));
+        Assert.Equal("Der pcn-Agent auf diesem PC antwortet nicht.", de.LoadProblem(new HttpRequestException("refused")));
+        Assert.Equal("Der Agent meldet einen Fehler (500).",
+            de.LoadProblem(BackendException.FromStatus(500, "{\"code\":\"internal\",\"message\":\"boom\"}"u8.ToArray())));
+        Assert.Equal("Der Agent hat den Wert nicht angenommen.",
+            de.LoadProblem(BackendException.FromStatus(400, "{\"code\":\"bad_request\",\"message\":\"settings out of bounds\",\"fields\":{\"limits.cpus\":\"must be from 1 to 12\"}}"u8.ToArray())));
+        Assert.Equal("This agent version can't do this yet.",
+            For("en-US").LoadProblem(BackendException.FromStatus(404, ReadOnlyMemory<byte>.Empty)));
     }
 }

@@ -329,4 +329,16 @@ public static class TextKeys
     public const string HelpDetail = "Help_Detail";
     public const string WakeDevice = "WakeDevice";
     public const string Unknown = "Unknown";
+    public const string HubStatus = "Hub_Status";
+    public const string Logs = "Logs";
+    public const string OpenFolder = "OpenFolder";
+    public const string KpiNoneFinished = "Kpi_NoneFinished";
+    public const string LoadHubUnreachable = "Load_HubUnreachable";
+    public const string LoadAgentUnreachable = "Load_AgentUnreachable";
+    public const string LoadUnauthorized = "Load_Unauthorized";
+    public const string LoadUnavailable = "Load_Unavailable";
+    public const string LoadServer = "Load_Server";
+    public const string LoadInvalid = "Load_Invalid";
+    public const string LoadRefused = "Load_Refused";
+    public const string DevicesWithoutHub = "Devices_WithoutHub";
 }

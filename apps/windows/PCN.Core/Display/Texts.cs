@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using PCN.Core.LocalApi;
 using PCN.Core.Models;
 using PCN.Core.State;
 using K = PCN.Core.Display.TextKeys;
@@ -203,7 +204,16 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     public string OfCores(int value, int cores) => Format(K.OfCores, value, cores);
 
     /// <summary>"8 GB of 24 GB", inside WSL "8 GB of 24 GB for WSL".</summary>
-    public string OfMemory(long value, long total, bool wsl) => Format(wsl ? K.OfMemoryWsl : K.OfMemory, Bytes(value), Bytes(total));
+    /// <remarks>
+    /// The total is rounded up to whole gigabytes: WSL and the firmware keep back a few hundred
+    /// megabytes, and the amount people set and know is the round one.
+    /// </remarks>
+    public string OfMemory(long value, long total, bool wsl)
+    {
+        const long gib = 1L << 30;
+        var whole = total >= 4 * gib ? (total + gib - 1) / gib * gib : total;
+        return Format(wsl ? K.OfMemoryWsl : K.OfMemory, Bytes(value), Bytes(whole));
+    }
 
     public string ModeName(WhileActive mode) => this["Mode_" + mode];
 
@@ -211,6 +221,19 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
 
     /// <summary>The name of an accent or device colour; the token name if none is known.</summary>
     public string ColorName(string color) => strings.Get("Color_" + color) is var name && name != "Color_" + color ? name : color;
+
+    /// <summary>Why a page could not load, in words for the person in front of it.</summary>
+    public string LoadProblem(Exception error) => error switch
+    {
+        BackendException { Kind: BackendErrorKind.HubUnreachable } => this[TextKeys.LoadHubUnreachable],
+        BackendException { Kind: BackendErrorKind.AgentUnreachable or BackendErrorKind.NotConfigured } => this[TextKeys.LoadAgentUnreachable],
+        BackendException { Kind: BackendErrorKind.Unauthorized } => this[TextKeys.LoadUnauthorized],
+        BackendException { Kind: BackendErrorKind.Unavailable } => this[TextKeys.LoadUnavailable],
+        BackendException { Kind: BackendErrorKind.InvalidResponse } => this[TextKeys.LoadInvalid],
+        BackendException { Status: 400 } => this[TextKeys.LoadRefused],
+        BackendException e => string.Format(Culture, this[TextKeys.LoadServer], e.Status?.ToString(Culture) ?? e.Code ?? "?"),
+        _ => this[TextKeys.LoadAgentUnreachable],
+    };
 
     /// <summary>"+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".</summary>
     public string Delta(int delta, Period period)

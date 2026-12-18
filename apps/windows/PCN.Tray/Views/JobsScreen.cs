@@ -83,9 +83,8 @@ internal sealed class JobsScreen : Screen
         row.ColumnSpacing = 14;
         row.Padding = new Thickness(0, 8, 0, 8);
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        name.Children.Add(Parts.Mono(Texts.JobTitle(job), 13, P.Text, FontWeights.SemiBold));
-        if (job.Spec.Project.Length > 0) name.Children.Add(Parts.Text(job.Spec.Project, 12.5, brush: P.SecondaryText));
+        var name = new NameLine(Parts.Mono(Texts.JobTitle(job), 13, P.Text, FontWeights.SemiBold),
+            job.Spec.Project.Length > 0 ? Parts.Text(job.Spec.Project, 12.5, brush: P.SecondaryText) : null);
         var text = new StackPanel { Spacing = 2 };
         text.Children.Add(name);
         var detail = job.State == JobState.Queued

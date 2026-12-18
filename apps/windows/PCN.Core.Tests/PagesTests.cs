@@ -122,6 +122,15 @@ public class OverviewTests
     }
 
     [Fact]
+    public void SavedIsHiddenWhenNothingWasSaved()
+    {
+        var none = new Stats { Saved = new SavedTime("vps", 4, TimeSpan.Zero) };
+        Assert.Null(Overview.Build(none, new Stats(), [], Devices, Make.Now).Saved);
+        var slower = new Stats { Saved = new SavedTime("vps", 4, TimeSpan.FromMinutes(-3)) };
+        Assert.Null(Overview.Build(slower, new Stats(), [], Devices, Make.Now).Saved);
+    }
+
+    [Fact]
     public void ChartStacksComputeByDevice()
     {
         var stats = WireFormat.ParseStats(Fixture.Bytes("stats.json"));

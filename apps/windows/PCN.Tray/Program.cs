@@ -1,6 +1,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using PCN.Core.LocalApi;
 using PCN.Core.Settings;
 using PCN.Tray.Services;
 
@@ -12,15 +13,13 @@ namespace PCN.Tray;
 /// </summary>
 public static class Program
 {
-    private const string InstanceKey = "PrivateComputeNetwork.Tray";
-
     [STAThread]
     private static int Main(string[] args)
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        var main = AppInstance.FindOrRegisterForKey(InstanceKey);
+        var main = AppInstance.FindOrRegisterForKey(LocalApiConfig.InstanceKey(Environment.GetEnvironmentVariable(LocalApiConfig.ConfigDirVariable)));
         if (!main.IsCurrent)
         {
             // Started at sign-in while already running: nothing to do.

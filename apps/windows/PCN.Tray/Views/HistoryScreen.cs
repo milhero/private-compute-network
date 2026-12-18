@@ -23,6 +23,7 @@ internal sealed class HistoryScreen : Screen
     private readonly ComboBox state = new() { MinWidth = 140 };
     private readonly ComboBox range = new() { MinWidth = 140 };
     private readonly CalendarDatePicker day = new();
+    private readonly TextBlock dayTitle;
     private readonly StackPanel timeline = new() { Spacing = 14 };
     private readonly StackPanel table = new();
     private readonly Button more;
@@ -66,7 +67,10 @@ internal sealed class HistoryScreen : Screen
 
         var filters = Parts.Stack(10, Orientation.Horizontal, project, device, state, range);
         var timelineHeader = Parts.Columns(Parts.Star, Parts.Auto);
-        timelineHeader.Children.Add(Parts.Text(T[TextKeys.TimelineHint], 12, brush: P.TertiaryText));
+        dayTitle = Parts.Text("", 13, FontWeights.Medium, P.SecondaryText);
+        var titles = Parts.Stack(10, Orientation.Horizontal, dayTitle, Parts.Text(T[TextKeys.TimelineHint], 12, brush: P.TertiaryText));
+        titles.VerticalAlignment = VerticalAlignment.Center;
+        timelineHeader.Children.Add(titles);
         timelineHeader.Children.Add(day.At(1));
         var timelineCard = Parts.Card(P, Parts.Stack(12, Orientation.Vertical, timelineHeader, timeline));
 
@@ -186,6 +190,7 @@ internal sealed class HistoryScreen : Screen
     private void LoadDay()
     {
         var date = (day.Date ?? DateTimeOffset.Now).Date;
+        dayTitle.Text = date == DateTime.Today ? T[TextKeys.TimelineToday] : string.Format(T.Culture, T[TextKeys.TimelineDay], date.ToString("d", T.Culture));
         var from = Zones.Instant(date, Ctx.Data.Zone);
         var to = Zones.Instant(date.AddDays(1), Ctx.Data.Zone);
         Load(() => Ctx.Data.JobsAsync(new JobQuery { Since = from, Until = to, Limit = 1000 }),

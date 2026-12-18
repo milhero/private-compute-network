@@ -16,6 +16,18 @@ public sealed record LocalApiConfig(Uri Url, string Token)
     public const string ConfigDirVariable = "PCN_CONFIG_DIR";
 
     /// <summary>
+    /// The key that keeps the app to one copy. A copy pointed at another agent through
+    /// <c>PCN_CONFIG_DIR</c> gets a key of its own, so it can run beside the usual one.
+    /// </summary>
+    public static string InstanceKey(string? configDir)
+    {
+        const string key = "PrivateComputeNetwork.Tray";
+        if (string.IsNullOrEmpty(configDir)) return key;
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configDir.ToUpperInvariant()));
+        return key + "." + Convert.ToHexString(hash, 0, 6);
+    }
+
+    /// <summary>
     /// <c>%LOCALAPPDATA%\Private Compute Network\config</c>, or the folder in <c>PCN_CONFIG_DIR</c>.
     /// </summary>
     public static string DefaultDirectory(Func<string, string?>? environment = null)
