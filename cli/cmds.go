@@ -305,7 +305,7 @@ func (a *App) toolboxCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(a.Out, "published %s for %s (%s)\n", t.Image(), t.Arch, api.Bytes(size))
+			fmt.Fprintf(a.Out, "published %s for %s (%s)\n", t.Image(), t.Arch, api.Bytes(size).Human())
 			return nil
 		},
 	}, &cobra.Command{
