@@ -8,8 +8,8 @@ Run in an elevated PowerShell. Safe to run again. The agent itself is installed 
 deploy/linux/install-agent.sh (see docs/setup.md); systemd must be enabled in that distribution
 so the agent starts with it.
 
-The scheduled task runs as your Windows user whether or not you are signed in, so Windows asks
-for your password once to store it with the task.
+The scheduled task runs as your Windows user whether or not you are signed in. It uses the S4U
+logon, so no password is stored; WSL needs no network credentials of yours.
 
 .PARAMETER Distro
 The WSL2 distribution that runs Docker and pcn-agent.
@@ -50,17 +50,17 @@ if ($agent.Trim() -ne "yes") {
 #    the virtual machine; systemd inside it starts Docker and pcn-agent.
 $taskName = "pcn WSL at boot"
 if (-not $SkipTask) {
-    $user = "$env:USERDOMAIN\$env:USERNAME"
+    # The account as Windows names it; USERDOMAIN reads WORKGROUP in an SSH session.
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wsl.exe" -Argument "-d $Distro --exec sleep infinity"
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-    $cred = Get-Credential -UserName $user -Message "Your Windows password, stored with the task '$taskName' so WSL starts before you sign in"
-    $plain = $cred.GetNetworkCredential().Password
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
-        -User $user -Password $plain -RunLevel Limited -Force | Out-Null
-    $plain = $null
-    Write-Host "Task '$taskName' registered: starts $Distro at boot."
+        -Principal $principal -Force | Out-Null
+    if ((Get-ScheduledTask -TaskName $taskName).State -ne "Running") { Start-ScheduledTask -TaskName $taskName }
+    Write-Host "Task '$taskName' registered: starts $Distro at boot.""
 }
 
 # 2b. The desktop app reads the agent's local API address and token from your Windows folder.
