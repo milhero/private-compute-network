@@ -117,21 +117,30 @@ func TestShutdownOnlyWhenNobodyIsSignedIn(t *testing.T) {
 	st.SetWake("pc", api.WakeSettings{MAC: &mac})
 	st.MarkWoken("pc")
 	st.AskShutdown("pc")
-	time.Sleep(time.Second)
+	// The user signed in, so the hub no longer counts the PC as woken by it. Waiting for that
+	// rather than a fixed time keeps the test steady on a busy machine.
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if d, _ := st.Device("pc"); !d.Wake.ByHub {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if d, _ := st.Device("pc"); d.Wake.ByHub {
+		t.Fatal("hub still thinks it owns the PC")
+	}
+	// A heartbeat that carried the request has come and gone without a shutdown.
+	time.Sleep(500 * time.Millisecond)
 	mu.Lock()
 	n := len(calls)
 	mu.Unlock()
 	if n != 0 {
 		t.Fatal("shut down while someone is signed in")
 	}
-	// The user signed in, so the hub no longer counts the PC as woken by it.
-	if d, _ := st.Device("pc"); d.Wake.ByHub {
-		t.Fatal("hub still thinks it owns the PC")
-	}
 	game.signedIn.Store(false)
 	st.MarkWoken("pc")
 	st.AskShutdown("pc")
-	deadline := time.Now().Add(5 * time.Second)
+	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
 		n = len(calls)

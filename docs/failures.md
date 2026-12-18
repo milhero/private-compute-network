@@ -15,8 +15,10 @@ started at most 3 times, then it ends as `lost`.
   of the start loses its job as usual. Test: `TestHubRestartKeepsRunningJobs`.
 - **`pcn run --wait` on the server** runs the job there instead and records it for the hub
   (`built here, not signed` in `pcn verify`). `--no-fallback` exits with 125 instead, for scripts
-  with their own fallback. Tests: `TestRunFallsBackWhenHubDown`, `TestWaitFallsBackAfterHubLoss`,
-  `TestNoFallbackExits125`.
+  with their own fallback. If the hub took the job but its answer was lost, the hub cancels its
+  copy as soon as it hears of the local run; each part is sent with a key for that. Tests:
+  `TestRunFallsBackWhenHubDown`, `TestWaitFallsBackAfterHubLoss`, `TestNoFallbackExits125`,
+  `TestRepeatedSubmitAndLocalReplacement`, `TestSpoolSentOnceAndClaimsExpire`.
 
 ## A device loses power in the middle of a job
 
