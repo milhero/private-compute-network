@@ -123,4 +123,33 @@ public static class TextKeys
     public const string AgoHours = "Ago_Hours";
     public const string AgoYesterday = "Ago_Yesterday";
     public const string AgoDays = "Ago_Days";
+
+    // Reason codes (see docs/api.md, "Reason codes"); placeholders have names.
+    public const string CodeGaming = "Code_gaming";
+    public const string CodeProcess = "Code_process";
+    public const string CodeGpuBusy = "Code_gpu_busy";
+    public const string CodeDiskLow = "Code_disk_low";
+    public const string CodeRuntimeDown = "Code_runtime_down";
+    public const string CodeInUse = "Code_in_use";
+    public const string CodePinnedElsewhere = "Code_pinned_elsewhere";
+    public const string CodeWrongProject = "Code_wrong_project";
+    public const string CodeAvoided = "Code_avoided";
+    public const string CodeOffline = "Code_offline";
+    public const string CodePaused = "Code_paused";
+    public const string CodeShuttingDown = "Code_shutting_down";
+    public const string CodeArch = "Code_arch";
+    public const string CodeVpsOnly = "Code_vps_only";
+    public const string CodeAwayFromHome = "Code_away_from_home";
+    public const string CodeNotIsolated = "Code_not_isolated";
+    public const string CodeNoGpu = "Code_no_gpu";
+    public const string CodeBusy = "Code_busy";
+    public const string CodeTooFewCpus = "Code_too_few_cpus";
+    public const string CodeTooLittleMemory = "Code_too_little_memory";
+    public const string CodeNoDevice = "Code_no_device";
+    public const string CodeRunsHereOne = "Code_runs_here_one";
+    public const string CodeRunsHere = "Code_runs_here";
+    public const string CodeRunsElsewhereOne = "Code_runs_elsewhere_one";
+    public const string CodeRunsElsewhere = "Code_runs_elsewhere";
+    public const string CodeNoHistory = "Code_no_history";
+    public const string CodeBusyPercent = "Code_busy_percent";
 }

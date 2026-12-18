@@ -310,4 +310,85 @@
   <data name="Ago_Days" xml:space="preserve">
     <value>{0} days ago</value>
   </data>
+  <data name="Code_gaming" xml:space="preserve">
+    <value>Gaming</value>
+  </data>
+  <data name="Code_process" xml:space="preserve">
+    <value>{name} running</value>
+  </data>
+  <data name="Code_gpu_busy" xml:space="preserve">
+    <value>GPU busy ({percent} %)</value>
+  </data>
+  <data name="Code_disk_low" xml:space="preserve">
+    <value>Disk almost full ({free} free, needs {need})</value>
+  </data>
+  <data name="Code_runtime_down" xml:space="preserve">
+    <value>{runtime} is not running</value>
+  </data>
+  <data name="Code_in_use" xml:space="preserve">
+    <value>In use</value>
+  </data>
+  <data name="Code_pinned_elsewhere" xml:space="preserve">
+    <value>Pinned to another device</value>
+  </data>
+  <data name="Code_wrong_project" xml:space="preserve">
+    <value>Not for this project</value>
+  </data>
+  <data name="Code_avoided" xml:space="preserve">
+    <value>Avoided by the job</value>
+  </data>
+  <data name="Code_offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="Code_paused" xml:space="preserve">
+    <value>Paused</value>
+  </data>
+  <data name="Code_shutting_down" xml:space="preserve">
+    <value>Shutting down</value>
+  </data>
+  <data name="Code_arch" xml:space="preserve">
+    <value>Wrong architecture</value>
+  </data>
+  <data name="Code_vps_only" xml:space="preserve">
+    <value>Only for the server</value>
+  </data>
+  <data name="Code_away_from_home" xml:space="preserve">
+    <value>Not at home</value>
+  </data>
+  <data name="Code_not_isolated" xml:space="preserve">
+    <value>Isolation not verified</value>
+  </data>
+  <data name="Code_no_gpu" xml:space="preserve">
+    <value>No GPU</value>
+  </data>
+  <data name="Code_busy" xml:space="preserve">
+    <value>All devices busy</value>
+  </data>
+  <data name="Code_too_few_cpus" xml:space="preserve">
+    <value>Too few CPUs</value>
+  </data>
+  <data name="Code_too_little_memory" xml:space="preserve">
+    <value>Too little memory</value>
+  </data>
+  <data name="Code_no_device" xml:space="preserve">
+    <value>No device runs jobs yet</value>
+  </data>
+  <data name="Code_runs_here_one" xml:space="preserve">
+    <value>1 run here</value>
+  </data>
+  <data name="Code_runs_here" xml:space="preserve">
+    <value>{runs} runs here</value>
+  </data>
+  <data name="Code_runs_elsewhere_one" xml:space="preserve">
+    <value>1 run elsewhere, scaled by benchmark</value>
+  </data>
+  <data name="Code_runs_elsewhere" xml:space="preserve">
+    <value>{runs} runs elsewhere, scaled by benchmark</value>
+  </data>
+  <data name="Code_no_history" xml:space="preserve">
+    <value>No runs yet, default for {kind}</value>
+  </data>
+  <data name="Code_busy_percent" xml:space="preserve">
+    <value>{text}, {percent} % busy</value>
+  </data>
 </root>

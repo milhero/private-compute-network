@@ -292,6 +292,54 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         return text.Length == 0 ? text : char.ToUpper(text[0], Culture) + text[1..];
     }
 
+    /// <summary>
+    /// A reason the hub sent as a code, in the app's language. A code this version does not
+    /// know shows the hub's text instead, as <see cref="Reason(string?)"/> would.
+    /// </summary>
+    public string Reason(Models.Reason? reason, string? fallback)
+    {
+        if (reason is null) return Reason(fallback);
+        string? Arg(string name) => reason.Arg(name);
+        string? text = reason.Code switch
+        {
+            "other" => Reason(Arg("text") ?? fallback),
+            "process" or "gpu_busy" or "runtime_down" => Named("Code_" + reason.Code, reason.Args),
+            "disk_low" => Named(K.CodeDiskLow, new Dictionary<string, string>
+            {
+                ["free"] = HumanBytes(Arg("free")),
+                ["need"] = HumanBytes(Arg("need")),
+            }),
+            "runs_here" or "runs_elsewhere" => Named(Arg("runs") == "1" ? $"Code_{reason.Code}_one" : "Code_" + reason.Code, reason.Args),
+            "no_history" => Named(K.CodeNoHistory, reason.Args),
+            _ => strings.Get("Code_" + reason.Code) is var plain && plain != "Code_" + reason.Code ? plain : null,
+        };
+        if (text is null) return Reason(fallback ?? reason.Code);
+        if (reason.Code is "runs_here" or "runs_elsewhere" or "no_history" && Arg("busy_percent") is { } busy)
+            text = Named(K.CodeBusyPercent, new Dictionary<string, string> { ["text"] = text, ["percent"] = busy });
+        return text;
+    }
+
+    /// <summary>Fills <c>{name}</c> placeholders; an argument the text does not use is ignored.</summary>
+    private string Named(string key, IReadOnlyDictionary<string, string> args) =>
+        NamedPlaceholder().Replace(strings.Get(key), m => args.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+
+    [GeneratedRegex(@"\{([a-z_]+)\}", RegexOptions.CultureInvariant)]
+    private static partial Regex NamedPlaceholder();
+
+    /// <summary>A size the hub wrote as "4.0 GiB" in this app's units and number format; unreadable sizes stay as sent.</summary>
+    private string HumanBytes(string? text)
+    {
+        if (text is null) return "";
+        var m = HubBytes().Match(text);
+        if (!m.Success) return text;
+        var value = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+        var scale = m.Groups[2].Value switch { "GiB" => 1L << 30, "MiB" => 1L << 20, _ => 1L };
+        return Bytes((long)(value * scale));
+    }
+
+    [GeneratedRegex(@"^(\d+(?:\.\d+)?) (GiB|MiB|B)$", RegexOptions.CultureInvariant)]
+    private static partial Regex HubBytes();
+
     [GeneratedRegex(@"^GPU busy \((\d{1,3}) ?%\)$", RegexOptions.CultureInvariant)]
     private static partial Regex GpuBusy();
 

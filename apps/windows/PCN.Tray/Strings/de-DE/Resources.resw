@@ -310,4 +310,85 @@
   <data name="Ago_Days" xml:space="preserve">
     <value>vor {0} Tagen</value>
   </data>
+  <data name="Code_gaming" xml:space="preserve">
+    <value>Spiel läuft</value>
+  </data>
+  <data name="Code_process" xml:space="preserve">
+    <value>{name} läuft</value>
+  </data>
+  <data name="Code_gpu_busy" xml:space="preserve">
+    <value>Grafikkarte ausgelastet ({percent} %)</value>
+  </data>
+  <data name="Code_disk_low" xml:space="preserve">
+    <value>Speicher fast voll ({free} frei, braucht {need})</value>
+  </data>
+  <data name="Code_runtime_down" xml:space="preserve">
+    <value>{runtime} läuft nicht</value>
+  </data>
+  <data name="Code_in_use" xml:space="preserve">
+    <value>Wird benutzt</value>
+  </data>
+  <data name="Code_pinned_elsewhere" xml:space="preserve">
+    <value>An ein anderes Gerät gebunden</value>
+  </data>
+  <data name="Code_wrong_project" xml:space="preserve">
+    <value>Nicht für dieses Projekt</value>
+  </data>
+  <data name="Code_avoided" xml:space="preserve">
+    <value>Vom Job ausgeschlossen</value>
+  </data>
+  <data name="Code_offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="Code_paused" xml:space="preserve">
+    <value>Pausiert</value>
+  </data>
+  <data name="Code_shutting_down" xml:space="preserve">
+    <value>Fährt herunter</value>
+  </data>
+  <data name="Code_arch" xml:space="preserve">
+    <value>Falsche Architektur</value>
+  </data>
+  <data name="Code_vps_only" xml:space="preserve">
+    <value>Nur für den Server</value>
+  </data>
+  <data name="Code_away_from_home" xml:space="preserve">
+    <value>Nicht zu Hause</value>
+  </data>
+  <data name="Code_not_isolated" xml:space="preserve">
+    <value>Isolation nicht geprüft</value>
+  </data>
+  <data name="Code_no_gpu" xml:space="preserve">
+    <value>Keine Grafikkarte</value>
+  </data>
+  <data name="Code_busy" xml:space="preserve">
+    <value>Alle Geräte ausgelastet</value>
+  </data>
+  <data name="Code_too_few_cpus" xml:space="preserve">
+    <value>Zu wenige Kerne</value>
+  </data>
+  <data name="Code_too_little_memory" xml:space="preserve">
+    <value>Zu wenig Arbeitsspeicher</value>
+  </data>
+  <data name="Code_no_device" xml:space="preserve">
+    <value>Noch kein Gerät rechnet</value>
+  </data>
+  <data name="Code_runs_here_one" xml:space="preserve">
+    <value>1 Lauf hier</value>
+  </data>
+  <data name="Code_runs_here" xml:space="preserve">
+    <value>{runs} Läufe hier</value>
+  </data>
+  <data name="Code_runs_elsewhere_one" xml:space="preserve">
+    <value>1 Lauf anderswo, per Benchmark umgerechnet</value>
+  </data>
+  <data name="Code_runs_elsewhere" xml:space="preserve">
+    <value>{runs} Läufe anderswo, per Benchmark umgerechnet</value>
+  </data>
+  <data name="Code_no_history" xml:space="preserve">
+    <value>Noch keine Läufe, Standardwert für {kind}</value>
+  </data>
+  <data name="Code_busy_percent" xml:space="preserve">
+    <value>{text}, {percent} % ausgelastet</value>
+  </data>
 </root>
