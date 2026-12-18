@@ -132,12 +132,22 @@ func (s *Store) Revoke(name string) error {
 func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	limits, _ := json.Marshal(hb.Limits)
 	load, _ := json.Marshal(hb.Load)
+	// An agent from before reason codes sends only the text.
+	r := hb.BlockedReason
+	if r == nil && hb.Blocked != "" {
+		r = api.ReasonOther(hb.Blocked)
+	}
+	reason := ""
+	if r != nil {
+		b, _ := json.Marshal(r)
+		reason = string(b)
+	}
 	// Tags fixed at enrollment stay, whatever the device reports.
 	reported := strings.Join(hb.Tags, ",")
 	now := ms(s.Now())
 	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?,
 		tags = CASE WHEN fixed_tags = '' THEN ? WHEN ? = '' THEN fixed_tags ELSE fixed_tags || ',' || ? END,
-		isolated=?, blocked=?, limits=?, load=?, last_seen=?,
+		isolated=?, blocked=?, blocked_reason=?, limits=?, load=?, last_seen=?,
 		score = CASE WHEN ? > 0 THEN ? ELSE score END,
 		wake_boot = CASE WHEN wake_pending = 1 AND ? - wake_last BETWEEN 1 AND ? THEN ? - wake_last ELSE wake_boot END,
 		wake_pending = 0,
@@ -145,7 +155,7 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 		wake_by_hub = CASE WHEN ? THEN 0 ELSE wake_by_hub END,
 		wake_shutdown = CASE WHEN ? OR ? THEN 0 ELSE wake_shutdown END
 		WHERE name=?`,
-		hb.OS, hb.Arch, hb.Runtime, hb.Version, reported, reported, reported, hb.Isolated, hb.Blocked, string(limits), string(load), now,
+		hb.OS, hb.Arch, hb.Runtime, hb.Version, reported, reported, reported, hb.Isolated, hb.Blocked, reason, string(limits), string(load), now,
 		hb.Score, hb.Score,
 		now, MaxBoot.Milliseconds(), now,
 		len(hb.Running) > 0, now,
@@ -262,7 +272,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 }
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
-	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, paused, limits, load, last_seen, score,
+	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score,
 		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
@@ -272,12 +282,12 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 	now := s.Now()
 	for rows.Next() {
 		var d api.Device
-		var roles, projects, tags, paused, limits, load string
+		var roles, projects, tags, reason, paused, limits, load string
 		var lastSeen int64
 		var mac string
 		var w api.Wake
 		var boot, idleOff, lastWake, shutdownAt, busyAt int64
-		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &paused, &limits, &load, &lastSeen, &d.Score,
+		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score,
 			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt); err != nil {
 			return nil, err
 		}
@@ -299,6 +309,10 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		d.Projects = splitList[string](projects)
 		d.Tags = slices.Compact(slices.Sorted(slices.Values(splitList[string](tags))))
 		d.Paused = api.PauseMode(paused)
+		if reason != "" {
+			d.BlockedReason = new(api.Reason)
+			_ = json.Unmarshal([]byte(reason), d.BlockedReason)
+		}
 		_ = json.Unmarshal([]byte(limits), &d.Limits)
 		_ = json.Unmarshal([]byte(load), &d.Load)
 		d.LastSeen = fromMS(lastSeen)

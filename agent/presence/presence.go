@@ -5,7 +5,6 @@ package presence
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -44,8 +43,8 @@ type Env struct {
 
 // State is one look at the machine.
 type State struct {
-	// Blocked says why the machine takes no new jobs, e.g. "gaming"; empty when free.
-	Blocked string
+	// Blocked says why the machine takes no new jobs, e.g. gaming; nil when free.
+	Blocked *api.Reason
 	// InUse is set while someone is signed in or the desktop app reports activity.
 	InUse bool
 	// Known is false when it cannot be told whether someone uses the machine.
@@ -62,7 +61,7 @@ type Monitor struct {
 	reportAt time.Time
 	gpuHigh  int
 	busyAt   time.Time
-	reason   string
+	reason   *api.Reason
 }
 
 // New returns a monitor for this machine.
@@ -91,7 +90,7 @@ func (m *Monitor) Check(ctx context.Context, ownGPU bool) State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	if raw != "" {
+	if raw != nil {
 		m.busyAt, m.reason = now, raw
 	}
 	var st State
@@ -111,17 +110,17 @@ func (m *Monitor) Check(ctx context.Context, ownGPU bool) State {
 }
 
 // busy returns why the machine is busy at this moment, without the calm period.
-func (m *Monitor) busy(ctx context.Context, ownGPU bool) string {
+func (m *Monitor) busy(ctx context.Context, ownGPU bool) *api.Reason {
 	m.mu.Lock()
 	rep, fresh := m.report, !m.reportAt.IsZero() && m.now().Sub(m.reportAt) < ReportTTL
 	m.mu.Unlock()
 	if m.Cfg.Fullscreen && fresh && rep.Fullscreen {
-		return "gaming"
+		return api.ReasonGaming()
 	}
 	if len(m.Cfg.Processes) > 0 && m.Env.Programs != nil {
 		if progs, err := m.Env.Programs(ctx); err == nil {
 			if p := matchProgram(m.Cfg.Processes, progs); p != "" {
-				return p + " running"
+				return api.ReasonProcess(p)
 			}
 		}
 	}
@@ -136,10 +135,10 @@ func (m *Monitor) busy(ctx context.Context, ownGPU bool) string {
 		high := m.gpuHigh >= gpuSamples
 		m.mu.Unlock()
 		if high {
-			return fmt.Sprintf("GPU busy (%d %%)", pct)
+			return api.ReasonGPUBusy(pct)
 		}
 	}
-	return ""
+	return nil
 }
 
 // matchProgram returns the first configured name that is running. A name matches a program

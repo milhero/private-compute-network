@@ -58,11 +58,11 @@ type Agent struct {
 
 	mu      sync.Mutex
 	paused  api.PauseMode
-	blocked string
+	blocked *api.Reason
 	// diskLow says why the device takes no work while its disk is almost full.
-	diskLow string
+	diskLow *api.Reason
 	// inUse is what Presence saw last: blockedBy is why the machine takes no new jobs.
-	blockedBy    string
+	blockedBy    *api.Reason
 	inUse, known bool
 	shutdownSent time.Time
 	shutdownLog  time.Time
@@ -154,14 +154,14 @@ func (a *Agent) every(d time.Duration, f func(context.Context)) func(context.Con
 	}
 }
 
-// blockReason is why the device takes no work now, or "". The caller holds a.mu.
-func (a *Agent) blockReason() string {
-	for _, r := range []string{a.blocked, a.diskLow, a.blockedBy} {
-		if r != "" {
+// blockReason is why the device takes no work now, or nil. The caller holds a.mu.
+func (a *Agent) blockReason() *api.Reason {
+	for _, r := range []*api.Reason{a.blocked, a.diskLow, a.blockedBy} {
+		if r != nil {
 			return r
 		}
 	}
-	return ""
+	return nil
 }
 
 // checkDisk stops taking jobs while the disk that holds the job folders is almost full. It trims
@@ -182,9 +182,9 @@ func (a *Agent) checkDisk() {
 			free, _ = diskFree(a.Runner.JobsDir)
 		}
 	}
-	reason := ""
+	var reason *api.Reason
 	if int64(free) < floor {
-		reason = fmt.Sprintf("disk almost full (%s free, needs %s)", api.Bytes(free).Human(), api.Bytes(floor).Human())
+		reason = api.ReasonDiskLow(api.Bytes(free), api.Bytes(floor))
 	}
 	a.mu.Lock()
 	if int64(free) < floor/2 {
@@ -198,9 +198,9 @@ func (a *Agent) checkDisk() {
 			}
 		}
 	}
-	if reason != "" && a.diskLow == "" {
-		a.Log.Warn("taking no jobs: " + reason)
-	} else if reason == "" && a.diskLow != "" {
+	if reason != nil && a.diskLow == nil {
+		a.Log.Warn("taking no jobs: " + reason.Text())
+	} else if reason == nil && a.diskLow != nil {
 		a.Log.Info("disk space back, taking jobs again")
 	}
 	a.diskLow = reason
@@ -215,13 +215,13 @@ func (a *Agent) checkRuntime(ctx context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil {
-		if a.blocked == "" {
+		if a.blocked == nil {
 			a.Log.Error("container runtime not ready", "runtime", a.Runner.RT.Name(), "err", err)
 		}
-		a.blocked = a.Runner.RT.Name() + " is not running"
+		a.blocked = api.ReasonRuntimeDown(a.Runner.RT.Name())
 		return
 	}
-	a.blocked = ""
+	a.blocked = nil
 }
 
 // ProbeTargets are the configured targets plus the hub itself, which every device must reach and
@@ -290,7 +290,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	load.CacheUsed = api.Bytes(a.Cache.Usage())
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
-		Isolated: a.Runner.Isolated(), Blocked: blocked, Limits: a.Cfg.Limits, Load: load,
+		Isolated: a.Runner.Isolated(), Blocked: blocked.Text(), BlockedReason: blocked, Limits: a.Cfg.Limits, Load: load,
 		Running: running, Version: a.Version, Score: a.Score, InUse: inUse,
 	}
 	resp, err := a.Client.Heartbeat(ctx, hb)
@@ -331,7 +331,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 func (a *Agent) canTake() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.paused == "" && a.blockReason() == "" && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
+	return a.paused == "" && a.blockReason() == nil && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
 }
 
 func (a *Agent) leaseLoop(ctx context.Context) {

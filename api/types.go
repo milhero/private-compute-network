@@ -199,11 +199,13 @@ type Device struct {
 	Paused   PauseMode `json:"paused,omitempty"`
 	Isolated bool      `json:"isolated"`
 	// Blocked explains why the device takes no work right now, e.g. "gaming" or "on battery".
-	Blocked string   `json:"blocked,omitempty"`
-	Limits  Limits   `json:"limits"`
-	Load    Load     `json:"load"`
-	Running []string `json:"running,omitempty"`
-	Version string   `json:"version,omitempty"`
+	Blocked string `json:"blocked,omitempty"`
+	// BlockedReason is Blocked as a code.
+	BlockedReason *Reason  `json:"blocked_reason,omitempty"`
+	Limits        Limits   `json:"limits"`
+	Load          Load     `json:"load"`
+	Running       []string `json:"running,omitempty"`
+	Version       string   `json:"version,omitempty"`
 	// Score is the device's benchmark (SHA-256 MB/s on one core), used to convert run times.
 	Score    float64   `json:"score,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
@@ -252,8 +254,10 @@ type Heartbeat struct {
 	Tags     []string `json:"tags,omitempty"`
 	Isolated bool     `json:"isolated"`
 	Blocked  string   `json:"blocked,omitempty"`
-	Limits   Limits   `json:"limits"`
-	Load     Load     `json:"load"`
+	// BlockedReason is Blocked as a code; agents before codes send only the text.
+	BlockedReason *Reason `json:"blocked_reason,omitempty"`
+	Limits        Limits  `json:"limits"`
+	Load          Load    `json:"load"`
 	// Running maps job IDs to the lease generation the agent holds.
 	Running map[string]int64 `json:"running,omitempty"`
 	Version string           `json:"version,omitempty"`
@@ -440,10 +444,12 @@ type LocalStatus struct {
 	HubReachable bool      `json:"hub_reachable"`
 	Paused       PauseMode `json:"paused"`
 	Blocked      string    `json:"blocked,omitempty"`
-	Power        string    `json:"power,omitempty"`
-	Running      []Job     `json:"running"`
-	CacheUsed    Bytes     `json:"cache_used"`
-	CacheLimit   Bytes     `json:"cache_limit"`
+	// BlockedReason is Blocked as a code.
+	BlockedReason *Reason `json:"blocked_reason,omitempty"`
+	Power         string  `json:"power,omitempty"`
+	Running       []Job   `json:"running"`
+	CacheUsed     Bytes   `json:"cache_used"`
+	CacheLimit    Bytes   `json:"cache_limit"`
 }
 
 // ErrCodeHubUnreachable is returned by the local API when the hub cannot be reached.

@@ -27,16 +27,16 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	a.mu.Unlock()
 	st := a.Presence.Check(ctx, ownGPU)
 	a.mu.Lock()
-	if st.Blocked != a.blockedBy {
-		if st.Blocked != "" {
-			a.Log.Info("machine in use, taking no new jobs", "reason", st.Blocked)
+	if st.Blocked.Text() != a.blockedBy.Text() {
+		if st.Blocked != nil {
+			a.Log.Info("machine in use, taking no new jobs", "reason", st.Blocked.Text())
 		} else {
 			a.Log.Info("machine free again")
 		}
 	}
 	a.blockedBy, a.inUse, a.known = st.Blocked, st.InUse, st.Known
 	var change []*task
-	want := st.Blocked != "" && a.Cfg.Presence.ThrottleCPUs > 0
+	want := st.Blocked != nil && a.Cfg.Presence.ThrottleCPUs > 0
 	for _, t := range a.running {
 		if want || t.throttled {
 			change = append(change, t)

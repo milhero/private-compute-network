@@ -137,7 +137,9 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 		AgentVersion: a.Version,
 		HubReachable: time.Since(a.lastHub) < hubStaleAfter,
 		Paused:       a.paused,
-		Blocked:      a.blockReason(),
+	}
+	if r := a.blockReason(); r != nil {
+		st.Blocked, st.BlockedReason = r.Text(), r
 	}
 	a.mu.Unlock()
 	st.Running = a.RunningJobs()

@@ -74,6 +74,11 @@ ALTER TABLE jobs ADD COLUMN submit_key TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX jobs_submit_key ON jobs(submitted_by, submit_key) WHERE submit_key != '';
 `
 
+// schemaV9 keeps why a device is blocked as a code next to the text (JSON, empty for none).
+const schemaV9 = `
+ALTER TABLE devices ADD COLUMN blocked_reason TEXT NOT NULL DEFAULT '';
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -123,7 +128,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

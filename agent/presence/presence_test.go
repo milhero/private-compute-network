@@ -2,6 +2,7 @@ package presence
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -34,23 +35,23 @@ func TestGPULoadBlocksAfterTwoSamplesAndCalmsDown(t *testing.T) {
 	f := &fake{now: time.Now(), gpu: 90}
 	m := &Monitor{Cfg: cfg(), Env: f.env()}
 	ctx := context.Background()
-	if st := m.Check(ctx, false); st.Blocked != "" {
+	if st := m.Check(ctx, false); st.Blocked != nil {
 		t.Fatal("one spike blocked")
 	}
-	if st := m.Check(ctx, false); st.Blocked != "GPU busy (90 %)" {
-		t.Fatalf("blocked %q", st.Blocked)
+	if st := m.Check(ctx, false); !reflect.DeepEqual(st.Blocked, api.ReasonGPUBusy(90)) {
+		t.Fatalf("blocked %+v", st.Blocked)
 	}
 	f.gpu, f.now = 5, f.now.Add(time.Minute)
-	if st := m.Check(ctx, false); st.Blocked == "" {
+	if st := m.Check(ctx, false); st.Blocked == nil {
 		t.Fatal("unblocked before the calm period")
 	}
 	f.now = f.now.Add(2 * time.Minute)
-	if st := m.Check(ctx, false); st.Blocked != "" {
-		t.Fatalf("still blocked: %q", st.Blocked)
+	if st := m.Check(ctx, false); st.Blocked != nil {
+		t.Fatalf("still blocked: %+v", st.Blocked)
 	}
 	f.gpu = 99
 	m.Check(ctx, true)
-	if st := m.Check(ctx, true); st.Blocked != "" {
+	if st := m.Check(ctx, true); st.Blocked != nil {
 		t.Fatal("pcn's own GPU job blocked the machine")
 	}
 }
@@ -60,23 +61,23 @@ func TestProgramsAndFullscreen(t *testing.T) {
 	m := &Monitor{Cfg: cfg(), Env: f.env()}
 	ctx := context.Background()
 	f.progs = []string{"bash", "python3 /home/me/train.py --epochs 3"}
-	if st := m.Check(ctx, false); st.Blocked != "train.py running" {
-		t.Fatalf("%q", st.Blocked)
+	if st := m.Check(ctx, false); !reflect.DeepEqual(st.Blocked, api.ReasonProcess("train.py")) {
+		t.Fatalf("%+v", st.Blocked)
 	}
 	f.progs, f.now = []string{"blender.exe"}, f.now.Add(time.Hour)
-	if st := m.Check(ctx, false); st.Blocked != "Blender.exe running" {
-		t.Fatalf("%q", st.Blocked)
+	if st := m.Check(ctx, false); !reflect.DeepEqual(st.Blocked, api.ReasonProcess("Blender.exe")) {
+		t.Fatalf("%+v", st.Blocked)
 	}
 	f.progs, f.now = []string{"notepad.exe", "python3"}, f.now.Add(time.Hour)
-	if st := m.Check(ctx, false); st.Blocked != "" {
-		t.Fatalf("office work blocked: %q", st.Blocked)
+	if st := m.Check(ctx, false); st.Blocked != nil {
+		t.Fatalf("office work blocked: %+v", st.Blocked)
 	}
 	m.SetReport(Report{Fullscreen: true})
-	if st := m.Check(ctx, false); st.Blocked != "gaming" || !st.InUse || !st.Known {
+	if st := m.Check(ctx, false); !reflect.DeepEqual(st.Blocked, api.ReasonGaming()) || !st.InUse || !st.Known {
 		t.Fatalf("%+v", st)
 	}
 	f.now = f.now.Add(ReportTTL + 3*time.Minute)
-	if st := m.Check(ctx, false); st.Blocked != "" || st.InUse {
+	if st := m.Check(ctx, false); st.Blocked != nil || st.InUse {
 		t.Fatalf("old report still counts: %+v", st)
 	}
 }
