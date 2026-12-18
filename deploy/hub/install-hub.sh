@@ -9,6 +9,7 @@
 #   3. firewall: the API port only from the home network and from the VPS through the tunnel,
 #      SSH only from the home network, nothing reachable from the VPS but the API, no routing
 #   4. automatic security updates
+#   5. SSH with keys only, once root has a key
 #
 # Options (defaults in brackets):
 #   --bin DIR             folder with the Linux pcn-hub binary
@@ -46,7 +47,7 @@ while [[ $# -gt 0 ]]; do
 		--port) port="$2"; shift 2 ;;
 		--blob-quota) quota="$2"; shift 2 ;;
 		--dry-run) dry=true; shift ;;
-		-h | --help) sed -n '2,26p' "$0"; exit 0 ;;
+		-h | --help) sed -n '2,24p' "$0"; exit 0 ;;
 		*) echo "unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -210,6 +211,22 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT
 run systemctl enable --now unattended-upgrades.service
+
+echo "== 5. ssh"
+if [[ -s /root/.ssh/authorized_keys ]] && command -v sshd >/dev/null; then
+	if put /etc/ssh/sshd_config.d/10-pcn.conf 0644 <<'SSH'; then
+# pcn hub: log in with a key only.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+SSH
+		# sshd -t wants its runtime folder, which is missing while only ssh.socket is active.
+		run install -d -m 0755 /run/sshd
+		run sshd -t
+		run systemctl try-restart ssh.service
+	fi
+else
+	echo "no key for root yet; password login left as it is"
+fi
 
 echo
 echo "== done"
