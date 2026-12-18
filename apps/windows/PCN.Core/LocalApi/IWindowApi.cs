@@ -1,0 +1,32 @@
+using PCN.Core.Models;
+
+namespace PCN.Core.LocalApi;
+
+/// <summary>
+/// What the window asks the local agent for on top of the live state of <see cref="IBackend"/>:
+/// history, statistics, load curves, logs and the settings of this PC and of devices.
+/// </summary>
+public interface IWindowApi
+{
+    Task<IReadOnlyList<Job>> GetJobsAsync(JobQuery query, CancellationToken cancellationToken = default);
+    Task<Stats> GetStatsAsync(StatsQuery query, CancellationToken cancellationToken = default);
+    Task<LoadHistory> GetLoadAsync(int minutes, CancellationToken cancellationToken = default);
+
+    /// <summary>The log from <paramref name="offset"/> (in bytes) as far as it is written now.</summary>
+    Task<LogChunk> GetLogAsync(string job, long offset, CancellationToken cancellationToken = default);
+
+    /// <summary>The log from <paramref name="offset"/> as it is written, until the job ends.</summary>
+    IAsyncEnumerable<string> FollowLogAsync(string job, long offset, CancellationToken cancellationToken = default);
+
+    Task CancelJobAsync(string job, CancellationToken cancellationToken = default);
+    Task<LocalSettings> GetSettingsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Changes all fields or none; a refusal throws with a message per field in <see cref="BackendException.Fields"/>.</summary>
+    Task<LocalSettings> PutSettingsAsync(LocalSettingsUpdate update, CancellationToken cancellationToken = default);
+
+    /// <summary>Empties the cache and returns the bytes freed; throws with code <c>busy</c> while a job runs.</summary>
+    Task<long> ClearCacheAsync(CancellationToken cancellationToken = default);
+
+    Task SetColorAsync(string device, string color, CancellationToken cancellationToken = default);
+    Task SetAutoWakeAsync(string device, bool auto, CancellationToken cancellationToken = default);
+}

@@ -28,6 +28,87 @@ public static class WireFormat
     /// <summary>Reads <c>[]Job</c>. Go encodes an empty list as null, which is read as empty.</summary>
     public static IReadOnlyList<Job> ParseJobs(ReadOnlyMemory<byte> utf8) => ParseList(utf8, ReadJob);
 
+    public static Stats ParseStats(ReadOnlyMemory<byte> utf8)
+    {
+        using var doc = Open(utf8);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object) throw new FormatException("The statistics are not a JSON object.");
+        return new Stats
+        {
+            From = e.Time("from"),
+            To = e.Time("to"),
+            Bucket = e.String("bucket") == "hour" ? StatsBucket.Hour : StatsBucket.Day,
+            Group = e.String("group") == "project" ? StatsGroup.Project : StatsGroup.Device,
+            Buckets = e.List("buckets", b => b.Time("start") is { } start ? new StatsSlice(start, b.List("rows", ReadStatsRow)) : null),
+            Totals = e.List("totals", ReadStatsRow),
+            Saved = e.TryField("saved", out var s) && s.ValueKind == JsonValueKind.Object
+                ? new SavedTime(s.String("baseline_tag") ?? "", s.Int("jobs"), s.Duration("time") ?? TimeSpan.Zero)
+                : null,
+        };
+    }
+
+    private static StatsRow? ReadStatsRow(JsonElement e) => e.NonEmptyString("key") is { } key
+        ? new StatsRow
+        {
+            Key = key,
+            Jobs = e.Int("jobs"),
+            Succeeded = e.Int("succeeded"),
+            Failed = e.Int("failed"),
+            Cancelled = e.Int("cancelled"),
+            Compute = e.Duration("compute") ?? TimeSpan.Zero,
+            MedianRun = e.Duration("median_run") ?? TimeSpan.Zero,
+        }
+        : null;
+
+    public static LoadHistory ParseLoadHistory(ReadOnlyMemory<byte> utf8)
+    {
+        using var doc = Open(utf8);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object) throw new FormatException("The load history is not a JSON object.");
+        var devices = new Dictionary<string, IReadOnlyList<LoadPoint>>();
+        if (e.TryField("devices", out var d) && d.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var device in d.EnumerateObject())
+            {
+                devices[device.Name] = device.Value.ValueKind == JsonValueKind.Array
+                    ? device.Value.List(p => p.Time("at") is { } at ? new LoadPoint(at, p.Double("cpu_percent")) : null)
+                    : [];
+            }
+        }
+        return new LoadHistory(e.Int("minutes"), devices);
+    }
+
+    public static LocalSettings ParseLocalSettings(ReadOnlyMemory<byte> utf8)
+    {
+        using var doc = Open(utf8);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object) throw new FormatException("The settings are not a JSON object.");
+        var limits = e.TryField("limits", out var l) ? l : default;
+        var hardware = e.TryField("hardware", out var h) ? h : default;
+        return new LocalSettings
+        {
+            WhileActive = WhileActiveModes.Parse(e.String("while_active")) ?? WhileActive.Full,
+            Modes = e.StringList("modes").Select(WhileActiveModes.Parse).OfType<WhileActive>().ToList(),
+            Limits = new LocalLimits { Cpus = limits.Double("cpus"), Memory = limits.Size("memory"), Gpu = limits.Bool("gpu") },
+            CacheLimit = e.Size("cache_limit"),
+            Hardware = new LocalHardware
+            {
+                Cpus = hardware.Int("cpus"),
+                Memory = hardware.Size("memory"),
+                Gpu = hardware.Bool("gpu"),
+                DiskFree = hardware.Size("disk_free"),
+                CacheUsed = hardware.Size("cache_used"),
+            },
+        };
+    }
+
+    /// <summary>Reads <c>{"freed": bytes}</c>, the answer to clearing the cache.</summary>
+    public static long ParseFreed(ReadOnlyMemory<byte> utf8)
+    {
+        using var doc = Open(utf8);
+        return doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Size("freed") : 0;
+    }
+
     /// <summary>Reads a single device, as the pause and wake routes return it; null when it cannot be read.</summary>
     public static Device? TryParseDevice(ReadOnlyMemory<byte> utf8)
     {
@@ -76,7 +157,14 @@ public static class WireFormat
         {
             using var doc = JsonDocument.Parse(utf8, Options);
             var e = doc.RootElement;
-            return e.NonEmptyString("code") is { } code ? new ApiError(code, e.String("message") ?? "") : null;
+            if (e.NonEmptyString("code") is not { } code) return null;
+            var fields = new Dictionary<string, string>();
+            if (e.TryField("fields", out var f) && f.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in f.EnumerateObject())
+                    if (field.Value.ValueKind == JsonValueKind.String) fields[field.Name] = field.Value.GetString()!;
+            }
+            return new ApiError(code, e.String("message") ?? "") { Fields = fields };
         }
         catch (JsonException)
         {
@@ -125,6 +213,8 @@ public static class WireFormat
             Online = e.Bool("online"),
             Paused = PauseModes.Parse(e.String("paused")),
             Blocked = e.NonEmptyString("blocked"),
+            BlockedReason = ReadReason(e, "blocked_reason"),
+            Color = e.NonEmptyString("color"),
             Limits = new DeviceLimits
             {
                 MaxJobs = limits.Int("max_jobs"),
@@ -145,6 +235,7 @@ public static class WireFormat
             LastSeen = e.Time("last_seen"),
             // Only a present, non-null "wake" object means the hub can wake the device.
             Wakeable = e.TryField("wake", out var wake) && wake.ValueKind == JsonValueKind.Object,
+            AutoWake = wake.ValueKind == JsonValueKind.Object && wake.Bool("auto"),
         };
     }
 
@@ -167,6 +258,8 @@ public static class WireFormat
             Local = e.Bool("local"),
             Forecast = e.Duration("forecast"),
             Waiting = e.NonEmptyString("waiting"),
+            WaitingReason = ReadReason(e, "waiting_reason"),
+            RunTime = e.TryField("timings", out var t) && t.ValueKind == JsonValueKind.Object ? t.Duration("run") : null,
             Estimates = e.List("estimates", ReadEstimate),
             Created = e.Time("created"),
             Started = e.Time("started"),
@@ -201,6 +294,10 @@ public static class WireFormat
             Device = device,
             Eligible = e.Bool("eligible"),
             Reason = e.NonEmptyString("reason"),
+            ReasonCode = ReadReason(e, "reason_code"),
+            Basis = e.NonEmptyString("basis"),
+            BasisCode = ReadReason(e, "basis_code"),
+            Run = e.Duration("run"),
             Busy = e.Bool("busy"),
             Wait = e.Duration("wait"),
             Wake = e.Duration("wake"),
@@ -208,13 +305,29 @@ public static class WireFormat
         };
     }
 
+    /// <summary>Reads a <c>{code, args}</c> field; null when it is missing or has no code.</summary>
+    private static Reason? ReadReason(JsonElement obj, string name)
+    {
+        if (!obj.TryField(name, out var r) || r.ValueKind != JsonValueKind.Object || r.NonEmptyString("code") is not { } code) return null;
+        var args = new Dictionary<string, string>();
+        if (r.TryField("args", out var a) && a.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var arg in a.EnumerateObject())
+                if (arg.Value.ValueKind == JsonValueKind.String) args[arg.Name] = arg.Value.GetString()!;
+        }
+        return new Reason(code, args);
+    }
+
     public static LocalStatus ReadLocalStatus(JsonElement e) => new()
     {
         Device = e.String("device") ?? "",
         AgentVersion = e.NonEmptyString("agent_version"),
+        Hub = e.NonEmptyString("hub"),
         HubReachable = e.Bool("hub_reachable"),
+        ConnectedSince = e.Time("connected_since"),
         Paused = PauseModes.Parse(e.String("paused")),
         Blocked = e.NonEmptyString("blocked"),
+        BlockedReason = ReadReason(e, "blocked_reason"),
         Power = e.String("power") switch
         {
             "ac" => PowerSource.Ac,

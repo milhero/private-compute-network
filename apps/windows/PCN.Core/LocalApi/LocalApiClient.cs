@@ -29,7 +29,7 @@ public sealed record LocalApiClientOptions
 /// sent once more if the file changed.
 /// </para>
 /// </summary>
-public sealed class LocalApiClient : IBackend, IDisposable
+public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
 {
     private readonly HttpClient http;
     private readonly LocalApiClientOptions options;
@@ -88,6 +88,86 @@ public sealed class LocalApiClient : IBackend, IDisposable
     public async Task ReportPresenceAsync(PresenceReport report, CancellationToken cancellationToken = default) =>
         await SendAsync(HttpMethod.Post, "/v1/local/presence", report.ToJsonUtf8(), cancellationToken)
             .ConfigureAwait(false);
+
+    // MARK: Window routes
+
+    public async Task<IReadOnlyList<Job>> GetJobsAsync(JobQuery query, CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Get, query.ToPathAndQuery(), null, cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseJobs);
+
+    public async Task<Stats> GetStatsAsync(StatsQuery query, CancellationToken cancellationToken = default)
+    {
+        var path = "/v1/stats?from=" + Uri.EscapeDataString(JobQuery.Utc(query.From)!) +
+            "&to=" + Uri.EscapeDataString(JobQuery.Utc(query.To)!) +
+            "&bucket=" + (query.Bucket == StatsBucket.Hour ? "hour" : "day") +
+            "&tz=" + Uri.EscapeDataString(query.TimeZone) +
+            "&group=" + (query.Group == StatsGroup.Project ? "project" : "device");
+        return Decode(await SendAsync(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false), WireFormat.ParseStats);
+    }
+
+    public async Task<LoadHistory> GetLoadAsync(int minutes, CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Get, $"/v1/load?minutes={minutes}", null, cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseLoadHistory);
+
+    public async Task<LogChunk> GetLogAsync(string job, long offset, CancellationToken cancellationToken = default)
+    {
+        var data = await SendAsync(HttpMethod.Get, $"/v1/jobs/{EscapeSegment(job)}/logs?offset={offset}", null, cancellationToken)
+            .ConfigureAwait(false);
+        return new LogChunk(Encoding.UTF8.GetString(data), offset + data.Length);
+    }
+
+    public async IAsyncEnumerable<string> FollowLogAsync(string job, long offset, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var current = CurrentConfig();
+        using var request = CreateRequest(current, HttpMethod.Get, $"/v1/jobs/{EscapeSegment(job)}/logs?offset={offset}&follow=1");
+        // A running job may print nothing for a long time; only the caller ends the stream early.
+        using var response = await OpenStreamAsync(request, cancellationToken, cancellationToken).ConfigureAwait(false);
+        await using var body = await Guard(() => response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
+        var decoder = Encoding.UTF8.GetDecoder();
+        var bytes = new byte[8192];
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
+        while (true)
+        {
+            var read = await Guard(() => body.ReadAsync(bytes, cancellationToken).AsTask(), cancellationToken).ConfigureAwait(false);
+            if (read == 0) yield break;
+            // A character split across two reads is held back until its last byte arrives.
+            var count = decoder.GetChars(bytes, 0, read, chars, 0, flush: false);
+            if (count > 0) yield return new string(chars, 0, count);
+        }
+    }
+
+    public async Task CancelJobAsync(string job, CancellationToken cancellationToken = default) =>
+        await SendAsync(HttpMethod.Post, $"/v1/jobs/{EscapeSegment(job)}/cancel", null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<LocalSettings> GetSettingsAsync(CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Get, "/v1/local/settings", null, cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseLocalSettings);
+
+    public async Task<LocalSettings> PutSettingsAsync(LocalSettingsUpdate update, CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Put, "/v1/local/settings", update.ToJsonUtf8(), cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseLocalSettings);
+
+    public async Task<long> ClearCacheAsync(CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Post, "/v1/local/cache/clear", null, cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseFreed);
+
+    public async Task SetColorAsync(string device, string color, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        using (var w = new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteString("color", color);
+            w.WriteEndObject();
+        }
+        var body = buffer.ToArray();
+        await SendAsync(HttpMethod.Put, $"/v1/devices/{EscapeSegment(device)}/appearance", body, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SetAutoWakeAsync(string device, bool auto, CancellationToken cancellationToken = default) =>
+        await SendAsync(HttpMethod.Put, $"/v1/devices/{EscapeSegment(device)}/wake", Encoding.UTF8.GetBytes(auto ? """{"auto":true}""" : """{"auto":false}"""),
+            cancellationToken).ConfigureAwait(false);
 
     // MARK: Live stream
 

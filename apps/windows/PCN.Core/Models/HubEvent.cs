@@ -16,5 +16,8 @@ public sealed record HubEvent
 /// <summary>The body of every non-2xx response. Mirrors <c>api.APIError</c>.</summary>
 public sealed record ApiError(string Code, string Message)
 {
+    /// <summary>A message per refused field, for a settings change the agent turned down.</summary>
+    public IReadOnlyDictionary<string, string> Fields { get; init; } = new Dictionary<string, string>();
+
     public const string HubUnreachableCode = "hub_unreachable";
 }

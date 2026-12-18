@@ -1,0 +1,1 @@
+{"while_active": "gentle", "modes": ["full", "gentle", "away"], "limits": {"cpus": 10, "memory": 17179869184, "gpu": true}, "cache_limit": 42949672960, "hardware": {"cpus": 12, "memory": 25769803776, "gpu": true, "disk_free": 300647710720, "cache_used": 13314398617}}

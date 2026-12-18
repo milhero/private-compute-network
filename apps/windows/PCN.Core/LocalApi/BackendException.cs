@@ -39,6 +39,8 @@ public sealed class BackendException : Exception
     public int? Status { get; }
     /// <summary>The <c>APIError.code</c> of the answer, if it had one.</summary>
     public string? Code { get; }
+    /// <summary>A message per refused field, when the agent turned down a settings change.</summary>
+    public IReadOnlyDictionary<string, string> Fields { get; init; } = new Dictionary<string, string>();
     /// <summary>The connection failed or broke (as opposed to timing out): the agent may have restarted.</summary>
     internal bool ConnectionFailed { get; init; }
 
@@ -69,6 +71,9 @@ public sealed class BackendException : Exception
                 _ => BackendErrorKind.Server,
             };
         return new BackendException(kind, $"The agent answered {status}{(error is null ? "" : " " + error.Code)}.",
-            status: status, code: error?.Code);
+            status: status, code: error?.Code)
+        {
+            Fields = error?.Fields ?? new Dictionary<string, string>(),
+        };
     }
 }

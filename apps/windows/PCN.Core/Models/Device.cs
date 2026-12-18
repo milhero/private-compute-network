@@ -13,6 +13,10 @@ public sealed record Device
     public PauseMode Paused { get; init; }
     /// <summary>Why the device takes no work right now, e.g. "gaming" or "on battery".</summary>
     public string? Blocked { get; init; }
+    /// <summary>The same as a code the app translates; null from hubs without codes.</summary>
+    public Reason? BlockedReason { get; init; }
+    /// <summary>Its color from the device palette (Tokens.DeviceNames); null until the hub gave it one.</summary>
+    public string? Color { get; init; }
     public DeviceLimits Limits { get; init; } = DeviceLimits.None;
     public DeviceLoad Load { get; init; } = DeviceLoad.None;
     /// <summary>IDs of the jobs running on the device.</summary>
@@ -21,6 +25,8 @@ public sealed record Device
     public DateTimeOffset? LastSeen { get; init; }
     /// <summary>The hub knows how to wake this device: its JSON has a non-null "wake" object.</summary>
     public bool Wakeable { get; init; }
+    /// <summary>The hub wakes the device by itself when a job needs it.</summary>
+    public bool AutoWake { get; init; }
 
     public bool IsVps => Tags.Contains("vps");
 

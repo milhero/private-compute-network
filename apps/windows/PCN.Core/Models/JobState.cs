@@ -29,6 +29,19 @@ public static class JobStates
         _ => JobState.Unknown,
     };
 
+    public static string ToWire(this JobState state) => state switch
+    {
+        JobState.Queued => "queued",
+        JobState.Assigned => "assigned",
+        JobState.Running => "running",
+        JobState.Succeeded => "succeeded",
+        JobState.Failed => "failed",
+        JobState.Cancelled => "cancelled",
+        JobState.TimedOut => "timed_out",
+        JobState.Lost => "lost",
+        _ => "",
+    };
+
     /// <summary>No further transition is possible.</summary>
     public static bool IsTerminal(this JobState state) =>
         state is JobState.Succeeded or JobState.Failed or JobState.Cancelled or JobState.TimedOut or JobState.Lost;

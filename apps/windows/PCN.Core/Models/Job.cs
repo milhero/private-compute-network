@@ -19,6 +19,10 @@ public sealed record Job
     public TimeSpan? Forecast { get; init; }
     /// <summary>Why a queued job has no device yet, e.g. "too little memory"; null when the hub sent none.</summary>
     public string? Waiting { get; init; }
+    /// <summary>The same as a code the app translates; null from hubs without codes.</summary>
+    public Reason? WaitingReason { get; init; }
+    /// <summary>How long the job's command ran (the run phase only), once it finished.</summary>
+    public TimeSpan? RunTime { get; init; }
     /// <summary>
     /// For a job that has not finished: when it would be done on each device, best first, as if it
     /// started there now. Only the job list carries it; job events do not.
@@ -63,6 +67,12 @@ public sealed record DeviceEstimate
     public bool Eligible { get; init; }
     /// <summary>Why an ineligible device is left out, e.g. "offline" or "too few CPUs".</summary>
     public string? Reason { get; init; }
+    public Reason? ReasonCode { get; init; }
+    /// <summary>What the run time is based on, e.g. "5 runs here".</summary>
+    public string? Basis { get; init; }
+    public Reason? BasisCode { get; init; }
+    /// <summary>The expected run phase there, without waiting, waking and transfers.</summary>
+    public TimeSpan? Run { get; init; }
     /// <summary>The device could take the job but has no free slot right now.</summary>
     public bool Busy { get; init; }
     /// <summary>How long the job would wait for a free slot; null when it would not wait.</summary>

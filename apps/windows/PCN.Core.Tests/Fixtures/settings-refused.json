@@ -1,0 +1,1 @@
+{"code": "bad_request", "message": "settings out of bounds", "fields": {"limits.cpus": "must be from 1 to 12", "cache_limit": "must be at least 2.0 GiB"}}

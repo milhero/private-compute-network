@@ -1,0 +1,17 @@
+{
+  "from": "2026-12-14T00:00:00+01:00",
+  "to": "2026-12-21T00:00:00+01:00",
+  "bucket": "day",
+  "tz": "Europe/Berlin",
+  "group": "device",
+  "buckets": [
+    {"start": "2026-12-14T00:00:00+01:00", "rows": [{"key": "pc", "jobs": 4, "succeeded": 4, "failed": 0, "cancelled": 0, "compute": "40m0s", "median_run": "9m0s"}, {"key": "vps", "jobs": 2, "succeeded": 1, "failed": 1, "cancelled": 0, "compute": "12m30s", "median_run": "6m0s"}]},
+    {"start": "2026-12-15T00:00:00+01:00", "rows": null},
+    {"start": "2026-12-16T00:00:00+01:00", "rows": [{"key": "pc", "jobs": 1, "succeeded": 1, "failed": 0, "cancelled": 0, "compute": "1h2m3s", "median_run": "1h2m3s"}]}
+  ],
+  "totals": [
+    {"key": "pc", "jobs": 5, "succeeded": 5, "failed": 0, "cancelled": 0, "compute": "1h42m3s", "median_run": "9m0s"},
+    {"key": "vps", "jobs": 2, "succeeded": 1, "failed": 1, "cancelled": 0, "compute": "12m30s", "median_run": "6m0s"}
+  ],
+  "saved": {"baseline_tag": "vps", "jobs": 5, "time": "1h25m0s"}
+}
