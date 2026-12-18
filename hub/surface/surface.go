@@ -110,15 +110,25 @@ type Monitor struct {
 	Dial    portscan.Dial
 	// Route tells whether the hub can reach an address at all; tests replace it.
 	Route func(netip.Addr) bool
-	Log   *slog.Logger
-	Now   func() time.Time
+	// Public tells whether an address may be scanned: only addresses reachable from the
+	// internet are, so a name that resolves into a private network is not scanned there.
+	Public func(netip.Addr) bool
+	Log    *slog.Logger
+	Now    func() time.Time
 
 	mu      sync.Mutex
 	report  api.SurfaceReport
 	running bool
 	probes  map[string]*pending
+	// busy holds a device while a check runs through it; targets checked from the same device
+	// take turns, since a device has one check request at a time.
+	busy    map[string]chan struct{}
 	trigger chan struct{}
 }
+
+// TriggerGap is how soon after a check another one may be asked for; scheduled checks are not
+// held back by it.
+var TriggerGap = time.Minute
 
 type pending struct {
 	req    api.ProbeRequest
@@ -128,7 +138,7 @@ type pending struct {
 // New prepares a monitor starting from the last stored report.
 func New(cfg Config, last api.SurfaceReport, log *slog.Logger) *Monitor {
 	return &Monitor{
-		Cfg: cfg, Log: log, Now: time.Now, report: last, Route: portscan.HasRoute,
+		Cfg: cfg, Log: log, Now: time.Now, report: last, Route: portscan.HasRoute, Public: portscan.Public,
 		Resolve: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
@@ -156,6 +166,9 @@ func (m *Monitor) Trigger() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.running || len(m.Cfg.Targets) == 0 {
+		return false
+	}
+	if !m.report.Checked.IsZero() && m.Now().Sub(m.report.Checked) < TriggerGap {
 		return false
 	}
 	select {
@@ -291,6 +304,13 @@ func (m *Monitor) checkTarget(ctx context.Context, t Target, ports []int) api.Su
 	}
 	slices.SortFunc(addrs, func(a, b netip.Addr) int { return a.Compare(b) })
 	addrs = slices.Compact(addrs)
+	addrs = slices.DeleteFunc(addrs, func(a netip.Addr) bool {
+		if m.Public(a) {
+			return false
+		}
+		out.Skipped = append(out.Skipped, a.String())
+		return true
+	})
 	if len(failed) > 0 {
 		out.Error = "cannot resolve " + strings.Join(failed, ", ")
 	}
@@ -374,6 +394,11 @@ func (m *Monitor) probe(ctx context.Context, device string, addrs []netip.Addr, 
 	for _, a := range addrs {
 		req.Addresses = append(req.Addresses, a.String())
 	}
+	release, err := m.hold(ctx, device)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer release()
 	p := &pending{req: req, result: make(chan api.ProbeResult, 1)}
 	m.mu.Lock()
 	m.probes[device] = p
@@ -420,6 +445,34 @@ func (m *Monitor) probe(ctx context.Context, device string, addrs []netip.Addr, 
 			open[a] = slices.Compact(open[a])
 		}
 		return open, noRoute, nil
+	}
+}
+
+// hold waits until no other target is being checked through device and takes it.
+func (m *Monitor) hold(ctx context.Context, device string) (func(), error) {
+	for {
+		m.mu.Lock()
+		ch, taken := m.busy[device]
+		if !taken {
+			if m.busy == nil {
+				m.busy = map[string]chan struct{}{}
+			}
+			ch = make(chan struct{})
+			m.busy[device] = ch
+			m.mu.Unlock()
+			return func() {
+				m.mu.Lock()
+				delete(m.busy, device)
+				m.mu.Unlock()
+				close(ch)
+			}, nil
+		}
+		m.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 }
 

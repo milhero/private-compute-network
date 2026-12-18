@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/portscan"
 )
 
 // fakeDial accepts connections to the listed address:port pairs and refuses the rest.
@@ -31,6 +32,8 @@ func monitor(cfg Config) *Monitor {
 	cfg.Defaults()
 	m := New(cfg, api.SurfaceReport{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.Route = func(netip.Addr) bool { return true }
+	// The tests use documentation addresses, which are not public.
+	m.Public = func(netip.Addr) bool { return true }
 	m.Resolve = func(_ context.Context, host string) ([]netip.Addr, error) {
 		if host == "server.example" {
 			return []netip.Addr{netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("2001:db8::7")}, nil
@@ -111,6 +114,65 @@ func TestProbeThroughAgent(t *testing.T) {
 	a := r.Targets[0].Addresses
 	if len(a) != 1 || !slices.Equal(a[0].Open, []int{443}) || r.Unexpected != 1 || m.Probe("vps") != nil {
 		t.Fatalf("report %+v", r.Targets)
+	}
+}
+
+func TestTwoTargetsFromOneDevice(t *testing.T) {
+	m := monitor(Config{Ports: "22", Targets: []Target{
+		{Name: "home", Hosts: []string{"192.0.2.10"}, From: "vps"},
+		{Name: "office", Hosts: []string{"192.0.2.20"}, From: "vps"},
+	}})
+	m.Devices = func() ([]api.Device, error) { return []api.Device{{Name: "vps", Online: true}}, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan api.SurfaceReport)
+	go func() { done <- m.Check(ctx) }()
+	// The agent answers each request it gets, one after the other.
+	answered := 0
+	for answered < 2 && ctx.Err() == nil {
+		if req := m.Probe("vps"); req != nil && m.Deliver("vps", req.ID, api.ProbeResult{Open: map[string][]int{req.Addresses[0]: {22}}}) == nil {
+			answered++
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r := <-done
+	for _, tg := range r.Targets {
+		if tg.Error != "" || len(tg.Addresses) != 1 || !slices.Equal(tg.Addresses[0].Open, []int{22}) {
+			t.Fatalf("%s: %+v", tg.Name, tg)
+		}
+	}
+}
+
+func TestOnlyPublicAddressesAreChecked(t *testing.T) {
+	m := monitor(Config{Ports: "22", Targets: []Target{{Name: "split", Hosts: []string{"10.0.0.5", "9.9.9.9", "fd00::5"}}}})
+	m.Public = portscan.Public
+	var dialed []string
+	m.Dial = func(_ context.Context, _, addr string) (net.Conn, error) {
+		dialed = append(dialed, addr)
+		return nil, errors.New("refused")
+	}
+	r := m.Check(context.Background())
+	tg := r.Targets[0]
+	if tg.Error != "" || len(tg.Addresses) != 1 || tg.Addresses[0].IP != "9.9.9.9" || !slices.Equal(tg.Skipped, []string{"10.0.0.5", "fd00::5"}) {
+		t.Fatalf("%+v", tg)
+	}
+	if !slices.Equal(dialed, []string{"9.9.9.9:22"}) {
+		t.Fatalf("dialed %v", dialed)
+	}
+}
+
+func TestTriggerWaitsAfterACheck(t *testing.T) {
+	m := monitor(Config{Ports: "22", Targets: []Target{{Name: "x", Hosts: []string{"192.0.2.1"}}}})
+	m.Dial = fakeDial()
+	now := time.Now()
+	m.Now = func() time.Time { return now }
+	m.Check(context.Background())
+	if m.Trigger() {
+		t.Fatal("check asked for right after one")
+	}
+	now = now.Add(TriggerGap + time.Second)
+	if !m.Trigger() {
+		t.Fatal("check refused after the gap")
 	}
 }
 

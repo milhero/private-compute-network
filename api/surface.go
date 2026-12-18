@@ -23,6 +23,9 @@ type SurfaceTarget struct {
 	Expect    []int            `json:"expect"`
 	Addresses []SurfaceAddress `json:"addresses"`
 	Error     string           `json:"error,omitempty"`
+	// Skipped lists addresses the name resolved to that are not reachable from the internet;
+	// they are left alone instead of scanning a private network.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // SurfaceAddress is one address of a target.

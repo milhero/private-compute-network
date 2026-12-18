@@ -88,6 +88,9 @@ func printSurface(w io.Writer, r api.SurfaceReport, now time.Time) {
 		if t.Error != "" {
 			fmt.Fprintf(w, "  check failed: %s\n", t.Error)
 		}
+		for _, ip := range t.Skipped {
+			fmt.Fprintf(w, "  %-39s not checked: not reachable from the internet\n", ip)
+		}
 		for _, a := range t.Addresses {
 			if a.Error != "" {
 				fmt.Fprintf(w, "  %-39s not checked: %s\n", a.IP, a.Error)

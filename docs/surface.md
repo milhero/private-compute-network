@@ -13,8 +13,11 @@ A check only means something from the outside.
   the home connection like anybody else's.
 - **The home connection** is checked by the agent on the server, which is outside. The hub sends the
   request with the heartbeat answer; the agent checks and sends back the open ports. The agent
-  does this only when its `agent.yml` says `probes: true`, only for public addresses (never private,
-  local or shared ranges) and one check at a time.
+  does this only when its `agent.yml` says `probes: true` and one check at a time.
+
+Only public addresses are checked, from either side. A name that also resolves to a private, local,
+shared or reserved address (split DNS, for example) has those addresses listed as not checked; the
+hub never scans the home network. A new check on request waits at least a minute after the last one.
 
 A port counts as open when a TCP connection is accepted. Nothing is sent and the connection is
 closed at once, one connection per port and check; login guards such as fail2ban in their default
