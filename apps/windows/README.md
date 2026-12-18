@@ -208,8 +208,7 @@ folder instead, and the app keeps running.
 | `PCN.Tray/Views` | the window's sections and shared parts |
 | `PCN.Tray/Services` | Win32 calls (presence, window placement), notifications, Open at sign-in, strings |
 | `PCN.Tray/Strings` | English (`en-US`) and German (`de-DE`) strings (`Resources.resw`) |
-| `PCN.Tray/Assets` | app icon and the tray icons |
-| `tools/make-icons.cs` | the script that draws the icons |
+| `PCN.Tray/Assets` | app icon and the tray icons, rendered from [apps/design](../design/README.md) |
 
 ## Translations
 
@@ -225,13 +224,13 @@ other reason as the agent sent it.
 
 ## Icons
 
-The tray icons and the app icon are drawn by a script, so they can be changed
-and drawn again on any system with the .NET SDK:
+The app icon and the tray icons come from the logo templates and colors in
+[apps/design](../design/README.md). They are rendered on macOS, together with the Mac icons:
 
 ```sh
-cd apps/windows
-dotnet run tools/make-icons.cs
+swift apps/design/make-icons.swift
 ```
 
-It writes `PCN.Tray/Assets/AppIcon.ico`, `AppIcon.png` (used for
-notifications) and `PCN.Tray/Assets/Tray/<state>-<light|dark>.ico`.
+It writes `PCN.Tray/Assets/AppIcon.ico`, `AppIcon.png` (used for notifications) and
+`PCN.Tray/Assets/Tray/<state>-<light|dark>.ico`, where the state is `idle`, `paused`, `blocked`,
+`error` or `computing-<accent>`.

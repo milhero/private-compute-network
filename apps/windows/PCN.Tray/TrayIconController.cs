@@ -8,9 +8,9 @@ using PCN.Tray.Services;
 namespace PCN.Tray;
 
 /// <summary>
-/// The icon in the notification area. It shows this PC's state (idle, computing, paused, not taking
-/// jobs, hub unreachable, agent not running) in a variant for light or dark taskbars. A left click
-/// opens the window, a right click offers Open and Quit.
+/// The icon in the notification area. Its screen shows this PC's state: empty when ready, the
+/// accent color while computing, grey when paused, orange while not taking jobs (a game, say), red
+/// when the hub or the agent cannot be reached. Each comes for light and dark taskbars.
 /// </summary>
 internal sealed class TrayIconController : IDisposable
 {
@@ -18,6 +18,10 @@ internal sealed class TrayIconController : IDisposable
 
     private readonly TaskbarIcon icon;
     private string? shown;
+    private TrayState state = TrayState.Idle;
+
+    /// <summary>The accent color name the computing icon uses; see Tokens.AccentNames.</summary>
+    public string Accent { get; set; } = "blue";
 
     public TrayIconController(Texts texts, Action toggle, Action open, Action quit)
     {
@@ -42,7 +46,8 @@ internal sealed class TrayIconController : IDisposable
     public void Update(NetworkState state, Texts texts)
     {
         // Right after launch there is nothing to tell yet; "idle" is the calm default.
-        SetIcon(state.Connection == ConnectionState.Starting ? TrayState.Idle : state.TrayState);
+        this.state = state.Connection == ConnectionState.Starting ? TrayState.Idle : state.TrayState;
+        SetIcon(this.state);
         var tip = texts.ToolTip(state);
         if (icon.ToolTipText != tip) icon.ToolTipText = tip;
     }
@@ -55,7 +60,7 @@ internal sealed class TrayIconController : IDisposable
     /// </summary>
     private void SetIcon(TrayState state)
     {
-        var name = $"{FileName(state)}-{(TaskbarIsLight() ? "light" : "dark")}";
+        var name = $"{FileName(state, Accent)}-{(TaskbarIsLight() ? "light" : "dark")}";
         if (name == shown) return;
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", name + ".ico");
         if (!File.Exists(path)) return;
@@ -65,15 +70,17 @@ internal sealed class TrayIconController : IDisposable
         shown = name;
     }
 
-    private static string FileName(TrayState state) => state switch
+    private static string FileName(TrayState state, string accent) => state switch
     {
-        TrayState.Computing => "computing",
+        TrayState.Computing => $"computing-{accent}",
         TrayState.Paused => "paused",
         TrayState.Blocked => "blocked",
-        TrayState.HubUnreachable => "hub-unreachable",
-        TrayState.AgentNotRunning => "agent-not-running",
+        TrayState.HubUnreachable or TrayState.AgentNotRunning => "error",
         _ => "idle",
     };
+
+    /// <summary>Shows the current state again, e.g. after the accent color changed.</summary>
+    public void Refresh() => SetIcon(state);
 
     /// <summary>The taskbar follows the Windows mode ("SystemUsesLightTheme"), not the app mode.</summary>
     private static bool TaskbarIsLight()

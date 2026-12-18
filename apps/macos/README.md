@@ -182,9 +182,10 @@ compiler cannot find them in the code.
 
 ## Icon
 
-`Resources/AppIcon.icns` is a placeholder drawn from an SF Symbol. To draw it
-again:
+`Resources/AppIcon.icns` and the menu bar images in `Resources/MenuBar` are rendered from the
+logo templates in [apps/design](../design/README.md), together with the Windows icons. From the
+repository root:
 
 ```sh
-swift Resources/make-icon.swift Resources/AppIcon.icns
+swift apps/design/make-icons.swift
 ```

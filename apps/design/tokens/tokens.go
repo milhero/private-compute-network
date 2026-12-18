@@ -53,6 +53,12 @@ type Set struct {
 		Waiting Pair `json:"waiting"`
 		Paused  Pair `json:"paused"`
 	} `json:"meaning"`
+	// Tray is the ink of the Windows tray icons on a light and on a dark taskbar; only the icon
+	// script reads it.
+	Tray struct {
+		OnLight string `json:"on_light"`
+		OnDark  string `json:"on_dark"`
+	} `json:"tray"`
 	Radius struct {
 		Card    float64 `json:"card"`
 		Control float64 `json:"control"`
