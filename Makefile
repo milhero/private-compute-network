@@ -3,7 +3,7 @@ LDFLAGS := -s -w -X github.com/milhero/private-compute-network/internal/version.
 PLATFORMS := linux/amd64 linux/arm64 darwin/arm64 windows/amd64
 BINARIES := pcn:./cli pcn-agent:./agent pcn-hub:./hub
 
-.PHONY: build test vet clean
+.PHONY: build test vet clean tokens
 
 build:
 	@for p in $(PLATFORMS); do \
@@ -22,6 +22,9 @@ test:
 
 vet:
 	go vet ./...
+
+tokens:
+	go run ./apps/design/cmd/tokens
 
 clean:
 	rm -rf dist
