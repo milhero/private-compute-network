@@ -3,6 +3,8 @@ package pki
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -141,5 +143,19 @@ func TestEnrollTLSPinsCA(t *testing.T) {
 	}
 	if err := dial("sha256:abc"); err == nil {
 		t.Fatal("malformed fingerprint accepted")
+	}
+}
+
+func TestWriteFileAtomicModes(t *testing.T) {
+	dir := t.TempDir()
+	for _, perm := range []os.FileMode{0o600, 0o644} {
+		path := filepath.Join(dir, "f"+perm.String())
+		if err := WriteFileAtomic(path, []byte("x"), perm); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(path)
+		if err != nil || fi.Mode().Perm() != perm {
+			t.Fatalf("%s: %v %v", path, fi.Mode(), err)
+		}
 	}
 }

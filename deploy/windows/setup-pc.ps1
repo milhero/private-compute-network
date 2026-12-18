@@ -92,7 +92,7 @@ try {
     Write-Warning "Could not enable wake on magic packet through Windows: $($_.Exception.Message)"
 }
 foreach ($prop in Get-NetAdapterAdvancedProperty -Name $nic.Name) {
-    if ($prop.DisplayName -match "Magic Packet|Wake on LAN|Shutdown Wake") {
+    if ($prop.DisplayName -match "Magic Packet|Wake.?on.?LAN|Shutdown Wake") {
         $on = $prop.ValidDisplayValues | Where-Object { $_ -match "^(Enabled|Aktiviert|On|Ein)$" } | Select-Object -First 1
         if ($on -and $prop.DisplayValue -ne $on) {
             Set-NetAdapterAdvancedProperty -Name $nic.Name -DisplayName $prop.DisplayName -DisplayValue $on
