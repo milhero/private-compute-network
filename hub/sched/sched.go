@@ -35,6 +35,9 @@ func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name 
 	var candidates []api.Device
 	reasons := map[string]int{}
 	for _, d := range devices {
+		if !slices.Contains(d.Roles, api.RoleAgent) {
+			continue // a client or observer is no candidate and no reason
+		}
 		if r := ineligible(job, d, usage[d.Name]); r != "" {
 			reasons[r]++
 			continue
@@ -62,8 +65,6 @@ func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name 
 func ineligible(job store.JobRow, d api.Device, u Usage) string {
 	spec := job.Spec
 	switch {
-	case !slices.Contains(d.Roles, api.RoleAgent):
-		return "no agent"
 	case job.Pinned != "" && job.Pinned != d.Name:
 		return "pinned elsewhere"
 	case len(d.Projects) > 0 && !slices.Contains(d.Projects, spec.Project):
@@ -118,7 +119,7 @@ func serviceMemory(spec api.JobSpec) api.Bytes {
 
 func summarize(reasons map[string]int) string {
 	if len(reasons) == 0 {
-		return "no devices"
+		return "no device runs jobs yet"
 	}
 	best, n := "", 0
 	for r, c := range reasons {

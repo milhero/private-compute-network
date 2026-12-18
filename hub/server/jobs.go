@@ -104,7 +104,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	out := make([]api.Job, 0, len(jobs))
 	for _, j := range jobs {
 		if id.canSee(j) {
-			out = append(out, id.view(j))
+			out = append(out, s.withReason(id.view(j)))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -121,7 +121,18 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "not your job")
 		return
 	}
-	writeJSON(w, http.StatusOK, id.view(j))
+	writeJSON(w, http.StatusOK, s.withReason(id.view(j)))
+}
+
+// withReason adds why a queued job waits.
+func (s *Server) withReason(v api.Job) api.Job {
+	if v.State != api.JobQueued {
+		return v
+	}
+	if row, err := s.Store.JobRow(v.ID); err == nil {
+		v.Waiting = s.Sched.QueueReason(row)
+	}
+	return v
 }
 
 // getLogs returns the log from an offset; with follow=1 it keeps streaming until the job ends.

@@ -497,3 +497,29 @@ func TestStopEndsLongPollsAndStreams(t *testing.T) {
 		t.Fatal("event stream still open after Stop")
 	}
 }
+
+func TestQueuedJobSaysWhyItWaits(t *testing.T) {
+	e := newEnv(t)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+	box := e.enroll(t, "box", api.RoleAgent)
+	do(t, box, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1, CPUs: 4, Memory: 4 * api.GiB}}, nil)
+	big := spec()
+	big.Resources.Memory = 6 * api.GiB
+	sha := uploadSnapshot(t, e, laptop)
+	var job api.Job
+	if st := do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: big, SnapshotBlob: sha}, &job); st != 201 {
+		t.Fatalf("submit: %d", st)
+	}
+	e.srv.Sched.Pass()
+	var got api.Job
+	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &got)
+	if got.State != api.JobQueued || got.Waiting != "too little memory" {
+		t.Fatalf("state %s, waiting %q", got.State, got.Waiting)
+	}
+	var list []api.Job
+	do(t, laptop, "GET", e.ts.URL+"/v1/jobs", nil, &list)
+	if len(list) != 1 || list[0].Waiting != "too little memory" {
+		t.Fatalf("list %+v", list)
+	}
+}

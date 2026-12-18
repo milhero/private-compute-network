@@ -695,3 +695,37 @@ func TestDevicesShowMemoryForPeople(t *testing.T) {
 		t.Fatalf("memory not readable:\n%s", out)
 	}
 }
+
+func TestRunSaysWhyTheJobWaits(t *testing.T) {
+	h := testhub.New(t)
+	repo := gitRepo(t)
+	os.WriteFile(filepath.Join(repo, ".pcn.yml"), []byte(strings.Replace(pcnYML, "    timeout: 5m\n",
+		"    timeout: 5m\n    resources:\n      memory: 6G\n", 1)), 0o644)
+	app := newApp(t, repo)
+	app.enroll(t, h, h.URL)
+	agent, err := client.New(h.Enroll(t, t.TempDir(), "box", h.URL, api.RoleAgent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Heartbeat(context.Background(), api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1, CPUs: 4, Memory: 4 * api.GiB}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	app.Execute(ctx, []string{"run", "test", "--wait"})
+	if !strings.Contains(app.err.String(), "waiting for a device: too little memory (the job asks for 6.0 GiB)") {
+		t.Fatalf("stderr %q", app.err)
+	}
+	// Stopping the waiting run cancelled that job; one submitted without --wait stays queued.
+	if code := app.Execute(context.Background(), []string{"run", "test"}); code != 0 {
+		t.Fatal(app.err)
+	}
+	app.out.Reset()
+	if code := app.Execute(context.Background(), []string{"jobs"}); code != 0 {
+		t.Fatal(app.err)
+	}
+	if !strings.Contains(app.out.String(), "waiting: too little memory") {
+		t.Fatalf("jobs:\n%s", app.out)
+	}
+}

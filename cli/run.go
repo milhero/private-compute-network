@@ -216,7 +216,7 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	}
 	a.flushSpool(ctx, c)
 	for _, j := range jobs {
-		fmt.Fprintf(a.Err, "pcn: %s queued (%s/%s, %s, %d files)\n", j.ID, j.Spec.Project, j.Spec.Label(), api.Bytes(info.Bytes), info.Files)
+		fmt.Fprintf(a.Err, "pcn: %s queued (%s/%s, %s, %d files)\n", j.ID, j.Spec.Project, j.Spec.Label(), api.Bytes(info.Bytes).Human(), info.Files)
 	}
 	if !o.Wait {
 		switch {
@@ -373,16 +373,21 @@ func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Wr
 		}
 		return nil
 	}
-	// With a queue timeout, wait for a device to start the job before following its log, which
-	// would otherwise block until the job ends.
-	for queueTimeout > 0 {
+	// Wait for a device to start the job before following its log, which would otherwise stay
+	// silent until then. Say why the job waits, and give up after queueTimeout when one is set.
+	shown := ""
+	for {
 		j, err := c.Job(ctx, id)
 		if err == nil {
 			lostSince = time.Time{}
 			if j.State != api.JobQueued && j.State != api.JobAssigned {
 				break
 			}
-			if time.Since(since) > queueTimeout {
+			if j.Waiting != "" && j.Waiting != shown {
+				fmt.Fprintf(a.Err, "pcn: waiting for a device: %s\n", waitingText(j))
+				shown = j.Waiting
+			}
+			if queueTimeout > 0 && time.Since(since) > queueTimeout {
 				return j, errNotStarted
 			}
 		} else if lerr := lost(err); lerr != nil {
@@ -391,7 +396,7 @@ func (a *App) follow(ctx context.Context, c *client.Client, id string, out io.Wr
 		select {
 		case <-ctx.Done():
 			return api.Job{}, ctx.Err()
-		case <-time.After(time.Second):
+		case <-time.After(300 * time.Millisecond):
 		}
 	}
 	for {

@@ -29,7 +29,21 @@ func deviceLabel(j api.Job) string {
 	if j.Local {
 		return j.Device + " (local)"
 	}
+	if j.Device == "" && j.Waiting != "" {
+		return "waiting: " + j.Waiting
+	}
 	return j.Device
+}
+
+// waitingText explains a waiting reason, with what the job asks for where that helps.
+func waitingText(j api.Job) string {
+	switch j.Waiting {
+	case "too little memory":
+		return fmt.Sprintf("%s (the job asks for %s)", j.Waiting, j.Spec.Resources.Memory.Human())
+	case "too few CPUs":
+		return fmt.Sprintf("%s (the job asks for %g)", j.Waiting, j.Spec.Resources.CPUs)
+	}
+	return j.Waiting
 }
 
 func commitLabel(j api.Job) string {

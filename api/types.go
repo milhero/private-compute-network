@@ -150,6 +150,8 @@ type Job struct {
 	ExitCode     *int     `json:"exit_code,omitempty"`
 	Error        string   `json:"error,omitempty"`
 	Local        bool     `json:"local,omitempty"`
+	// Waiting says why a queued job has no device yet, e.g. "too little memory" or "offline".
+	Waiting string `json:"waiting,omitempty"`
 	// Forecast is the run time expected when the job was assigned.
 	Forecast Duration  `json:"forecast,omitempty"`
 	Timings  *Timings  `json:"timings,omitempty"`
