@@ -104,6 +104,20 @@ func TestExtractRejectsEscapes(t *testing.T) {
 			{Name: "a/b/up", Typeflag: tar.TypeSymlink, Linkname: "..", Mode: 0o777},
 			{Name: "a/b/up/x", Typeflag: tar.TypeSymlink, Linkname: "../..", Mode: 0o777},
 		},
+		// Each link stays inside on its own; followed together, the second leads out, because
+		// "top" lands at the root, not where its name suggests.
+		"link through a link to the root": {
+			{Name: "d1/d2/d3", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: "d1/d2/d3/top", Typeflag: tar.TypeSymlink, Linkname: "../../..", Mode: 0o777},
+			{Name: "d1/d2/d3/out", Typeflag: tar.TypeSymlink, Linkname: "top/../x", Mode: 0o777},
+		},
+		// The link is checked while "sub" is a directory; a later entry makes "sub" a link to
+		// the root, after which the earlier link leads out.
+		"directory turned into a link later": {
+			{Name: "d/sub", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: "d/out", Typeflag: tar.TypeSymlink, Linkname: "sub/../../x", Mode: 0o777},
+			{Name: "d/sub", Typeflag: tar.TypeSymlink, Linkname: "..", Mode: 0o777},
+		},
 	}
 	for name, entries := range cases {
 		parent := t.TempDir()

@@ -13,9 +13,9 @@ import (
 
 // Log shipping limits.
 const (
-	chunkSize    = 64 << 10
-	maxQueued    = 16 << 20
-	flushEvery   = 500 * time.Millisecond
+	chunkSize  = 64 << 10
+	maxQueued  = 16 << 20
+	flushEvery = 500 * time.Millisecond
 )
 
 // logSink is the part of the hub client the shipper needs.

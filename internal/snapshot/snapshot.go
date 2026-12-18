@@ -242,9 +242,23 @@ func ExtractFiltered(r io.Reader, dest string, maxBytes int64, allow func(name s
 	defer zr.Close()
 	tr := tar.NewReader(zr)
 	var total int64
+	var links []string
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
+			// A later entry can turn a directory an earlier link passes through into a link, so
+			// check every link again against the finished tree.
+			for _, l := range links {
+				dest, err := os.Readlink(l)
+				if err != nil {
+					continue
+				}
+				if err := linkStaysInside(realDest, l, dest); err != nil {
+					os.Remove(l)
+					rel, _ := filepath.Rel(realDest, l)
+					return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+				}
+			}
 			return nil
 		}
 		if err != nil {
@@ -279,24 +293,14 @@ func ExtractFiltered(r io.Reader, dest string, maxBytes int64, allow func(name s
 			if filepath.IsAbs(link) {
 				return fmt.Errorf("%s: absolute symlink target", hdr.Name)
 			}
-			// Resolve against where the link really lands: its directory may itself be reached
-			// through an earlier link, so the name in the archive is not enough.
-			realParent, err := filepath.EvalSymlinks(filepath.Dir(target))
-			if err != nil {
-				return err
-			}
-			parent, err := filepath.Rel(realDest, realParent)
-			if err != nil {
+			if err := linkStaysInside(realDest, target, link); err != nil {
 				return fmt.Errorf("%s: %w", hdr.Name, err)
-			}
-			resolved := filepath.Clean(filepath.Join(parent, link))
-			if resolved == ".." || strings.HasPrefix(filepath.ToSlash(resolved), "../") {
-				return fmt.Errorf("%s: symlink points outside", hdr.Name)
 			}
 			_ = os.Remove(target)
 			if err := os.Symlink(link, target); err != nil {
 				return err
 			}
+			links = append(links, target)
 		default:
 			return fmt.Errorf("%s: unsupported entry type %q", hdr.Name, hdr.Typeflag)
 		}
@@ -364,6 +368,41 @@ func ensureDirInside(root, dir string) error {
 		return err
 	}
 	return insideDir(root, dir)
+}
+
+// linkStaysInside follows link, as the symlink at path would, one name at a time, and fails as
+// soon as it leaves root. Each name that is itself a link is resolved where it really points, so
+// a chain of links that each look harmless cannot lead out. A link to a name that does not exist
+// yet is fine as long as the path to it stays inside.
+func linkStaysInside(root, path, link string) error {
+	cur, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	inside := func(p string) bool { return p == root || strings.HasPrefix(p, root+string(filepath.Separator)) }
+	if !inside(cur) {
+		return errors.New("symlink points outside")
+	}
+	for _, part := range strings.Split(filepath.ToSlash(link), "/") {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur)
+		default:
+			next := filepath.Join(cur, part)
+			if fi, err := os.Lstat(next); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+				if next, err = filepath.EvalSymlinks(next); err != nil {
+					return fmt.Errorf("symlink through a link that does not resolve: %w", err)
+				}
+			}
+			cur = next
+		}
+		if !inside(cur) {
+			return errors.New("symlink points outside")
+		}
+	}
+	return nil
 }
 
 // insideDir checks that dir, after resolving symlinks, is root or below it.
