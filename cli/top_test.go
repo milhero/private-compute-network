@@ -182,3 +182,27 @@ func TestEstimatesText(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestRunningJobEstimatesLeaveOutItsDevice(t *testing.T) {
+	es := []api.DeviceEstimate{
+		{Device: "pc", Eligible: true, Finish: api.Duration(10 * time.Minute)},
+		{Device: "mac", Eligible: true, Finish: api.Duration(14 * time.Minute)},
+		{Device: "vps", Reason: "too few CPUs"},
+	}
+	queued := api.Job{State: api.JobQueued, Estimates: es}
+	if got, want := jobEstimates(queued, false), "pc ~10m00s, mac ~14m00s; not on vps"; got != want {
+		t.Fatalf("queued: got %q, want %q", got, want)
+	}
+	running := api.Job{State: api.JobRunning, Device: "pc", Estimates: es}
+	if got, want := jobEstimates(running, false), "elsewhere: mac ~14m00s; not on vps"; got != want {
+		t.Fatalf("running: got %q, want %q", got, want)
+	}
+	alone := api.Job{State: api.JobRunning, Device: "pc", Estimates: es[:1]}
+	if got := jobEstimates(alone, false); got != "" {
+		t.Fatalf("only its own device: got %q", got)
+	}
+	done := api.Job{State: api.JobSucceeded, Device: "pc", Estimates: es}
+	if got := jobEstimates(done, false); got != "" {
+		t.Fatalf("finished: got %q", got)
+	}
+}

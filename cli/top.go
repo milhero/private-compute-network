@@ -318,10 +318,7 @@ func (m topModel) render() string {
 	used := 0
 	for i, j := range m.data.Jobs {
 		// An open job gets a second line: when it would be done on each device.
-		est := ""
-		if !j.State.Terminal() {
-			est = estimatesText(j.Estimates, false)
-		}
+		est := jobEstimates(j, false)
 		need := 1
 		if est != "" {
 			need = 2

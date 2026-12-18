@@ -98,6 +98,27 @@ func short(d time.Duration) string {
 	}
 }
 
+// jobEstimates is estimatesText for one job: all devices while it waits, and only the others once
+// a device has it ("elsewhere: mac ~14m00s; not on vps"). Empty for finished jobs.
+func jobEstimates(j api.Job, reasons bool) string {
+	if j.State.Terminal() {
+		return ""
+	}
+	if j.State == api.JobQueued || j.Device == "" {
+		return estimatesText(j.Estimates, reasons)
+	}
+	var others []api.DeviceEstimate
+	for _, e := range j.Estimates {
+		if e.Device != j.Device {
+			others = append(others, e)
+		}
+	}
+	if s := estimatesText(others, reasons); s != "" {
+		return "elsewhere: " + s
+	}
+	return ""
+}
+
 // estimatesText says when an open job would be done on each device, best first:
 // "pc ~18m00s (busy, waits ~9m00s), mac ~25m00s; not on vps". With reasons, the devices that cannot
 // take the job say why.
