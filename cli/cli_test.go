@@ -674,3 +674,24 @@ func TestVerifyLocalBuildOnlyWhenAllowed(t *testing.T) {
 		t.Fatal("changed local build accepted")
 	}
 }
+
+func TestDevicesShowMemoryForPeople(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	agent, err := client.New(h.Enroll(t, t.TempDir(), "box", h.URL, api.RoleAgent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := 18*api.GiB + 300*api.MiB
+	if _, err := agent.Heartbeat(context.Background(), api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1}, Load: api.Load{MemFree: free, MemTotal: 32 * api.GiB}}); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.Execute(context.Background(), []string{"devices"}); code != 0 {
+		t.Fatal(app.err)
+	}
+	if out := app.out.String(); !strings.Contains(out, "18.3 GiB") || strings.Contains(out, fmt.Sprint(int64(free))) {
+		t.Fatalf("memory not readable:\n%s", out)
+	}
+}

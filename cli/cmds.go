@@ -191,7 +191,7 @@ func (a *App) devicesCmd() *cobra.Command {
 					continue
 				}
 				fmt.Fprintf(tw, "%s\t%s\t%d/%d\t%.0f%%\t%s\t%s\t%s\n", d.Name, deviceStatus(d), len(d.Running), d.Limits.MaxJobs,
-					d.Load.CPUPercent, d.Load.MemFree, yesNo(d.Isolated), orDash(strings.Join(d.Tags, ",")))
+					d.Load.CPUPercent, memCell(d.Load.MemFree), yesNo(d.Isolated), orDash(strings.Join(d.Tags, ",")))
 			}
 			return tw.Flush()
 		},
@@ -387,4 +387,12 @@ func (a *App) doctorCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// memCell shows a size for people, or a dash when the device has not reported one.
+func memCell(b api.Bytes) string {
+	if b <= 0 {
+		return "-"
+	}
+	return b.Human()
 }

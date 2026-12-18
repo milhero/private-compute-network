@@ -428,7 +428,7 @@ func deviceLine(d api.Device) string {
 	if d.Online {
 		line += stDim.Render(fmt.Sprintf("  cpu %3.0f%%", d.Load.CPUPercent))
 		if d.Load.MemTotal > 0 {
-			line += stDim.Render(fmt.Sprintf("  mem %s/%s", d.Load.MemTotal-d.Load.MemFree, d.Load.MemTotal))
+			line += stDim.Render(fmt.Sprintf("  mem %s/%s", (d.Load.MemTotal - d.Load.MemFree).Human(), d.Load.MemTotal.Human()))
 		}
 	}
 	if len(d.Running) > 0 {
