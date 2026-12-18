@@ -94,6 +94,9 @@ func (a *Agent) localHandler(token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/local/status", a.localStatus)
 	mux.HandleFunc("POST /v1/local/presence", a.localPresence)
+	mux.HandleFunc("GET /v1/local/settings", a.getSettings)
+	mux.HandleFunc("PUT /v1/local/settings", a.putSettings)
+	mux.HandleFunc("POST /v1/local/cache/clear", a.clearCache)
 	for _, route := range []string{
 		"GET /v1/devices",
 		"GET /v1/jobs",

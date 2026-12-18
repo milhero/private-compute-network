@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/milhero/private-compute-network/internal/fsutil"
@@ -20,7 +21,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 // Cache manages the buckets below one directory.
 type Cache struct {
 	dir   string
-	limit int64
+	limit atomic.Int64
 
 	mu    sync.Mutex
 	locks map[string]int
@@ -33,7 +34,8 @@ func Open(dir string, limit int64) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	c := &Cache{dir: dir, limit: limit, locks: map[string]int{}, sizes: map[string]int64{}, used: map[string]time.Time{}}
+	c := &Cache{dir: dir, locks: map[string]int{}, sizes: map[string]int64{}, used: map[string]time.Time{}}
+	c.limit.Store(limit)
 	projects, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -105,11 +107,14 @@ func (c *Cache) Usage() int64 {
 }
 
 // Limit returns the configured limit.
-func (c *Cache) Limit() int64 { return c.limit }
+func (c *Cache) Limit() int64 { return c.limit.Load() }
+
+// SetLimit changes the limit; the next Enforce trims to it.
+func (c *Cache) SetLimit(n int64) { c.limit.Store(n) }
 
 // Enforce evicts least recently used unlocked buckets until usage is under the limit. Buckets in
 // use are never touched, so usage can stay above the limit while jobs run.
-func (c *Cache) Enforce() (freed int64, err error) { return c.TrimTo(c.limit) }
+func (c *Cache) Enforce() (freed int64, err error) { return c.TrimTo(c.limit.Load()) }
 
 // TrimTo evicts least recently used unlocked buckets until usage is at most target.
 func (c *Cache) TrimTo(target int64) (freed int64, err error) {

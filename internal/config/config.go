@@ -228,8 +228,23 @@ func defaultRuntime() string {
 	return "docker"
 }
 
-// LoadAgent reads agent.yml from dir and applies defaults.
+// LoadAgent reads agent.yml from dir, applies defaults and then the settings the desktop app
+// changed, from agent.local.yml.
 func LoadAgent(dir string) (Agent, error) {
+	a, err := LoadAgentFile(dir)
+	if err != nil {
+		return a, err
+	}
+	l, err := LoadLocal(dir)
+	if err != nil {
+		return a, err
+	}
+	l.Apply(&a)
+	return a, a.Validate()
+}
+
+// LoadAgentFile reads agent.yml alone, as the person wrote it, with defaults.
+func LoadAgentFile(dir string) (Agent, error) {
 	a := AgentDefaults()
 	if err := loadYAML(filepath.Join(dir, "agent.yml"), &a); err != nil {
 		return a, err

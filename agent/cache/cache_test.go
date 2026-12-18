@@ -87,3 +87,29 @@ func TestRejectsBadNames(t *testing.T) {
 		}
 	}
 }
+
+func TestSetLimit(t *testing.T) {
+	c, err := Open(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{"a", "b"} {
+		path, release, err := c.Acquire("npm", b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(path, "f"), make([]byte, 300<<10), 0o644)
+		release()
+	}
+	if c.Usage() < 600<<10 {
+		t.Fatalf("usage %d", c.Usage())
+	}
+	c.SetLimit(400 << 10)
+	if c.Limit() != 400<<10 {
+		t.Fatalf("limit %d", c.Limit())
+	}
+	c.Enforce()
+	if c.Usage() > 400<<10 {
+		t.Fatalf("usage after enforce %d", c.Usage())
+	}
+}

@@ -69,6 +69,16 @@ func find(name string, dirs ...string) string {
 	return ""
 }
 
+// HasNvidiaGPU reports whether nvidia-smi finds a GPU.
+func HasNvidiaGPU(ctx context.Context) bool {
+	smi := find("nvidia-smi", "/usr/lib/wsl/lib", "/usr/bin")
+	if smi == "" {
+		return false
+	}
+	_, err := run(ctx, smi, "-L")
+	return err == nil
+}
+
 func nvidiaGPU(ctx context.Context) (int, bool) {
 	smi := find("nvidia-smi", "/usr/lib/wsl/lib", "/usr/bin")
 	if smi == "" {

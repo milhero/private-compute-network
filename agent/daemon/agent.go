@@ -54,6 +54,8 @@ type Agent struct {
 	Score float64
 	// Presence tells when the person at the machine needs it; nil leaves the machine always free.
 	Presence *presence.Monitor
+	// GPUProbe tells whether the device has a GPU; nil asks nvidia-smi.
+	GPUProbe func(context.Context) bool
 	// PowerOff runs the shutdown command; tests replace it.
 	PowerOff func(ctx context.Context, argv []string) error
 
@@ -71,12 +73,16 @@ type Agent struct {
 	renewAsked time.Time
 	// gentleLogged is set once the agent said that gentle acts as away on this runtime.
 	gentleLogged bool
-	probes       probeState
-	running      map[string]*task
-	lastHub      time.Time
-	wake         chan struct{}
-	tasks        sync.WaitGroup
-	hbErrLog     time.Time
+	// settingsMu orders changes to agent.local.yml.
+	settingsMu sync.Mutex
+	gpuOnce    sync.Once
+	gpu        bool
+	probes     probeState
+	running    map[string]*task
+	lastHub    time.Time
+	wake       chan struct{}
+	tasks      sync.WaitGroup
+	hbErrLog   time.Time
 }
 
 type task struct {
@@ -290,6 +296,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	}
 	blocked := a.blockReason()
 	inUse := a.inUse
+	limits := a.Cfg.Limits
 	a.mu.Unlock()
 	load := a.Load()
 	if a.Presence != nil {
@@ -301,7 +308,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	load.CacheUsed = api.Bytes(a.Cache.Usage())
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
-		Isolated: a.Runner.Isolated(), Blocked: blocked.Text(), BlockedReason: blocked, Limits: a.Cfg.Limits, Load: load,
+		Isolated: a.Runner.Isolated(), Blocked: blocked.Text(), BlockedReason: blocked, Limits: limits, Load: load,
 		Running: running, Version: a.Version, Score: a.Score, InUse: inUse,
 	}
 	resp, err := a.Client.Heartbeat(ctx, hb)

@@ -93,3 +93,31 @@ func TestWhileActiveValues(t *testing.T) {
 		t.Fatalf("%q %v", a.Presence.WhileActive, err)
 	}
 }
+
+func TestLocalFileOverlaysAgentYML(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "agent.yml"), []byte("hub: https://x:7443\nname: a\nlimits:\n  max_jobs: 2\n  cpus: 4\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, LocalFile), []byte("limits:\n  cpus: 3\nhub: https://evil:7443\n"), 0o600)
+	a, err := LoadAgent(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Limits.CPUs != 3 || a.Limits.MaxJobs != 2 || a.Hub != "https://x:7443" {
+		t.Fatalf("cpus %v max_jobs %d hub %s", a.Limits.CPUs, a.Limits.MaxJobs, a.Hub)
+	}
+	plain, err := LoadAgentFile(dir)
+	if err != nil || plain.Limits.CPUs != 4 {
+		t.Fatalf("agent.yml alone: %v %v", plain.Limits.CPUs, err)
+	}
+	mode, cache := WhileActiveAway, 7*api.GiB
+	if err := SaveLocal(dir, Local{WhileActive: &mode, CacheLimit: &cache}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := LoadLocal(dir)
+	if err != nil || l.WhileActive == nil || *l.WhileActive != mode || l.Limits != nil || *l.CacheLimit != cache {
+		t.Fatalf("%+v %v", l, err)
+	}
+	if l, err := LoadLocal(t.TempDir()); err != nil || l.WhileActive != nil {
+		t.Fatalf("missing file: %+v %v", l, err)
+	}
+}

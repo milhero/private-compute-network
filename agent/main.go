@@ -80,7 +80,7 @@ func enrollCmd() *cobra.Command {
 			if err := id.SaveEnrollment(keyPEM, resp); err != nil {
 				return err
 			}
-			cfg, err := config.LoadAgent(p.Config)
+			cfg, err := config.LoadAgentFile(p.Config)
 			switch {
 			case errors.Is(err, os.ErrNotExist):
 				cfg = config.AgentDefaults()

@@ -431,6 +431,9 @@ type Health struct {
 type APIError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Fields names what is wrong with each field of a request, by its path such as
+	// limits.cpus; "" for the request as a whole.
+	Fields map[string]string `json:"fields,omitempty"`
 }
 
 func (e *APIError) Error() string { return e.Code + ": " + e.Message }
@@ -446,6 +449,7 @@ const (
 	ErrCodeQuota        = "quota_exceeded"
 	ErrCodeInternal     = "internal"
 	ErrCodeNotWakeable  = "not_wakeable"
+	ErrCodeBusy         = "busy"
 )
 
 // LocalStatus is served by the agent's local API to desktop apps.

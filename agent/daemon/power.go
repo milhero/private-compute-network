@@ -28,10 +28,12 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	for _, t := range a.running {
 		ownGPU = ownGPU || a.Runner.UsesGPU(t.job.Spec)
 	}
+	// The desktop app may change these settings at any time.
+	pc, limitCPUs := a.Cfg.Presence, a.Cfg.Limits.CPUs
 	a.mu.Unlock()
 	st := a.Presence.Check(ctx, ownGPU)
 	th, canThrottle := a.Runner.RT.(runtime.Throttler)
-	mode := a.whileActive(canThrottle)
+	mode := a.whileActive(pc.WhileActive, canThrottle)
 	blocked := st.Blocked
 	if blocked == nil && st.Active && mode == config.WhileActiveAway {
 		blocked = api.ReasonInUse()
@@ -40,12 +42,12 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	// someone works at it in gentle mode; 0 leaves it alone.
 	cpus := 0.0
 	switch {
-	case st.Blocked != nil && a.Cfg.Presence.ThrottleCPUs > 0:
-		cpus = a.Cfg.Presence.ThrottleCPUs
+	case st.Blocked != nil && pc.ThrottleCPUs > 0:
+		cpus = pc.ThrottleCPUs
 	case st.Active && mode == config.WhileActiveGentle:
-		cpus = a.Cfg.Presence.ThrottleCPUs
+		cpus = pc.ThrottleCPUs
 		if cpus <= 0 {
-			cpus = max(1, math.Floor(a.Cfg.Limits.CPUs/4))
+			cpus = max(1, math.Floor(limitCPUs/4))
 		}
 	}
 	want := cpus > 0
@@ -86,8 +88,7 @@ func (a *Agent) checkPresence(ctx context.Context) {
 
 // whileActive is the mode in effect: gentle needs a runtime that can throttle and acts as away
 // without one.
-func (a *Agent) whileActive(canThrottle bool) string {
-	mode := a.Cfg.Presence.WhileActive
+func (a *Agent) whileActive(mode string, canThrottle bool) string {
 	if mode == "" {
 		mode = config.WhileActiveFull
 	}
