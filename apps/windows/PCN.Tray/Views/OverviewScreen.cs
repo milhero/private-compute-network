@@ -14,7 +14,9 @@ namespace PCN.Tray.Views;
 internal sealed class OverviewScreen : Screen
 {
     private readonly Segmented period;
-    private readonly Grid figures = new() { ColumnSpacing = Ui.Gap };
+    private readonly Grid figures = new() { ColumnSpacing = Ui.Gap, RowSpacing = Ui.Gap };
+    private List<FrameworkElement> figureCards = [];
+    private int figureColumns;
     private readonly StackPanel running = new() { Spacing = 10 };
     private readonly StackPanel chart = new() { Spacing = 14 };
     private readonly StackPanel timeline = new() { Spacing = 14 };
@@ -44,6 +46,7 @@ internal sealed class OverviewScreen : Screen
         bottom.Children.Add(Parts.Card(P, recent).At(1));
 
         Scroller.Content = Parts.Stack(Ui.Gap, Orientation.Vertical, figures, middle, bottom);
+        figures.SizeChanged += (_, e) => ArrangeFigures(e.NewSize.Width);
     }
 
     private Period Period => (Period)period.Selected;
@@ -115,6 +118,8 @@ internal sealed class OverviewScreen : Screen
     {
         figures.Children.Clear();
         figures.ColumnDefinitions.Clear();
+        figures.RowDefinitions.Clear();
+        figureCards = [];
         if (failure is { } message)
         {
             figures.Children.Add(Failure(message));
@@ -134,11 +139,26 @@ internal sealed class OverviewScreen : Screen
             success.Failed > 0 ? P.Failure : null));
         if (model.Saved is { } saved)
             cards.Add(Figure(T[TextKeys.KpiFaster], T.Length(saved.Time), T[TextKeys.KpiFasterDetail]));
-        for (var i = 0; i < cards.Count; i++)
-        {
-            figures.ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
-            figures.Children.Add(cards[i].At(i));
-        }
+        figureCards = cards;
+        figureColumns = 0;
+        ArrangeFigures(figures.ActualWidth);
+    }
+
+    /// <summary>The figures side by side; in two rows when the window is too narrow for their values.</summary>
+    private void ArrangeFigures(double width)
+    {
+        if (figureCards.Count == 0) return;
+        var columns = width > 0 && (width - (figureCards.Count - 1) * Ui.Gap) / figureCards.Count < 200 * Ui.Scale
+            ? (figureCards.Count + 1) / 2
+            : figureCards.Count;
+        if (columns == figureColumns) return;
+        figureColumns = columns;
+        figures.Children.Clear();
+        figures.ColumnDefinitions.Clear();
+        figures.RowDefinitions.Clear();
+        for (var c = 0; c < columns; c++) figures.ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
+        for (var r = 0; r < (figureCards.Count + columns - 1) / columns; r++) figures.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        for (var i = 0; i < figureCards.Count; i++) figures.Children.Add(figureCards[i].At(i % columns, i / columns));
     }
 
     private Border Figure(string title, string value, string detail, Microsoft.UI.Xaml.Media.Brush? detailBrush = null)
