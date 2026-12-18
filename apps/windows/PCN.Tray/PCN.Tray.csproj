@@ -18,6 +18,9 @@
     <WindowsPackageType>None</WindowsPackageType>
     <SelfContained>true</SelfContained>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Without this, publishing an unpackaged app leaves out PCN.Tray.pri, which holds every
+         string and the compiled App.xaml. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <DefaultLanguage>en-US</DefaultLanguage>
     <!-- Program.cs has its own Main, to hand a second start over to the running copy. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>

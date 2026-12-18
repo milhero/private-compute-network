@@ -71,6 +71,8 @@ Invoke-Dotnet publish (Join-Path $root 'PCN.Tray\PCN.Tray.csproj') `
 
 $exe = Join-Path $Output 'PCN.Tray.exe'
 if (-not (Test-Path $exe)) { throw "The build did not produce $exe." }
+# The app's strings and its compiled App.xaml live in this file; without it the app cannot start.
+if (-not (Test-Path (Join-Path $Output 'PCN.Tray.pri'))) { throw "The build left out PCN.Tray.pri." }
 Write-Host "    $exe"
 
 if (-not $Install) {
