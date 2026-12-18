@@ -42,6 +42,8 @@ command -v docker >/dev/null || { echo "Docker is not installed" >&2; exit 1; }
 command -v nft >/dev/null || { echo "nftables (nft) is not installed" >&2; exit 1; }
 if docker network ls --format '{{.Name}} {{.ID}}' >/dev/null 2>&1; then
 	for net in $(docker network ls -q); do
+		# Job and probe networks of the agent itself live in the pool by design.
+		[[ "$(docker network inspect -f '{{index .Labels "pcn.managed"}}' "$net")" == true ]] && continue
 		sub="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$net")"
 		for s in $sub; do
 			if [[ "$s" == "${pool%%.0.0/16}".* ]]; then
