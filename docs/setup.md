@@ -83,7 +83,10 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 `deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
 firewall) without the tunnel. Enroll as above.
 
-On a Windows PC, install the agent inside a WSL2 distribution with systemd enabled, then run
+On a Windows PC, install Docker Engine inside a WSL2 distribution with systemd enabled (from
+Docker's apt repository or `apt install docker.io`). If Docker Desktop is installed, turn its WSL
+integration off for that distribution: Desktop's engine runs only while someone is signed in, and its
+`docker` command would take the place of the distribution's own. Install the agent there, then run
 `deploy/windows/setup-pc.ps1` in an elevated PowerShell. It starts the distribution at boot, so the
 agent runs before anyone signs in, turns on Wake-on-LAN for the wired network card and prints the
 `pcn wake` line for the hub. Waking, shutting down and the lock while gaming are described in
