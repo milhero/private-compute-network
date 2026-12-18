@@ -17,6 +17,12 @@ public struct Job: Sendable, Hashable, Identifiable {
     public var created: Date?
     public var started: Date?
     public var finished: Date?
+    /// Run time in seconds the hub expected when it gave the job to a device.
+    public var forecast: TimeInterval?
+    /// Why a queued job has no device yet ("busy", "too little memory").
+    public var waiting: String?
+    /// For a job that has not finished: when it would be done on each device, best first.
+    public var estimates: [DeviceEstimate] = []
 
     /// The job declaration as written in .pcn.yml, after defaults.
     public struct Spec: Sendable, Hashable {
@@ -37,11 +43,41 @@ public struct Job: Sendable, Hashable, Identifiable {
         guard let started else { return nil }
         return max(0, (finished ?? now).timeIntervalSince(started))
     }
+
+    /// Seconds left until the forecast run time; negative once the job runs longer than expected.
+    /// Nil before the job started or without a forecast.
+    public func remaining(at now: Date) -> TimeInterval? {
+        guard let forecast, forecast > 0, let elapsed = elapsed(at: now) else { return nil }
+        return forecast - elapsed
+    }
+
+    /// What to show about the devices: every device for a job that waits, the other devices for
+    /// one that already has a device. Nil when there is nothing to show.
+    public var outlook: Outlook? {
+        guard !state.isTerminal else { return nil }
+        let elsewhere = device != nil && state.isActive
+        let shown = estimates.filter { !elsewhere || $0.device != device }
+        let outlook = Outlook(
+            elsewhere: elsewhere,
+            options: shown.filter(\.eligible),
+            unavailable: shown.filter { !$0.eligible })
+        return outlook.options.isEmpty && outlook.unavailable.isEmpty ? nil : outlook
+    }
+
+    public struct Outlook: Sendable, Hashable {
+        /// The job runs already; the devices listed are the alternatives.
+        public var elsewhere: Bool
+        /// Devices that could run the job, best first.
+        public var options: [DeviceEstimate]
+        /// Devices that cannot, each with its reason.
+        public var unavailable: [DeviceEstimate]
+    }
 }
 
 extension Job: Decodable {
     private enum Keys: String, CodingKey {
         case id, spec, state, device, attempt, commit, dirty, error, local, created, started, finished
+        case forecast, waiting, estimates
         case submittedBy = "submitted_by", exitCode = "exit_code"
     }
 
@@ -62,6 +98,9 @@ extension Job: Decodable {
         created = c.optional(.created)
         started = c.optional(.started)
         finished = c.optional(.finished)
+        forecast = c.nonEmptyString(.forecast).flatMap(GoDuration.parse)
+        waiting = c.nonEmptyString(.waiting)
+        estimates = c.lossyList(.estimates)
     }
 }
 

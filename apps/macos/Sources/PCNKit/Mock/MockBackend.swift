@@ -62,7 +62,7 @@ public actor MockBackend: Backend {
 
     public func jobs() async throws -> [Job] {
         try checkHub()
-        return world.jobs.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
+        return world.listedJobs().sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
     }
 
     public func setPause(device: String, mode: PauseMode) async throws -> Device? {

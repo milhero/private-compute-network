@@ -1,8 +1,38 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "(waits %@)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(wartet %@)"
+          }
+        }
+      }
+    },
+    "(wakes up)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(wird geweckt)"
+          }
+        }
+      }
+    },
     "%@" : {
       "shouldTranslate" : false
+    },
+    "%@ · needs a GPU" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · braucht eine GPU"
+          }
+        }
+      }
     },
     "%@ and %lld more" : {
       "localizations" : {
@@ -120,16 +150,6 @@
         }
       }
     },
-    "%@ · needs a GPU" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · braucht eine GPU"
-          }
-        }
-      }
-    },
     "%lld more" : {
       "localizations" : {
         "de" : {
@@ -186,6 +206,16 @@
         }
       }
     },
+    "about %@ left" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "noch etwa %@"
+          }
+        }
+      }
+    },
     "Access denied" : {
       "localizations" : {
         "de" : {
@@ -202,6 +232,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nach dem aktuellen Job"
+          }
+        }
+      }
+    },
+    "agent %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent %@"
           }
         }
       }
@@ -226,12 +266,18 @@
         }
       }
     },
-    "CPU %@" : {
+    "cache %@ of %@" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CPU %@"
+            "value" : "Cache %1$@ von %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cache %1$@ of %2$@"
           }
         }
       }
@@ -266,6 +312,16 @@
         }
       }
     },
+    "CPU %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU %@"
+          }
+        }
+      }
+    },
     "Demo data" : {
       "localizations" : {
         "de" : {
@@ -282,6 +338,37 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geräte"
+          }
+        }
+      }
+    },
+    "elsewhere: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "anderswo: %@"
+          }
+        }
+      }
+    },
+    "exit code %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit-Code %lld"
+          }
+        }
+      }
+    },
+    "gaming" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiel läuft"
           }
         }
       }
@@ -336,6 +423,26 @@
         }
       }
     },
+    "limit %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit %@"
+          }
+        }
+      }
+    },
+    "longer than expected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "länger als erwartet"
+          }
+        }
+      }
+    },
     "Looking for the local agent." : {
       "localizations" : {
         "de" : {
@@ -382,6 +489,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch keine Geräte."
+          }
+        }
+      }
+    },
+    "not on %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nicht auf %@"
           }
         }
       }
@@ -466,6 +583,17 @@
         }
       }
     },
+    "on battery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "im Akkubetrieb"
+          }
+        }
+      }
+    },
     "Only in the built app." : {
       "localizations" : {
         "de" : {
@@ -482,16 +610,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bei der Anmeldung öffnen"
-          }
-        }
-      }
-    },
-    "PC to wake" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu weckender PC"
           }
         }
       }
@@ -532,6 +650,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pausiert nach dem aktuellen Job."
+          }
+        }
+      }
+    },
+    "PC to wake" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu weckender PC"
           }
         }
       }
@@ -689,6 +817,16 @@
         }
       }
     },
+    "waiting %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wartet seit %@"
+          }
+        }
+      }
+    },
     "Wake PC" : {
       "localizations" : {
         "de" : {
@@ -725,94 +863,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wenn ein Job fertig ist oder fehlschlägt."
-          }
-        }
-      }
-    },
-    "about %@ left" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "noch etwa %@"
-          }
-        }
-      }
-    },
-    "agent %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent %@"
-          }
-        }
-      }
-    },
-    "cache %@ of %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cache %1$@ von %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "cache %1$@ of %2$@"
-          }
-        }
-      }
-    },
-    "exit code %lld" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exit-Code %lld"
-          }
-        }
-      }
-    },
-    "gaming" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spiel läuft"
-          }
-        }
-      }
-    },
-    "limit %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Limit %@"
-          }
-        }
-      }
-    },
-    "on battery" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "im Akkubetrieb"
-          }
-        }
-      }
-    },
-    "waiting %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "wartet seit %@"
           }
         }
       }

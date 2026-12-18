@@ -224,6 +224,39 @@ struct MockWorld {
     func device(_ name: String) -> Device? { devices.first { $0.name == name } }
     private func index(of name: String) -> Int? { devices.firstIndex { $0.name == name } }
 
+    /// The jobs as the hub lists them: open ones carry a forecast per device, best first.
+    func listedJobs() -> [Job] {
+        jobs.map { job in
+            var job = job
+            guard !job.state.isTerminal else { return job }
+            let run = durations[job.id, default: 120]
+            if job.state.isActive { job.forecast = run }
+            job.estimates = devices.map { estimate(job, run: run, on: $0) }
+                .sorted { ($0.eligible ? 0 : 1, $0.finish ?? 0) < ($1.eligible ? 0 : 1, $1.finish ?? 0) }
+            return job
+        }
+    }
+
+    /// How fast each device runs the demo jobs, compared with this Mac.
+    private static let speed: [String: Double] = [thisMac: 1, pc: 1.6, vps: 0.45]
+
+    private func estimate(_ job: Job, run: TimeInterval, on device: Device) -> DeviceEstimate {
+        if job.spec.gpu && !device.limits.gpu { return DeviceEstimate(device: device.name, reason: "no GPU") }
+        if let blocked = device.blocked { return DeviceEstimate(device: device.name, reason: blocked) }
+        if device.paused.isPaused { return DeviceEstimate(device: device.name, reason: "paused") }
+        let time = run / Self.speed[device.name, default: 1] + 15
+        var estimate = DeviceEstimate(device: device.name, eligible: true, finish: time)
+        if !device.online {
+            estimate.wake = 90
+            estimate.finish = time + 90
+        } else if device.running.filter({ $0 != job.id }).count >= device.limits.maxJobs {
+            estimate.busy = true
+            estimate.wait = 240
+            estimate.finish = time + 240
+        }
+        return estimate
+    }
+
     private mutating func add(_ job: Job, duration: TimeInterval) {
         jobs.append(job)
         durations[job.id] = duration

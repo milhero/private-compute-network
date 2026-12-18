@@ -25,6 +25,32 @@ struct DecodingTests {
         #expect(abs(lastSeen.timeIntervalSince1970 - 1_797_538_683.123_456_789) < 0.001)
     }
 
+    @Test func jobWithForecastAndEstimates() throws {
+        let json = """
+        {"id":"j-1","state":"queued","forecast":"9m30s","waiting":"busy","estimates":[
+          {"device":"pc","eligible":true,"busy":true,"wait":"9m0s","finish":"18m0s"},
+          {"device":"mac","eligible":true,"wake":"1m0s","finish":"25m0s"},
+          {"device":"vps","eligible":false,"reason":"too few CPUs"},
+          {"eligible":true}
+        ]}
+        """
+        let job = try decoder.decode(Job.self, from: Data(json.utf8))
+        #expect(job.forecast == 570)
+        #expect(job.waiting == "busy")
+        #expect(job.estimates.map(\.device) == ["pc", "mac", "vps"])
+        #expect(job.estimates[0].eligible && job.estimates[0].busy)
+        #expect(job.estimates[0].wait == 540 && job.estimates[0].finish == 1080)
+        #expect(job.estimates[1].wake == 60 && !job.estimates[1].busy)
+        #expect(!job.estimates[2].eligible && job.estimates[2].reason == "too few CPUs")
+    }
+
+    @Test func jobWithoutForecastOrEstimates() throws {
+        let job = try decoder.decode(Job.self, from: Data(#"{"id":"j-2","forecast":"soon","estimates":"x"}"#.utf8))
+        #expect(job.forecast == nil)
+        #expect(job.waiting == nil)
+        #expect(job.estimates.isEmpty)
+    }
+
     @Test func minimalDeviceUsesDefaults() throws {
         let device = try decoder.decode(Device.self, from: Fixtures.minimalDevice.data)
         #expect(device.name == "vps")

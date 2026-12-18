@@ -115,6 +115,24 @@ struct NetworkModelTests {
         #expect(finished == ["a"])
     }
 
+    @Test func jobEventsKeepTheLastEstimates() async {
+        let model = model()
+        await backend.set(status: .success(status()))
+        await backend.set(jobs: .success([
+            Job(id: "a", state: .queued, waiting: "busy",
+                estimates: [DeviceEstimate(device: "pc", eligible: true, finish: 600)]),
+        ]))
+        await model.refresh()
+        // Events carry the job without the hub's outlook; the next list brings a fresh one.
+        model.apply(Event(kind: .jobUpdated, at: launch, job: Job(id: "a", state: .queued)))
+        #expect(model.jobs.first?.waiting == "busy")
+        model.apply(Event(kind: .jobUpdated, at: launch, job: Job(id: "a", state: .running, device: "pc")))
+        #expect(model.jobs.first?.estimates.map(\.device) == ["pc"])
+        #expect(model.jobs.first?.waiting == nil)
+        model.apply(Event(kind: .jobUpdated, at: launch, job: Job(id: "a", state: .succeeded, device: "pc")))
+        #expect(model.jobs.first?.estimates.isEmpty == true)
+    }
+
     @Test func queueIsOrderedOldestFirst() async {
         await backend.set(status: .success(status()))
         await backend.set(jobs: .success([

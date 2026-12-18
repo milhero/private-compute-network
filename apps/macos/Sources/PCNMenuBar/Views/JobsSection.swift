@@ -51,11 +51,20 @@ private struct RunningJobRow: View {
     let job: Job
     let now: Date
 
-    /// Expected time left. Stays nil until the hub sends forecasts (stage 3);
-    /// the row then shows it in place of the time limit.
-    private var remaining: TimeInterval? { nil }
+    /// Expected time left; negative once the job runs longer than the hub expected.
+    private var remaining: TimeInterval? { job.remaining(at: now) }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            row
+            OutlookLine(job: job)
+        }
+        .padding(.horizontal, Metrics.inset)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             RowIcon(systemName: JobKind.symbol(job.spec.kind), tint: Palette.computing)
             VStack(alignment: .leading, spacing: 2) {
@@ -79,8 +88,10 @@ private struct RunningJobRow: View {
                 .font(.system(size: 13))
                 .monospacedDigit()
                 Group {
-                    if let remaining {
-                        Text("about \(Format.length(remaining)) left")
+                    if let remaining, remaining > 0 {
+                        Text("about \(Format.minutes(remaining)) left")
+                    } else if remaining != nil {
+                        Text("longer than expected")
                     } else if let timeout = job.spec.timeout {
                         Text("limit \(Format.length(timeout))")
                     }
@@ -90,9 +101,6 @@ private struct RunningJobRow: View {
                 .monospacedDigit()
             }
         }
-        .padding(.horizontal, Metrics.inset)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
     }
 
     private var location: String {
@@ -106,6 +114,16 @@ private struct QueuedJobRow: View {
     let now: Date
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            row
+            OutlookLine(job: job)
+        }
+        .padding(.horizontal, Metrics.inset)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             RowIcon(systemName: JobKind.symbol(job.spec.kind))
             VStack(alignment: .leading, spacing: 2) {
@@ -126,13 +144,28 @@ private struct QueuedJobRow: View {
                     .accessibilityLabel(Text("waiting \(Format.span(now.timeIntervalSince(created)))"))
             }
         }
-        .padding(.horizontal, Metrics.inset)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
     }
 
     private var detail: String {
         job.spec.gpu ? String(localized: "\(job.spec.project) · needs a GPU") : job.spec.project
+    }
+}
+
+/// When the job would be done on each device, as the hub expects it. The devices that cannot
+/// take the job say why in the tooltip.
+private struct OutlookLine: View {
+    let job: Job
+
+    var body: some View {
+        if let outlook = job.outlook {
+            Text(Format.outlook(outlook))
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, Metrics.iconSize + 10)
+                .help(Format.unavailableReasons(outlook))
+        }
     }
 }
 

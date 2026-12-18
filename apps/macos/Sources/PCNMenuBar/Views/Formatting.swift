@@ -18,6 +18,36 @@ enum Format {
         return Duration.seconds(seconds).formatted(.units(allowed: allowed, width: .abbreviated, maximumUnitCount: 2))
     }
 
+    /// Whole minutes, rounded up and at least one: "18 min" or "1 hr, 5 min".
+    static func minutes(_ seconds: TimeInterval) -> String {
+        length(max(1, (seconds / 60).rounded(.up)) * 60)
+    }
+
+    /// When a job would be done on the devices:
+    /// "desktop-pc 18 min (waits 9 min) · vps 25 min · not on macbook-pro".
+    static func outlook(_ outlook: Job.Outlook) -> String {
+        var parts = outlook.options.map { estimate in
+            var text = estimate.device + " " + minutes(estimate.finish ?? 0)
+            if let wake = estimate.wake, wake > 0 {
+                text += " " + String(localized: "(wakes up)")
+            } else if estimate.busy, let wait = estimate.wait, wait > 0 {
+                text += " " + String(localized: "(waits \(minutes(wait)))")
+            }
+            return text
+        }
+        if !outlook.unavailable.isEmpty {
+            let names = outlook.unavailable.map(\.device).joined(separator: ", ")
+            parts.append(String(localized: "not on \(names)"))
+        }
+        let text = parts.joined(separator: " · ")
+        return outlook.elsewhere ? String(localized: "elsewhere: \(text)") : text
+    }
+
+    /// Why the devices that cannot take a job cannot, one per line.
+    static func unavailableReasons(_ outlook: Job.Outlook) -> String {
+        outlook.unavailable.map { "\($0.device): \(reason($0.reason ?? ""))" }.joined(separator: "\n")
+    }
+
     /// A short, rough span: "45 sec" or "2 min".
     static func span(_ seconds: TimeInterval) -> String {
         Duration.seconds(max(0, seconds))

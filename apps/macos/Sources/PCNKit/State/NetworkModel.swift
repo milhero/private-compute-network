@@ -211,7 +211,7 @@ public final class NetworkModel {
 
     // MARK: Merging
 
-    private func apply(_ event: Event) {
+    func apply(_ event: Event) {
         switch event.kind {
         case .deviceUpdated:
             if let device = event.device { upsert(device) }
@@ -231,7 +231,14 @@ public final class NetworkModel {
     }
 
     private func upsert(_ job: Job) {
+        var job = job
         if let index = jobs.firstIndex(where: { $0.id == job.id }) {
+            // Events and the status carry a job without the hub's outlook. Keep the last one
+            // until the next list brings a fresh one.
+            if !job.state.isTerminal && job.estimates.isEmpty {
+                job.estimates = jobs[index].estimates
+                if job.state == .queued && job.waiting == nil { job.waiting = jobs[index].waiting }
+            }
             jobs[index] = job
         } else {
             jobs.append(job)
