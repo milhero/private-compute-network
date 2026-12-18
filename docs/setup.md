@@ -63,7 +63,7 @@ runuser -u pcn-hub -- pcn-hub code --name vps-cli --roles submit --projects web-
 Then on the server:
 
 ```sh
-sudo -u pcn pcn-agent enroll --hub https://10.86.0.1:7443 --name vps --tag vps --code ... --ca sha256:...
+sudo -u pcn pcn-agent enroll --hub https://10.86.0.1:7443 --name vps --tag vps --surface-probes --code ... --ca sha256:...
 sudo systemctl start pcn-agent
 pcn enroll --hub https://10.86.0.1:7443 --name vps-cli --code ... --ca sha256:...
 ```
@@ -72,9 +72,9 @@ Someone with root on the server can then use these identities, but reaches neith
 secrets of other projects nor the toolboxes, and cannot hide the `vps` tag that `--offload` avoids.
 
 Limits for jobs on this device live in `/etc/pcn/agent.yml` (`limits`, `cache_limit`; all settings
-in [configuration.md](configuration.md)). To let the
-server check the home connection from outside for the attack surface report, add `probes: true`
-there and set the places to check in the hub's `hub.yml` ([surface.md](surface.md)).
+in [configuration.md](configuration.md)). `--surface-probes` lets the
+hub ask the server to check the home connection from outside for the attack surface report
+(`probes: true` in agent.yml); the places to check are set in the hub's `hub.yml` ([surface.md](surface.md)).
 
 Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-update`.
 
