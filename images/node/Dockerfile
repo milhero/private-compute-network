@@ -3,7 +3,7 @@ ARG BASE=pcn-toolbox/base:local
 FROM ${BASE}
 
 ARG NODE_MAJOR=22
-# The pnpm major versions to install; the newest is the default.
+# The pnpm major versions to install; which one runs is up to the project (see pnpm).
 ARG PNPM_MAJORS="9 10 11"
 
 # The newest release of the major line, checked against the published SHA-256 list.
@@ -30,7 +30,7 @@ RUN set -eu; \
     rm -rf /root/.npm; \
     node --version; npm --version
 
-# pnpm and pnpx start the version the project names in package.json's packageManager field.
+# pnpm and pnpx start the version the project needs: its packageManager field, else pnpm 10.
 COPY pnpm /usr/local/bin/pnpm
 RUN chmod 0755 /usr/local/bin/pnpm && ln -s pnpm /usr/local/bin/pnpx && \
     cd /tmp && pnpm --version && \

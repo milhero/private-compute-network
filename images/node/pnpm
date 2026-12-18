@@ -1,35 +1,56 @@
 #!/usr/bin/env bash
-# Runs the pnpm a project asks for: the major version in the "packageManager" field of the nearest
-# package.json that has one ("pnpm@9.15.0" runs pnpm 9), else the newest pnpm in this toolbox.
-# PCN_PNPM_MAJOR overrides both. Installed as pnpm and pnpx.
+# Runs the pnpm a project needs, chosen in this order:
+#   1. PCN_PNPM_MAJOR, if set;
+#   2. the major version in the "packageManager" field of the nearest package.json that has one
+#      ("pnpm@9.15.0" runs pnpm 9);
+#   3. pnpm 11 if the nearest pnpm-workspace.yaml approves dependency builds with allowBuilds, which
+#      only pnpm 11 reads;
+#   4. pnpm 10 otherwise: it reads the older onlyBuiltDependencies list and only warns about builds
+#      nobody approved, where pnpm 11 stops.
+# A major this toolbox lacks runs the next newer one it has. Installed as pnpm and pnpx.
 set -euo pipefail
 
 root=/opt/pnpm
-installed="$(ls "$root" | sort -n | tr '\n' ' ')"
-newest="${installed% }"
-newest="${newest##* }"
+mapfile -t installed < <(ls "$root" | sort -n)
+newest="${installed[-1]}"
 
 major="${PCN_PNPM_MAJOR:-}"
-if [[ -z "$major" ]]; then
-	dir="$PWD"
-	while :; do
-		if [[ -f "$dir/package.json" ]]; then
-			pm="$(jq -r '.packageManager // empty | strings' "$dir/package.json" 2>/dev/null || true)"
-			if [[ "$pm" == pnpm@* ]]; then
-				major="${pm#pnpm@}"
-				major="${major%%[.+]*}"
-				break
-			fi
+workspace=""
+dir="$PWD"
+while [[ -z "$major" ]]; do
+	if [[ -z "$workspace" && -f "$dir/pnpm-workspace.yaml" ]]; then
+		workspace="$dir/pnpm-workspace.yaml"
+	fi
+	if [[ -f "$dir/package.json" ]]; then
+		pm="$(jq -r '.packageManager // empty | strings' "$dir/package.json" 2>/dev/null || true)"
+		if [[ "$pm" == pnpm@* ]]; then
+			major="${pm#pnpm@}"
+			major="${major%%[.+]*}"
+			break
 		fi
-		[[ "$dir" == / ]] && break
-		dir="$(dirname "$dir")"
-	done
+	fi
+	[[ "$dir" == / ]] && break
+	dir="$(dirname "$dir")"
+done
+if [[ -z "$major" ]]; then
+	if [[ -n "$workspace" ]] && grep -qE '^allowBuilds:' "$workspace"; then
+		major=11
+	else
+		major=10
+	fi
 fi
 
-if [[ -z "$major" ]]; then
-	major="$newest"
-elif [[ ! -x "$root/$major/bin/pnpm" ]]; then
-	echo "pcn: the project asks for pnpm $major; this toolbox has pnpm ${installed}- using pnpm $newest" >&2
-	major="$newest"
+if [[ ! -x "$root/$major/bin/pnpm" ]]; then
+	pick="$newest"
+	if [[ "$major" =~ ^[0-9]+$ ]]; then
+		for v in "${installed[@]}"; do
+			if ((v >= major)); then
+				pick="$v"
+				break
+			fi
+		done
+	fi
+	echo "pcn: the project asks for pnpm $major; this toolbox has pnpm ${installed[*]} - using pnpm $pick" >&2
+	major="$pick"
 fi
 exec "$root/$major/bin/$(basename "$0")" "$@"
