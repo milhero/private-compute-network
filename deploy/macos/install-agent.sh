@@ -125,7 +125,7 @@ if [[ -f "$conf" ]]; then
 	echo "agent (re)started; check with: pcn-agent check"
 else
 	cat <<NEXT
-Not enrolled yet. On the hub: pcn-hub code --name <device> --roles agent
+Not enrolled yet. On the hub: pcn-hub code --name <device> --roles agent,observer
 Then here, with your router or Pi-hole address as probe target and public resolvers for jobs:
   pcn-agent enroll --hub URL --name NAME --code CODE --ca FINGERPRINT \\
     --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80

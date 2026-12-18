@@ -56,3 +56,20 @@ func TestLocalAPIRefusesEncodedPaths(t *testing.T) {
 		t.Fatalf("encoded path forwarded: %d", w.Code)
 	}
 }
+
+func TestAppSeesOnlyOwnJobs(t *testing.T) {
+	for _, c := range []struct {
+		roles  []api.Role
+		hasApp bool
+		want   bool
+	}{
+		{[]api.Role{api.RoleAgent}, true, true},
+		{[]api.Role{api.RoleAgent, api.RoleObserver}, true, false},
+		{[]api.Role{api.RoleAgent, api.RoleClient}, true, false},
+		{[]api.Role{api.RoleAgent}, false, false},
+	} {
+		if got := appSeesOnlyOwnJobs(c.roles, c.hasApp); got != c.want {
+			t.Errorf("%v app=%v: got %v", c.roles, c.hasApp, got)
+		}
+	}
+}
