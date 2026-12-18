@@ -15,7 +15,7 @@ import (
 
 const jobColumns = `id, spec, state, device, attempt, lease_gen, snapshot_blob, result_blob, commit_hash, dirty,
 	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned,
-	forecast, timings, leased_gen`
+	forecast, timings, leased_gen, baseline_run`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -24,10 +24,10 @@ func scanJob(r rowScanner) (JobRow, error) {
 	var j JobRow
 	var spec, state, timings string
 	var exit sql.NullInt64
-	var created, started, finished, assigned, forecast int64
+	var created, started, finished, assigned, forecast, baseline int64
 	if err := r.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
 		&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
-		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen); err != nil {
+		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen, &baseline); err != nil {
 		return j, err
 	}
 	if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
@@ -40,6 +40,7 @@ func scanJob(r rowScanner) (JobRow, error) {
 	}
 	j.Created, j.Started, j.Finished, j.Assigned = fromMS(created), fromMS(started), fromMS(finished), fromMS(assigned)
 	j.Forecast = api.Duration(time.Duration(forecast) * time.Millisecond)
+	j.Baseline = time.Duration(baseline) * time.Millisecond
 	var t api.Timings
 	if json.Unmarshal([]byte(timings), &t) == nil && (t.Run > 0 || t.Fetch > 0) {
 		j.Timings = &t
@@ -56,6 +57,9 @@ type JobRow struct {
 	// LeasedGen is the lease generation last handed to the device; equal to LeaseGen once the
 	// current lease went out.
 	LeasedGen int64
+	// Baseline is the expected run time on the server, stored when the job was assigned; 0 when
+	// the job ran on the server or the server could not have run it.
+	Baseline time.Duration
 }
 
 func newJobID() string {
@@ -275,13 +279,13 @@ func (s *Store) queryJobsTx(tx *sql.Tx, id string) (JobRow, error) {
 
 // Assign hands a queued job to a device and starts a new lease generation. forecast is the run time
 // expected there, kept to measure the forecast's accuracy.
-func (s *Store) Assign(id, device string, forecast time.Duration) (api.Job, error) {
+func (s *Store) Assign(id, device string, forecast, baseline time.Duration) (api.Job, error) {
 	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
 		if j.State != api.JobQueued {
 			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
 		}
-		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=? WHERE id=?`,
-			device, ms(s.Now()), forecast.Milliseconds(), id)
+		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=?, baseline_run=? WHERE id=?`,
+			device, ms(s.Now()), forecast.Milliseconds(), baseline.Milliseconds(), id)
 		return api.JobAssigned, err
 	})
 }

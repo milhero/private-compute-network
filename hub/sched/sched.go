@@ -152,6 +152,8 @@ type Scheduler struct {
 	BlobSize func(sha string) int64
 	// WakeDevice sends the wake signal to a sleeping device; nil disables waking.
 	WakeDevice func(name, reason string)
+	// BaselineTag marks the devices other devices save time against (stats.baseline_tag).
+	BaselineTag string
 
 	// started is when this hub process began. Heartbeats and pickups that fell into the time the
 	// hub was down count from here, so a restart does not take running jobs away from devices that
@@ -164,7 +166,7 @@ type Scheduler struct {
 
 // New creates a scheduler.
 func New(s *store.Store, n Notifier, log *slog.Logger) *Scheduler {
-	return &Scheduler{Store: s, Notify: n, Log: log, Wake: make(chan struct{}, 1), started: s.Now()}
+	return &Scheduler{Store: s, Notify: n, Log: log, Wake: make(chan struct{}, 1), BaselineTag: DefaultBaselineTag, started: s.Now()}
 }
 
 // since is the time from t to now, counting from the hub's start at most.
@@ -243,10 +245,11 @@ func (s *Scheduler) Pass() error {
 		if s.BlobSize != nil && j.SnapshotBlob != "" {
 			size = s.BlobSize(j.SnapshotBlob)
 		}
-		est, err := s.estimate(j, size, devices, usage, active)
+		history, err := s.Store.History(j.Spec.Project, j.Spec.Name, j.Spec.Shards, forecast.HistoryRuns)
 		if err != nil {
 			return err
 		}
+		est := s.estimateWith(j, size, devices, usage, active, history)
 		for _, d := range est.Devices {
 			if d.Eligible {
 				wanted[d.Device] = true
@@ -261,7 +264,11 @@ func (s *Scheduler) Pass() error {
 		if dec.device == "" {
 			continue
 		}
-		job, err := s.Store.Assign(j.ID, dec.device, dec.run)
+		var baseline time.Duration
+		if d, ok := byName[dec.device]; ok && !slices.Contains(d.Tags, s.BaselineTag) {
+			baseline, _ = baselineRun(j, devices, history, s.BaselineTag)
+		}
+		job, err := s.Store.Assign(j.ID, dec.device, dec.run, baseline)
 		s.apply(job, err)
 		if err == nil {
 			addUsage(usage, dec.device, j.Spec)
@@ -433,6 +440,11 @@ func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.
 	if err != nil {
 		return api.Estimate{}, err
 	}
+	return s.estimateWith(j, snapshotBytes, devices, usage, active, history), nil
+}
+
+// estimateWith builds the forecast for one job from the current state and its run history.
+func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active, history []store.Run) api.Estimate {
 	in := forecast.Input{Spec: j.Spec, History: history, SnapshotBytes: snapshotBytes}
 	now := s.Store.Now()
 	for _, d := range devices {
@@ -458,7 +470,7 @@ func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.
 		}
 		in.Devices = append(in.Devices, st)
 	}
-	return forecast.Estimate(in), nil
+	return forecast.Estimate(in)
 }
 
 // Estimate answers where a job that is not submitted yet would finish first.

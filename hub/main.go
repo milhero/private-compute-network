@@ -22,6 +22,7 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/hub/blobs"
+	"github.com/milhero/private-compute-network/hub/sched"
 	"github.com/milhero/private-compute-network/hub/server"
 	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/hub/surface"
@@ -41,8 +42,15 @@ type Config struct {
 	ResultRetention   api.Duration   `yaml:"result_retention"`
 	LogRetention      api.Duration   `yaml:"log_retention"`
 	Surface           surface.Config `yaml:"surface"`
+	Stats             StatsConfig    `yaml:"stats"`
 
 	dir string
+}
+
+// StatsConfig sets how the statistics count saved time.
+type StatsConfig struct {
+	// BaselineTag marks the devices other devices save time against.
+	BaselineTag string `yaml:"baseline_tag"`
 }
 
 func defaults() Config {
@@ -54,6 +62,7 @@ func defaults() Config {
 		SnapshotRetention: api.Duration(time.Hour),
 		ResultRetention:   api.Duration(7 * 24 * time.Hour),
 		LogRetention:      api.Duration(30 * 24 * time.Hour),
+		Stats:             StatsConfig{BaselineTag: sched.DefaultBaselineTag},
 	}
 }
 
@@ -69,6 +78,9 @@ func loadConfig(path string) (Config, error) {
 	c.Surface.Defaults()
 	if err := c.Surface.Validate(); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Stats.BaselineTag == "" {
+		return c, fmt.Errorf("%s: stats.baseline_tag must name a device tag", path)
 	}
 	c.dir = filepath.Dir(path)
 	return c, nil
@@ -343,6 +355,7 @@ func serve(configPath string) error {
 	}
 	bl.MinFree = int64(c.MinDiskFree)
 	srv := server.New(st, bl, ca, log)
+	srv.Sched.BaselineTag = c.Stats.BaselineTag
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

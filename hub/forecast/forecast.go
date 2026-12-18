@@ -147,6 +147,13 @@ func isVPS(name string, devices []DeviceState) bool {
 }
 
 // runTime picks the best basis for the run time on d.
+// RunTime is the median run time of a job on a device from its history, without stretching for
+// the device's current load.
+func RunTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[string]float64) time.Duration {
+	run, _, _, _, _ := runTime(spec, d, history, scores)
+	return run
+}
+
 func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[string]float64) (run, low, high time.Duration, c api.Confidence, basis *api.Reason) {
 	var own, converted []weighted
 	for i, r := range history {

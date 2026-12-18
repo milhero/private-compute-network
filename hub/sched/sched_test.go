@@ -169,7 +169,7 @@ func TestLoopUnassignsUnpickedJobs(t *testing.T) {
 	spec := api.JobSpec{Project: "p", Name: "j", Run: "true"}
 	spec.ApplyDefaults()
 	j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
-	st.Assign(j.ID, "pc", 0)
+	st.Assign(j.ID, "pc", 0, 0)
 	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	now = now.Add(PickupTimeout + time.Second)
 	// keep the device alive so only the pickup rule applies
@@ -325,7 +325,7 @@ func TestPassUsesHistory(t *testing.T) {
 	// One finished run on each device: b-fast took a minute, a-slow ten.
 	for dev, d := range map[string]time.Duration{"a-slow": 10 * time.Minute, "b-fast": time.Minute} {
 		j, _ := st.CreateJob(api.SubmitRequest{Spec: spec}, "vps")
-		a, _ := st.Assign(j.ID, dev, 0)
+		a, _ := st.Assign(j.ID, dev, 0, 0)
 		st.Start(j.ID, dev, a.LeaseGen)
 		st.Finish(j.ID, dev, api.FinishReport{LeaseGen: a.LeaseGen, State: api.JobSucceeded, Timings: api.Timings{Run: api.Duration(d)}})
 	}
@@ -365,7 +365,7 @@ func TestHistoryCountsOnlyRunsSplitTheSameWay(t *testing.T) {
 	part.Shards, part.Shard = 4, 2
 	for _, sp := range []api.JobSpec{whole, part, part} {
 		j, _ := st.CreateJob(api.SubmitRequest{Spec: sp}, "vps")
-		a, _ := st.Assign(j.ID, "pc", 0)
+		a, _ := st.Assign(j.ID, "pc", 0, 0)
 		st.Start(j.ID, "pc", a.LeaseGen)
 		st.Finish(j.ID, "pc", api.FinishReport{LeaseGen: a.LeaseGen, State: api.JobSucceeded})
 	}
