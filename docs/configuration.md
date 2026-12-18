@@ -1,0 +1,54 @@
+# Configuration
+
+Every value has a default; a file only needs what differs. Sizes are written as `512M`, `20G`,
+durations as `90s`, `15m`, `6h`. Restart the service after a change (`systemctl restart pcn-agent`,
+`systemctl restart pcn-hub`; on a Mac the agent restarts from the menu bar app).
+
+## agent.yml
+
+Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Private Compute Network/config/agent.yml`.
+`pcn-agent enroll` writes `hub`, `name` and `tags`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `hub` | from enrollment | hub address |
+| `name` | from enrollment | device name |
+| `tags` | none | free labels, e.g. `vps`; tags fixed by the hub at enrollment cannot be dropped |
+| `limits.max_jobs` | 1 | jobs at the same time |
+| `limits.cpus` | half the cores | CPUs all jobs together may use |
+| `limits.memory` | `4G` | memory all jobs together may use |
+| `limits.gpu` | false | the device offers its GPU; video jobs then use it |
+| `cache_limit` | `20G` | size of the dependency caches; the oldest are removed beyond it |
+| `min_disk_free` | `5G` | below this much free space the device trims its cache and then takes no new jobs; `0` turns the check off |
+| `data_dir` | `/var/lib/pcn`, on a Mac next to the config | job folders and caches |
+| `runtime` | `docker`, on a Mac `apple` | container engine |
+| `network_pool` | `10.213.0.0/16` | addresses for job networks; the isolation firewall uses the same range |
+| `network_pool_v6` | `fd00:7063:6e00::/48` | IPv6 range for job networks on a Mac |
+| `dns` | the device's own | resolvers inside jobs; needed when the device's resolver sits on the home network, which jobs cannot reach |
+| `registries` | none | hosts that service images may come from |
+| `probe_image`, `probe_targets` | busybox, none | the isolation check: a probe container must fail to reach the hub and each target |
+| `local_api` | `127.0.0.1:7444` | address for the desktop apps; `off` turns it off |
+| `heartbeat` | `10s` | how often the device reports to the hub |
+| `probes` | false | let the hub ask this device to check open ports from outside ([surface.md](surface.md)); only for the server |
+| `presence.gpu_percent` | 40 | no new jobs while the GPU is busier than this, pcn's own GPU jobs not counted; `0` off |
+| `presence.processes` | none | no new jobs while one of these programs runs, e.g. `blender.exe` |
+| `presence.fullscreen` | true | no new jobs while a full-screen program is in front (reported by the desktop app) |
+| `presence.throttle_cpus` | 2 | CPUs a running job keeps while the machine is in use; `0` leaves it alone |
+| `presence.calm` | `2m` | how long the machine must be quiet again before it takes jobs |
+| `presence.shutdown` | on WSL2 Windows' `shutdown.exe /s /t 30`, elsewhere none | command that switches the machine off when the hub asks; empty refuses ([power.md](power.md)) |
+
+## hub.yml
+
+`/etc/pcn/hub.yml` in the hub container. `install-hub.sh` writes the first version.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `listen` | `:7443` | API address |
+| `data_dir` | `/var/lib/pcn` | database, certificate authority and stored files |
+| `hosts` | from `install-hub.sh` | names and addresses in the hub's certificate; the certificate is renewed when they change |
+| `blob_quota` | `40G` | space for snapshots, toolboxes and results |
+| `min_disk_free` | `2G` | uploads are refused when they would leave less free space on the hub's disk; `pcn run --wait` then runs the job locally |
+| `snapshot_retention` | `1h` | how long project snapshots stay after their jobs ended |
+| `result_retention` | `168h` | how long job results stay |
+| `log_retention` | `720h` | how long job logs stay |
+| `surface` | no targets | the attack surface report, see [surface.md](surface.md) |

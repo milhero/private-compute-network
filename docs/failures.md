@@ -1,0 +1,58 @@
+# When something fails
+
+What pcn does when a part goes away, and which test shows it. Timings: a device counts as offline
+30 s after its last heartbeat (every 10 s); its jobs move to another device after 45 s. A job is
+started at most 3 times, then it ends as `lost`.
+
+## The hub is gone
+
+- **Devices** keep running their jobs. Logs are held (up to 16 MB per job, a marked gap beyond)
+  and so is the result, until the hub answers again; the job stays listed in the heartbeat, so the
+  hub keeps it with its device. New jobs wait.
+  Test: `TestHubOutageKeepsJobAndResult`.
+- **Hub restart** (update, power cut of the mini PC): running jobs stay with their devices.
+  Heartbeats missed while the hub was down do not count; a device that does not report within 45 s
+  of the start loses its job as usual. Test: `TestHubRestartKeepsRunningJobs`.
+- **`pcn run --wait` on the server** runs the job there instead and records it for the hub
+  (`built here, not signed` in `pcn verify`). `--no-fallback` exits with 125 instead, for scripts
+  with their own fallback. Tests: `TestRunFallsBackWhenHubDown`, `TestWaitFallsBackAfterHubLoss`,
+  `TestNoFallbackExits125`.
+
+## A device loses power in the middle of a job
+
+The hub hands the job to another device after 45 s. When the device comes back, the agent removes
+leftover containers, networks and job folders before it takes work. A result it might still send is
+refused, because the job's lease moved on. Tests: `TestLostAgentIsReplacedAndLateResultRejected`,
+`TestSweep`, `TestLoopRequeuesOnHeartbeatLoss`.
+
+## The Mac sleeps
+
+From the hub's side the same as a power cut. After waking up, the agent learns with the next
+heartbeat that the job went elsewhere, stops its container and cleans up.
+
+## The PC is switched off by hand
+
+Like a power cut for the job. If the hub had woken the PC, it forgets that once the PC is gone, so
+a PC switched on by hand later is never shut down as idle by the hub. Test:
+`TestPassForgetsWakeAfterSwitchOffByHand`. While someone uses the PC, it takes no jobs and running
+ones are throttled ([power.md](power.md)).
+
+## A disk is almost full
+
+- **Device**: below `min_disk_free` (default 5G) it trims its cache, and if that is not enough it
+  takes no new jobs. `pcn devices`, `pcn top`, the apps and Home Assistant show
+  `disk almost full (… free, needs …)`. With space back it takes jobs again by itself. A job that
+  fills the disk while it runs fails with its own error and is cleaned up like any other.
+  Test: `TestDiskAlmostFullStopsNewJobs`.
+- **Hub**: uploads that would leave less than `min_disk_free` (default 2G) are refused with
+  `quota_exceeded`, like uploads beyond `blob_quota`. `pcn run --wait` then runs the job locally.
+  Tests: `TestUploadKeepsDiskFree`, `TestRunFallsBackWhenHubIsFull`.
+
+## Cleanup
+
+Every job ends with its containers, network and folder removed, whether it succeeded, failed, timed
+out, was cancelled or crashed. `TestManyRunsLeaveNothingBehind` runs 140 such jobs side by side
+and checks that no container, network, folder, open file or goroutine is left.
+
+On a real device, `deploy/check-leftovers.sh` lists what jobs left behind and changes nothing. Run
+it while the device is idle; it exits with 1 when it found something.

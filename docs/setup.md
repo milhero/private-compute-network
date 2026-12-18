@@ -71,7 +71,8 @@ pcn enroll --hub https://10.86.0.1:7443 --name vps-cli --code ... --ca sha256:..
 Someone with root on the server can then use these identities, but reaches neither the jobs, logs and
 secrets of other projects nor the toolboxes, and cannot hide the `vps` tag that `--offload` avoids.
 
-Limits for jobs on this device live in `/etc/pcn/agent.yml` (`limits`, `cache_limit`). To let the
+Limits for jobs on this device live in `/etc/pcn/agent.yml` (`limits`, `cache_limit`; all settings
+in [configuration.md](configuration.md)). To let the
 server check the home connection from outside for the attack surface report, add `probes: true`
 there and set the places to check in the hub's `hub.yml` ([surface.md](surface.md)).
 
