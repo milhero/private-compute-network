@@ -92,6 +92,10 @@ agent runs before anyone signs in, turns on Wake-on-LAN for the wired network ca
 `pcn wake` line for the hub. Waking, shutting down and the lock while gaming are described in
 [power.md](power.md).
 
+The tray app is built on the PC with the .NET SDK: `apps\windows\build.ps1 -Install` installs it for
+the current user and starts it ([apps/windows/README.md](../apps/windows/README.md)). It reports
+full-screen programs to the agent, which keeps new jobs off the PC while a game runs.
+
 GPU jobs (`resources.gpu: true`, with `limits.gpu: true` in agent.yml) need the NVIDIA Container
 Toolkit at version 1.17.8 or later: older versions can be attacked by the image of a job. Keep it up
 to date with the system updates.

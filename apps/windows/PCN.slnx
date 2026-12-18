@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="PCN.Core.Tests/PCN.Core.Tests.csproj" />
+  <Project Path="PCN.Core/PCN.Core.csproj" />
+  <Project Path="PCN.Tray/PCN.Tray.csproj" />
+</Solution>

@@ -1,0 +1,78 @@
+[
+  {
+    "id": "j-queued0001",
+    "spec": {"project": "channel", "name": "render-intro", "kind": "video", "toolbox": "video", "run": "make render",
+             "timeout": "2h0m0s", "resources": {"cpus": 8, "memory": 8589934592, "gpu": true},
+             "outputs": {}, "locality": "home", "network": "none", "target_arch": ""},
+    "state": "queued", "attempt": 0, "lease_gen": 0, "submitted_by": "macbook-pro",
+    "created": "2026-12-17T21:20:00Z"
+  },
+  {
+    "id": "j-shard00002",
+    "spec": {"project": "example", "name": "e2e", "kind": "test", "toolbox": "node", "run": "pnpm e2e",
+             "timeout": "45m0s", "resources": {"cpus": 4, "memory": "6G"}, "shards": 4, "shard": 2,
+             "outputs": {}, "locality": "anywhere", "network": "internet", "target_arch": ""},
+    "state": "assigned", "device": "workstation", "attempt": 1, "lease_gen": 1, "submitted_by": "macbook-pro",
+    "forecast": "6m30s",
+    "created": "2026-12-17T21:15:00Z"
+  },
+  {
+    "id": "j-abcdefghij",
+    "spec": {
+      "project": "example",
+      "name": "api-tests",
+      "kind": "test",
+      "toolbox": "node",
+      "run": "pnpm install --frozen-lockfile && pnpm test",
+      "timeout": "30m0s",
+      "resources": {"cpus": 4, "memory": 6442450944},
+      "services": {"db": {"image": "mariadb:10.11", "ready_timeout": "1m30s", "tmpfs": ["/var/lib/mysql"]}},
+      "outputs": {"artifacts": ["coverage"], "reports": ["junit.xml"]},
+      "secrets": ["NPM_TOKEN"],
+      "locality": "anywhere",
+      "network": "internet",
+      "target_arch": "",
+      "cache": ["pnpm"]
+    },
+    "state": "running",
+    "device": "desktop-pc",
+    "attempt": 1,
+    "lease_gen": 4,
+    "snapshot_blob": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "commit": "3f2c1ab",
+    "dirty": true,
+    "submitted_by": "macbook-pro",
+    "forecast": "12m0s",
+    "created": "2026-12-17T21:10:00.5Z",
+    "started": "2026-12-17T21:10:04Z"
+  },
+  {
+    "id": "j-zyxwvutsrq",
+    "spec": {"project": "web", "name": "build", "kind": "build", "toolbox": "node", "run": "pnpm build",
+             "timeout": "1h0m0s", "resources": {"cpus": 2, "memory": "4G"}, "outputs": {},
+             "locality": "home", "network": "none", "target_arch": "arm64"},
+    "state": "failed",
+    "device": "vps",
+    "attempt": 2,
+    "lease_gen": 7,
+    "submitted_by": "macbook-pro",
+    "exit_code": 2,
+    "error": "exit status 2",
+    "created": "2026-12-17T20:00:00Z",
+    "started": "2026-12-17T20:00:03.25Z",
+    "finished": "2026-12-17T20:04:03.25Z"
+  },
+  {
+    "id": "j-cancelled1",
+    "spec": {"project": "web", "name": "lint", "kind": "test", "toolbox": "node", "run": "pnpm lint", "outputs": {}},
+    "state": "cancelled", "device": "desktop-pc", "attempt": 1, "submitted_by": "macbook-pro",
+    "created": "2026-12-17T19:00:00Z", "started": "2026-12-17T19:00:02Z", "finished": "2026-12-17T19:00:30Z"
+  },
+  {
+    "id": "j-local00001",
+    "spec": {"project": "web", "name": "unit", "kind": "test", "toolbox": "node", "run": "pnpm test", "outputs": {}},
+    "state": "succeeded", "device": "macbook-pro", "attempt": 1, "local": true, "exit_code": 0,
+    "created": "2026-12-17T18:00:00Z", "started": "0001-01-01T00:00:00Z", "finished": "2026-12-17T18:01:00Z"
+  },
+  {"state": "running"}
+]

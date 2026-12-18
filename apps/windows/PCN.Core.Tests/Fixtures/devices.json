@@ -1,0 +1,61 @@
+[
+  {
+    "name": "desktop-pc",
+    "roles": ["agent", "client"],
+    "tags": ["home", "gpu"],
+    "os": "linux",
+    "arch": "amd64",
+    "runtime": "docker",
+    "online": true,
+    "paused": "after-job",
+    "isolated": true,
+    "blocked": "gaming",
+    "limits": {"max_jobs": 3, "cpus": 16, "memory": 34359738368, "gpu": true},
+    "load": {"cpu_percent": 87.5, "mem_free": 8589934592, "mem_total": 34359738368, "disk_free": 214748364800, "cache_used": 3221225472},
+    "running": ["j-abcdefghij"],
+    "version": "0.2.0",
+    "last_seen": "2026-12-17T21:18:03.123456789+01:00",
+    "wake": {"auto": false, "boot_time": "1m30s", "idle_off": "15m0s"},
+    "future_field": {"nested": [1, 2, 3]}
+  },
+  {
+    "name": "macbook-pro",
+    "roles": ["client"],
+    "tags": ["laptop"],
+    "os": "darwin",
+    "arch": "arm64",
+    "online": true,
+    "paused": "",
+    "isolated": false,
+    "limits": {"max_jobs": 1, "cpus": 10, "memory": "16G", "gpu": false},
+    "load": {"cpu_percent": 12.25, "mem_free": 4294967296, "mem_total": 17179869184, "disk_free": 107374182400, "cache_used": 0},
+    "running": null,
+    "version": "0.2.0",
+    "last_seen": "2026-12-17T21:18:01Z"
+  },
+  {
+    "name": "workstation",
+    "roles": ["agent"],
+    "tags": ["home"],
+    "os": "linux",
+    "arch": "amd64",
+    "online": false,
+    "isolated": true,
+    "limits": {"max_jobs": 4, "cpus": 32, "memory": 68719476736, "gpu": true},
+    "load": {"cpu_percent": 0, "mem_free": 0, "mem_total": 0, "disk_free": 0, "cache_used": 0},
+    "version": "0.1.9",
+    "last_seen": "2026-12-17T18:02:00Z",
+    "wake": {"auto": true, "boot_time": "2m0s"}
+  },
+  {
+    "name": "vps",
+    "roles": ["agent"],
+    "tags": ["vps"],
+    "online": false,
+    "isolated": false,
+    "limits": {"max_jobs": 1, "cpus": 2, "memory": 4294967296, "gpu": false},
+    "load": {"cpu_percent": 0, "mem_free": 0, "mem_total": 0, "disk_free": 0, "cache_used": 0},
+    "wake": null
+  },
+  {"roles": ["agent"], "online": true}
+]

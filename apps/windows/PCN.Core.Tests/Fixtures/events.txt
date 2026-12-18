@@ -1,0 +1,16 @@
+: connected
+
+event: device.updated
+data: {"type": "device.updated", "at": "2026-12-17T21:18:03.000000001Z",
+data:  "device": {"name": "workstation", "online": true, "running": ["j-shard00002"], "wake": {"auto": true}}}
+
+: ping
+
+event: job.updated
+data: {"at": "2026-12-17T21:18:04Z", "job": {"id": "j-zyxwvutsrq", "state": "failed", "exit_code": 2, "spec": {"project": "web", "name": "build"}}}
+
+event: something.new
+data: {"type": "something.new"}
+
+data: not json
+

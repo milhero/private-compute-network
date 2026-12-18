@@ -1,0 +1,24 @@
+{
+  "device": "desktop-pc",
+  "agent_version": "0.2.0",
+  "hub_reachable": true,
+  "paused": "",
+  "blocked": "",
+  "power": "ac",
+  "running": [
+    {
+      "id": "j-abcdefghij",
+      "spec": {"project": "example", "name": "api-tests", "kind": "test", "toolbox": "node",
+               "run": "pnpm test", "timeout": "30m0s", "resources": {"cpus": 4, "memory": 6442450944}, "outputs": {}},
+      "state": "running",
+      "device": "desktop-pc",
+      "attempt": 1,
+      "submitted_by": "macbook-pro",
+      "forecast": "12m0s",
+      "created": "2026-12-17T21:10:00.5Z",
+      "started": "2026-12-17T21:10:04Z"
+    }
+  ],
+  "cache_used": 3400000000,
+  "cache_limit": 21474836480
+}

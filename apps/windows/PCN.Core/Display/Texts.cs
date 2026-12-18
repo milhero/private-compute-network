@@ -1,0 +1,316 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using PCN.Core.Models;
+using PCN.Core.State;
+using K = PCN.Core.Display.TextKeys;
+
+namespace PCN.Core.Display;
+
+/// <summary>
+/// Every sentence and number the window, the tray tooltip and the notifications show, decided
+/// here so it can be tested. The words come from <see cref="IStrings"/>; numbers, dates and times
+/// follow <see cref="Culture"/>.
+/// </summary>
+public sealed partial class Texts(IStrings strings, CultureInfo? culture = null, TimeZoneInfo? timeZone = null)
+{
+    private const string Separator = " · "; // " · "
+
+    public CultureInfo Culture { get; } = culture ?? CultureInfo.CurrentCulture;
+    private readonly TimeZoneInfo zone = timeZone ?? TimeZoneInfo.Local;
+
+    /// <summary>The plain string for a key.</summary>
+    public string this[string key] => strings.Get(key);
+
+    private string Format(string key, params object[] args) => string.Format(Culture, strings.Get(key), args);
+
+    // MARK: Header and tray
+
+    public string HeaderTitle(NetworkState s) => this[s.Connection switch
+    {
+        ConnectionState.Starting => K.HeaderConnecting,
+        ConnectionState.NotConfigured => K.HeaderNoAgent,
+        ConnectionState.AgentUnreachable => K.HeaderAgentNotRunning,
+        ConnectionState.Unauthorized => K.HeaderAccessDenied,
+        ConnectionState.AgentError => K.HeaderAgentError,
+        _ => s.TrayState switch
+        {
+            TrayState.Computing => K.HeaderComputing,
+            TrayState.Paused => K.HeaderPaused,
+            TrayState.Blocked => K.HeaderBlocked,
+            TrayState.HubUnreachable => K.HeaderHubUnreachable,
+            TrayState.AgentNotRunning => K.HeaderAgentNotRunning,
+            _ => K.HeaderReady,
+        },
+    }];
+
+    public string HeaderSubtitle(NetworkState s)
+    {
+        switch (s.Connection)
+        {
+            case ConnectionState.Starting: return this[K.SubtitleConnecting];
+            case ConnectionState.NotConfigured: return this[K.SubtitleNoAgent];
+            case ConnectionState.AgentUnreachable: return this[K.SubtitleAgentNotRunning];
+            case ConnectionState.Unauthorized: return this[K.SubtitleAccessDenied];
+            case ConnectionState.AgentError: return this[K.SubtitleAgentError];
+        }
+        switch (s.TrayState)
+        {
+            case TrayState.Computing:
+                var jobs = ThisDeviceJobs(s);
+                if (jobs.Count == 0) return this[K.SubtitleComputing];
+                var name = JobName(jobs[0]);
+                if (s.Paused == PauseMode.AfterJob) return Format(K.SubtitlePausesAfter, name);
+                return WithMore(name, jobs.Count - 1);
+            case TrayState.Paused:
+                return this[K.SubtitlePaused];
+            case TrayState.Blocked:
+                return Reason(s.ThisDevice?.Blocked);
+            case TrayState.HubUnreachable:
+                return s.LastHubUpdate is { } last
+                    ? Format(K.SubtitleLastKnown, TimeOfDay(last))
+                    : this[K.SubtitleJobsContinue];
+            case TrayState.AgentNotRunning:
+                return this[K.SubtitleAgentNotRunning];
+            default:
+                return this[K.SubtitleReady];
+        }
+    }
+
+    /// <summary>The tray icon's tooltip, e.g. "Private Compute Network: Computing". Windows cuts it at 127 characters.</summary>
+    public string ToolTip(NetworkState s)
+    {
+        var text = Format(K.ToolTip, HeaderTitle(s));
+        return text.Length <= 127 ? text : text[..127];
+    }
+
+    /// <summary>This PC's jobs: from the agent's status, else from the hub's device list.</summary>
+    private static IReadOnlyList<Job> ThisDeviceJobs(NetworkState s)
+    {
+        if (s.ThisDevice is { Running.Count: > 0 } me) return me.Running;
+        return s.ThisDeviceEntry?.Running.Select(s.JobById).OfType<Job>().ToList() ?? [];
+    }
+
+    // MARK: Devices
+
+    public string DevicesSummary(IReadOnlyCollection<Device> devices) =>
+        Format(K.DevicesOnline, devices.Count(d => d.Online), devices.Count);
+
+    public string DeviceStatus(Device device, NetworkState s, DateTimeOffset now)
+    {
+        switch (DeviceActivities.Of(device))
+        {
+            case DeviceActivity.Computing:
+                var job = device.Running.Select(s.JobById).OfType<Job>().FirstOrDefault();
+                if (job is null) return this[K.DeviceComputing];
+                return WithMore(JobName(job), device.Running.Count - 1);
+            case DeviceActivity.Paused:
+                return this[K.DevicePaused];
+            case DeviceActivity.Blocked:
+                return Reason(device.Blocked);
+            case DeviceActivity.Offline:
+                return device.LastSeen is { } seen ? Format(K.DeviceOfflineSince, Ago(seen, now)) : this[K.DeviceOffline];
+            default:
+                return this[K.DeviceReady];
+        }
+    }
+
+    public string CpuLabel(Device device) => Format(K.Cpu, Percent(device.Load.CpuPercent));
+
+    // MARK: Jobs
+
+    /// <summary>The job's label, or its ID when it has no name.</summary>
+    public static string JobTitle(Job job) => job.Spec.Label is { Length: > 0 } label ? label : job.Id;
+
+    /// <summary>"build · web": the job and its project.</summary>
+    public static string JobName(Job job) =>
+        job.Spec.Project.Length > 0 ? JobTitle(job) + Separator + job.Spec.Project : JobTitle(job);
+
+    public string RunningJobLocation(Job job) => (job.Spec.Project, job.Device) switch
+    {
+        ({ Length: > 0 } project, { } device) => Format(K.JobOnDevice, project, device),
+        (_, { } device) => device,
+        var (project, _) => project,
+    };
+
+    /// <summary>The running clock ("3:09"), or "Preparing" before the job started.</summary>
+    public string RunningJobClock(Job job, DateTimeOffset now) =>
+        job.Elapsed(now) is { } elapsed ? Clock(elapsed) : this[K.Preparing];
+
+    /// <summary>"about 4 min left" when the hub sent a forecast, else "limit 30 min", else nothing.</summary>
+    public string? RunningJobDetail(Job job, DateTimeOffset now)
+    {
+        if (job.Remaining(now) is { } remaining) return Format(K.AboutLeft, Length(remaining));
+        if (job.Spec.Timeout is { } timeout) return Format(K.Limit, Length(timeout));
+        return null;
+    }
+
+    public string QueuedJobDetail(Job job) =>
+        job.Spec.Gpu ? Format(K.NeedsGpu, job.Spec.Project) : job.Spec.Project;
+
+    /// <summary>How long the job has been waiting, e.g. "40 sec".</summary>
+    public string? QueuedJobWait(Job job, DateTimeOffset now) =>
+        job.Created is { } created ? Span(now - created) : null;
+
+    public string? QueuedJobWaitLabel(Job job, DateTimeOffset now) =>
+        QueuedJobWait(job, now) is { } wait ? Format(K.Waiting, wait) : null;
+
+    /// <summary>The line under a list that was cut short, e.g. "3 more".</summary>
+    public string MoreRows(int hidden) => hidden == 1 ? this[K.OneMore] : Format(K.More, hidden);
+
+    private string WithMore(string first, int more) => more switch
+    {
+        <= 0 => first,
+        1 => Format(K.AndOneMore, first),
+        _ => Format(K.AndMore, first, more),
+    };
+
+    // MARK: Pause and wake
+
+    public string? PauseHint(NetworkState s)
+    {
+        if (s.PauseRequest.Kind == ActionKind.Failed) return this[K.PauseRefused];
+        if (s.Connection == ConnectionState.Connected && !s.HubReachable) return this[K.NeedsHub];
+        // The header already says "Paused"; only the pending case needs a word here.
+        if (s.Paused == PauseMode.AfterJob && s.ThisDevice is { Running.Count: > 0 }) return this[K.PausesAfterCurrentJob];
+        return null;
+    }
+
+    public string WakeTitle(Device? target) =>
+        target is null ? this[K.WakeTitle] : Format(K.WakeTitleDevice, target.Name);
+
+    public string WakeHint(NetworkState s, Device? target, DateTimeOffset now)
+    {
+        if (s.WakeUnavailable) return this[K.WakeUnsupported];
+        if (!s.HubReachable) return this[K.NeedsHub];
+        if (target is null) return this[K.WakeNoTarget];
+        if (target.Online) return Format(K.WakeAwake, target.Name);
+        return s.WakeRequest.Kind switch
+        {
+            ActionKind.Sending => this[K.WakeSending],
+            ActionKind.Failed => Format(K.WakeFailed, target.Name),
+            ActionKind.Done when s.IsWaking(now) => Format(K.WakeWaking, target.Name),
+            _ => Format(K.WakeAsleep, target.Name),
+        };
+    }
+
+    // MARK: Settings
+
+    /// <summary>"desktop-pc · agent 0.2.0 · cache 3.2 GB of 20 GB".</summary>
+    public string AgentInfo(LocalStatus me)
+    {
+        var parts = new List<string> { me.Device };
+        if (me.AgentVersion is { } version) parts.Add(Format(K.AgentVersion, version));
+        if (me.CacheLimit > 0) parts.Add(Format(K.Cache, Bytes(me.CacheUsed), Bytes(me.CacheLimit)));
+        return string.Join(Separator, parts.Where(p => p.Length > 0));
+    }
+
+    // MARK: Notifications
+
+    public (string Title, string Body) Notification(Job job, DateTimeOffset now)
+    {
+        var name = JobTitle(job);
+        var title = Format(job.State switch
+        {
+            JobState.Succeeded => K.NotifyFinished,
+            JobState.TimedOut => K.NotifyTimedOut,
+            JobState.Lost => K.NotifyLost,
+            _ => K.NotifyFailed,
+        }, name);
+
+        var details = new List<string> { job.Spec.Project };
+        if (job.Device is { } device) details.Add(device);
+        if (job.Elapsed(now) is { } elapsed) details.Add(Clock(elapsed));
+        if (job.State == JobState.Failed && job.ExitCode is { } code) details.Add(Format(K.ExitCode, code));
+        return (title, string.Join(Separator, details.Where(d => d.Length > 0)));
+    }
+
+    // MARK: Reasons
+
+    /// <summary>
+    /// The agent reports why a device takes no jobs in plain English ("gaming", "on battery",
+    /// "GPU busy (85 %)", "train.py running"). Known ones are translated; others are shown as sent.
+    /// </summary>
+    public string Reason(string? reason)
+    {
+        var text = reason?.Trim() ?? "";
+        switch (text)
+        {
+            case "gaming": return this[K.ReasonGaming];
+            case "on battery": return this[K.ReasonOnBattery];
+        }
+        if (GpuBusy().Match(text) is { Success: true } gpu)
+            return Format(K.ReasonGpuBusy, int.Parse(gpu.Groups[1].Value, CultureInfo.InvariantCulture));
+        if (ProgramRunning().Match(text) is { Success: true } program)
+            return Format(K.ReasonProgramRunning, program.Groups[1].Value);
+        return text.Length == 0 ? text : char.ToUpper(text[0], Culture) + text[1..];
+    }
+
+    [GeneratedRegex(@"^GPU busy \((\d{1,3}) ?%\)$", RegexOptions.CultureInvariant)]
+    private static partial Regex GpuBusy();
+
+    [GeneratedRegex(@"^(.+) running$", RegexOptions.CultureInvariant)]
+    private static partial Regex ProgramRunning();
+
+    // MARK: Numbers, durations and times
+
+    /// <summary>A running clock: "4:12" or "1:04:12".</summary>
+    public static string Clock(TimeSpan duration)
+    {
+        var total = (long)Math.Max(0, Math.Floor(duration.TotalSeconds));
+        var (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+        return h > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{h}:{m:00}:{s:00}")
+            : string.Create(CultureInfo.InvariantCulture, $"{m}:{s:00}");
+    }
+
+    /// <summary>A length such as a time limit: "45 sec", "30 min", "2 hr" or "1 hr 30 min".</summary>
+    public string Length(TimeSpan duration)
+    {
+        if (duration.TotalSeconds < 60) return Format(K.DurationSeconds, (int)Math.Max(0, Math.Floor(duration.TotalSeconds)));
+        var minutes = (long)Math.Round(duration.TotalMinutes, MidpointRounding.AwayFromZero);
+        var (h, m) = (minutes / 60, minutes % 60);
+        if (h == 0) return Format(K.DurationMinutes, m);
+        return m == 0 ? Format(K.DurationHours, h) : Format(K.DurationHoursMinutes, h, m);
+    }
+
+    /// <summary>A short, rough span in its largest unit: "45 sec", "2 min", "3 hr".</summary>
+    public string Span(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
+        if (duration.TotalSeconds < 60) return Format(K.DurationSeconds, (int)duration.TotalSeconds);
+        if (duration.TotalMinutes < 60) return Format(K.DurationMinutes, (int)duration.TotalMinutes);
+        return Format(K.DurationHours, (long)duration.TotalHours);
+    }
+
+    /// <summary>"just now", "5 min ago", "2 hr ago", "yesterday", "3 days ago".</summary>
+    public string Ago(DateTimeOffset then, DateTimeOffset now)
+    {
+        var span = now - then;
+        if (span.TotalMinutes < 1) return this[K.AgoJustNow];
+        if (span.TotalHours < 1) return Format(K.AgoMinutes, (int)span.TotalMinutes);
+        if (span.TotalDays < 1) return Format(K.AgoHours, (int)span.TotalHours);
+        if (span.TotalDays < 2) return this[K.AgoYesterday];
+        return Format(K.AgoDays, (int)span.TotalDays);
+    }
+
+    public string Percent(double value) =>
+        Format(K.Percent, (int)Math.Round(Math.Clamp(value, 0, 999), MidpointRounding.AwayFromZero));
+
+    /// <summary>Binary sizes in the units Windows Explorer uses: "512 MB", "3.2 GB".</summary>
+    public string Bytes(long count)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = Math.Max(0, count);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        var number = unit == 0 || value >= 10 ? value.ToString("0", Culture) : value.ToString("0.#", Culture);
+        return number + " " + units[unit];
+    }
+
+    /// <summary>The local time of day in the user's format, e.g. "14:32" or "2:32 PM".</summary>
+    public string TimeOfDay(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("t", Culture);
+}

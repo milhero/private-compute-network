@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English strings. Keys are listed in PCN.Core/Display/TextKeys.cs; {0} and {1} are filled in by the app. -->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppName" xml:space="preserve">
+    <value>Private Compute Network</value>
+  </data>
+  <data name="ToolTip" xml:space="preserve">
+    <value>Private Compute Network: {0}</value>
+  </data>
+  <data name="Header_Connecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="Header_NoAgent" xml:space="preserve">
+    <value>No agent found</value>
+  </data>
+  <data name="Header_AgentNotRunning" xml:space="preserve">
+    <value>Agent not running</value>
+  </data>
+  <data name="Header_AccessDenied" xml:space="preserve">
+    <value>Access denied</value>
+  </data>
+  <data name="Header_AgentError" xml:space="preserve">
+    <value>Agent not responding</value>
+  </data>
+  <data name="Header_Ready" xml:space="preserve">
+    <value>Ready</value>
+  </data>
+  <data name="Header_Computing" xml:space="preserve">
+    <value>Computing</value>
+  </data>
+  <data name="Header_Paused" xml:space="preserve">
+    <value>Paused</value>
+  </data>
+  <data name="Header_Blocked" xml:space="preserve">
+    <value>Not taking jobs</value>
+  </data>
+  <data name="Header_HubUnreachable" xml:space="preserve">
+    <value>Hub unreachable</value>
+  </data>
+  <data name="Subtitle_Connecting" xml:space="preserve">
+    <value>Looking for the local agent.</value>
+  </data>
+  <data name="Subtitle_NoAgent" xml:space="preserve">
+    <value>pcn-agent in WSL is not running or not set up yet. This window updates by itself.</value>
+  </data>
+  <data name="Subtitle_AgentNotRunning" xml:space="preserve">
+    <value>Start pcn-agent in WSL. This window updates by itself.</value>
+  </data>
+  <data name="Subtitle_AccessDenied" xml:space="preserve">
+    <value>The agent did not accept the token in local-api.json.</value>
+  </data>
+  <data name="Subtitle_AgentError" xml:space="preserve">
+    <value>It sent an answer this app does not understand.</value>
+  </data>
+  <data name="Subtitle_Ready" xml:space="preserve">
+    <value>This PC is waiting for jobs.</value>
+  </data>
+  <data name="Subtitle_Computing" xml:space="preserve">
+    <value>Working on jobs.</value>
+  </data>
+  <data name="Subtitle_PausesAfter" xml:space="preserve">
+    <value>Pauses after {0}.</value>
+  </data>
+  <data name="Subtitle_Paused" xml:space="preserve">
+    <value>This PC takes no new jobs.</value>
+  </data>
+  <data name="Subtitle_LastKnown" xml:space="preserve">
+    <value>Last known state from {0}.</value>
+  </data>
+  <data name="Subtitle_JobsContinue" xml:space="preserve">
+    <value>Jobs already on this PC continue.</value>
+  </data>
+  <data name="AndOneMore" xml:space="preserve">
+    <value>{0} and 1 more</value>
+  </data>
+  <data name="AndMore" xml:space="preserve">
+    <value>{0} and {1} more</value>
+  </data>
+  <data name="Devices" xml:space="preserve">
+    <value>Devices</value>
+  </data>
+  <data name="DevicesOnline" xml:space="preserve">
+    <value>{0} of {1} online</value>
+  </data>
+  <data name="NoDevices" xml:space="preserve">
+    <value>No devices to show yet.</value>
+  </data>
+  <data name="ThisPc" xml:space="preserve">
+    <value>This PC</value>
+  </data>
+  <data name="Device_Computing" xml:space="preserve">
+    <value>Computing</value>
+  </data>
+  <data name="Device_Paused" xml:space="preserve">
+    <value>Paused</value>
+  </data>
+  <data name="Device_Ready" xml:space="preserve">
+    <value>Ready</value>
+  </data>
+  <data name="Device_Offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="Device_OfflineSince" xml:space="preserve">
+    <value>Offline · last seen {0}</value>
+  </data>
+  <data name="Cpu" xml:space="preserve">
+    <value>CPU {0}</value>
+  </data>
+  <data name="Jobs" xml:space="preserve">
+    <value>Jobs</value>
+  </data>
+  <data name="NothingRunning" xml:space="preserve">
+    <value>Nothing running or waiting.</value>
+  </data>
+  <data name="Running" xml:space="preserve">
+    <value>Running</value>
+  </data>
+  <data name="Queue" xml:space="preserve">
+    <value>Queue</value>
+  </data>
+  <data name="Preparing" xml:space="preserve">
+    <value>Preparing</value>
+  </data>
+  <data name="JobOnDevice" xml:space="preserve">
+    <value>{0} on {1}</value>
+  </data>
+  <data name="Limit" xml:space="preserve">
+    <value>limit {0}</value>
+  </data>
+  <data name="AboutLeft" xml:space="preserve">
+    <value>about {0} left</value>
+  </data>
+  <data name="NeedsGpu" xml:space="preserve">
+    <value>{0} · needs a GPU</value>
+  </data>
+  <data name="Waiting" xml:space="preserve">
+    <value>waiting {0}</value>
+  </data>
+  <data name="OneMore" xml:space="preserve">
+    <value>1 more</value>
+  </data>
+  <data name="More" xml:space="preserve">
+    <value>{0} more</value>
+  </data>
+  <data name="PauseThisPc" xml:space="preserve">
+    <value>Pause this PC</value>
+  </data>
+  <data name="When" xml:space="preserve">
+    <value>When</value>
+  </data>
+  <data name="PauseNow" xml:space="preserve">
+    <value>Now</value>
+  </data>
+  <data name="PauseAfterJob" xml:space="preserve">
+    <value>After current job</value>
+  </data>
+  <data name="PauseRefused" xml:space="preserve">
+    <value>The agent did not accept the change.</value>
+  </data>
+  <data name="NeedsHub" xml:space="preserve">
+    <value>Needs the hub.</value>
+  </data>
+  <data name="PausesAfterCurrentJob" xml:space="preserve">
+    <value>Pauses after the current job.</value>
+  </data>
+  <data name="Wake_Title" xml:space="preserve">
+    <value>Wake a device</value>
+  </data>
+  <data name="Wake_TitleDevice" xml:space="preserve">
+    <value>Wake {0}</value>
+  </data>
+  <data name="Wake_Unsupported" xml:space="preserve">
+    <value>Not supported by this agent yet.</value>
+  </data>
+  <data name="Wake_NoTarget" xml:space="preserve">
+    <value>No device to wake. Set one up with pcn wake.</value>
+  </data>
+  <data name="Wake_Awake" xml:space="preserve">
+    <value>{0} is awake.</value>
+  </data>
+  <data name="Wake_Sending" xml:space="preserve">
+    <value>Sending…</value>
+  </data>
+  <data name="Wake_Failed" xml:space="preserve">
+    <value>Could not wake {0}.</value>
+  </data>
+  <data name="Wake_Waking" xml:space="preserve">
+    <value>Waking {0}…</value>
+  </data>
+  <data name="Wake_Asleep" xml:space="preserve">
+    <value>{0} is asleep.</value>
+  </data>
+  <data name="Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Quit" xml:space="preserve">
+    <value>Quit</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Notifications" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="Notifications_Detail" xml:space="preserve">
+    <value>When a job finishes or fails.</value>
+  </data>
+  <data name="Notifications_Off" xml:space="preserve">
+    <value>Turned off in Windows settings.</value>
+  </data>
+  <data name="Notifications_Unavailable" xml:space="preserve">
+    <value>Not available on this system.</value>
+  </data>
+  <data name="OpenAtSignIn" xml:space="preserve">
+    <value>Open at sign-in</value>
+  </data>
+  <data name="OpenAtSignIn_Detail" xml:space="preserve">
+    <value>Starts quietly in the notification area.</value>
+  </data>
+  <data name="DeviceToWake" xml:space="preserve">
+    <value>Device to wake</value>
+  </data>
+  <data name="AgentVersion" xml:space="preserve">
+    <value>agent {0}</value>
+  </data>
+  <data name="Cache" xml:space="preserve">
+    <value>cache {0} of {1}</value>
+  </data>
+  <data name="Notify_Finished" xml:space="preserve">
+    <value>{0} finished</value>
+  </data>
+  <data name="Notify_Failed" xml:space="preserve">
+    <value>{0} failed</value>
+  </data>
+  <data name="Notify_TimedOut" xml:space="preserve">
+    <value>{0} timed out</value>
+  </data>
+  <data name="Notify_Lost" xml:space="preserve">
+    <value>{0} was lost</value>
+  </data>
+  <data name="ExitCode" xml:space="preserve">
+    <value>exit code {0}</value>
+  </data>
+  <data name="Reason_Gaming" xml:space="preserve">
+    <value>Gaming</value>
+  </data>
+  <data name="Reason_OnBattery" xml:space="preserve">
+    <value>On battery</value>
+  </data>
+  <data name="Reason_GpuBusy" xml:space="preserve">
+    <value>GPU busy ({0}%)</value>
+  </data>
+  <data name="Reason_ProgramRunning" xml:space="preserve">
+    <value>{0} running</value>
+  </data>
+  <data name="Percent" xml:space="preserve">
+    <value>{0}%</value>
+  </data>
+  <data name="Duration_Seconds" xml:space="preserve">
+    <value>{0} sec</value>
+  </data>
+  <data name="Duration_Minutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
+  <data name="Duration_Hours" xml:space="preserve">
+    <value>{0} hr</value>
+  </data>
+  <data name="Duration_HoursMinutes" xml:space="preserve">
+    <value>{0} hr {1} min</value>
+  </data>
+  <data name="Ago_JustNow" xml:space="preserve">
+    <value>just now</value>
+  </data>
+  <data name="Ago_Minutes" xml:space="preserve">
+    <value>{0} min ago</value>
+  </data>
+  <data name="Ago_Hours" xml:space="preserve">
+    <value>{0} hr ago</value>
+  </data>
+  <data name="Ago_Yesterday" xml:space="preserve">
+    <value>yesterday</value>
+  </data>
+  <data name="Ago_Days" xml:space="preserve">
+    <value>{0} days ago</value>
+  </data>
+</root>
