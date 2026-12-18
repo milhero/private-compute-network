@@ -128,6 +128,8 @@ func newClient(hub string, cfg *tls.Config) (*Client, error) {
 
 // Enroll redeems a one-time code. The hub is trusted only if it presents the CA with fingerprint.
 func Enroll(ctx context.Context, hub, fingerprint string, req api.EnrollRequest) (api.EnrollResponse, error) {
+	// Written as the hub printed it or in capitals: the same fingerprint either way.
+	fingerprint = strings.ToLower(strings.TrimSpace(fingerprint))
 	cfg, err := pki.EnrollTLS(fingerprint)
 	if err != nil {
 		return api.EnrollResponse{}, err

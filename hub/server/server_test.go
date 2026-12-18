@@ -142,6 +142,16 @@ func TestEnrollAndAuthorization(t *testing.T) {
 	if st := do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", req, nil); st != 403 {
 		t.Fatalf("reused code: %d", st)
 	}
+	// A request that cannot succeed leaves the code for the next try.
+	code, _ = e.srv.Store.CreateCode("pc3", store.Grant{Roles: []api.Role{api.RoleAgent}}, time.Minute)
+	_, wrongName, _ := pki.NewKeyAndCSR("other")
+	if st := do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", api.EnrollRequest{Code: code, Name: "pc3", CSRPEM: string(wrongName)}, nil); st != 400 {
+		t.Fatalf("bad CSR: %d", st)
+	}
+	_, csr, _ = pki.NewKeyAndCSR("pc3")
+	if st := do(t, e.client(t, nil, nil), "POST", e.ts.URL+"/v1/enroll", api.EnrollRequest{Code: code, Name: "pc3", CSRPEM: string(csr)}, nil); st != 200 {
+		t.Fatalf("code used up by a bad request: %d", st)
+	}
 
 	observer := e.enroll(t, "ha", api.RoleObserver)
 	sha := uploadSnapshot(t, e, client)
@@ -152,7 +162,7 @@ func TestEnrollAndAuthorization(t *testing.T) {
 		t.Fatalf("observer pause: %d", st)
 	}
 	var est api.Estimate
-	if st := do(t, observer, "POST", e.ts.URL+"/v1/estimate", api.EstimateRequest{Spec: spec()}, &est); st != 200 || len(est.Devices) != 2 || est.Best != "" {
+	if st := do(t, observer, "POST", e.ts.URL+"/v1/estimate", api.EstimateRequest{Spec: spec()}, &est); st != 200 || len(est.Devices) != 3 || est.Best != "" {
 		t.Fatalf("observer estimate: %d %+v", st, est)
 	}
 	agentOnly := e.enroll(t, "pc2", api.RoleAgent)

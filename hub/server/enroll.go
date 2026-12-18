@@ -29,6 +29,11 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes")
 		return
 	}
+	// A request that cannot succeed must not use up the code.
+	if _, err := pki.CheckCSR([]byte(req.CSRPEM), req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
+		return
+	}
 	grant, err := s.Store.RedeemCode(req.Code, req.Name)
 	if err != nil {
 		_ = s.Store.Audit(req.Name, "enroll-denied", req.Name, r.RemoteAddr)

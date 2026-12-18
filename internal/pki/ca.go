@@ -103,19 +103,9 @@ func LoadCA(dir string) (*CA, error) {
 
 // Issue signs a device certificate from a CSR. The CSR's common name must equal name; roles become URI SANs.
 func (ca *CA) Issue(csrPEM []byte, name string, roles []api.Role, ttl time.Duration) (certPEM []byte, serial string, notAfter time.Time, err error) {
-	block, _ := pem.Decode(csrPEM)
-	if block == nil || block.Type != "CERTIFICATE REQUEST" {
-		return nil, "", time.Time{}, errors.New("invalid CSR")
-	}
-	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	csr, err := CheckCSR(csrPEM, name)
 	if err != nil {
 		return nil, "", time.Time{}, err
-	}
-	if err := csr.CheckSignature(); err != nil {
-		return nil, "", time.Time{}, fmt.Errorf("CSR signature: %w", err)
-	}
-	if csr.Subject.CommonName != name {
-		return nil, "", time.Time{}, fmt.Errorf("CSR name %q does not match %q", csr.Subject.CommonName, name)
 	}
 	if len(roles) == 0 {
 		return nil, "", time.Time{}, errors.New("no roles")
@@ -345,4 +335,23 @@ func randomSerial() *big.Int {
 
 func pemBlock(typ string, der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der})
+}
+
+// CheckCSR parses a certificate request and checks its signature and that it names name.
+func CheckCSR(csrPEM []byte, name string) (*x509.CertificateRequest, error) {
+	block, _ := pem.Decode(csrPEM)
+	if block == nil || block.Type != "CERTIFICATE REQUEST" {
+		return nil, errors.New("invalid CSR")
+	}
+	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := csr.CheckSignature(); err != nil {
+		return nil, fmt.Errorf("CSR signature: %w", err)
+	}
+	if csr.Subject.CommonName != name {
+		return nil, fmt.Errorf("CSR name %q does not match %q", csr.Subject.CommonName, name)
+	}
+	return csr, nil
 }
