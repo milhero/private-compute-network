@@ -1,9 +1,10 @@
-# Toolbox "node": base plus Node.js and pnpm.
+# Toolbox "node": base plus Node.js and pnpm 9, 10 and 11; the project picks one (see pnpm).
 ARG BASE=pcn-toolbox/base:local
 FROM ${BASE}
 
 ARG NODE_MAJOR=22
-ARG PNPM_VERSION=9
+# The pnpm major versions to install; the newest is the default.
+ARG PNPM_MAJORS="9 10 11"
 
 # The newest release of the major line, checked against the published SHA-256 list.
 RUN set -eu; \
@@ -21,13 +22,26 @@ RUN set -eu; \
     tar -xJf "$file" -C /usr/local --strip-components=1 --no-same-owner \
       --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/share/doc'; \
     rm -f SHASUMS256.txt "$file"; \
-    npm install -g --no-fund --no-audit "pnpm@${PNPM_VERSION}"; \
+    for v in $PNPM_MAJORS; do \
+      npm install -g --prefix "/opt/pnpm/$v" --no-fund --no-audit "pnpm@$v"; \
+      "/opt/pnpm/$v/bin/pnpm" --version; \
+    done; \
     npm cache clean --force; \
     rm -rf /root/.npm; \
-    node --version; npm --version; pnpm --version
+    node --version; npm --version
 
-# Never download a package manager in the middle of a job.
+# pnpm and pnpx start the version the project names in package.json's packageManager field.
+COPY pnpm /usr/local/bin/pnpm
+RUN chmod 0755 /usr/local/bin/pnpm && ln -s pnpm /usr/local/bin/pnpx && \
+    cd /tmp && pnpm --version && \
+    echo '{"packageManager":"pnpm@9.0.0"}' > package.json && test "$(pnpm --version | cut -d. -f1)" = 9 && \
+    rm package.json
+
+# Never download a package manager in the middle of a job: pnpm 10 and 11 would otherwise fetch the
+# exact version a project pins (pnpm 10 reads the npm_config_ name, pnpm 11 pmOnFail).
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     COREPACK_ENABLE_AUTO_PIN=0 \
+    npm_config_manage_package_manager_versions=false \
+    pnpm_config_pm_on_fail=ignore \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     NPM_CONFIG_FUND=false

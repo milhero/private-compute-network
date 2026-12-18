@@ -6,6 +6,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git build-essential python3 pkg-config \
       unzip xz-utils zstd jq procps less tzdata mariadb-client \
+      acl age rsync openssh-client gnupg sqlite3 file \
  && rm -rf /var/lib/apt/lists/*
 
 # Jobs run with the agent's numeric uid (named "job" by a passwd file the agent mounts), which does

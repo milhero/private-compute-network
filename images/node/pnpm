@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs the pnpm a project asks for: the major version in the "packageManager" field of the nearest
+# package.json that has one ("pnpm@9.15.0" runs pnpm 9), else the newest pnpm in this toolbox.
+# PCN_PNPM_MAJOR overrides both. Installed as pnpm and pnpx.
+set -euo pipefail
+
+root=/opt/pnpm
+installed="$(ls "$root" | sort -n | tr '\n' ' ')"
+newest="${installed% }"
+newest="${newest##* }"
+
+major="${PCN_PNPM_MAJOR:-}"
+if [[ -z "$major" ]]; then
+	dir="$PWD"
+	while :; do
+		if [[ -f "$dir/package.json" ]]; then
+			pm="$(jq -r '.packageManager // empty | strings' "$dir/package.json" 2>/dev/null || true)"
+			if [[ "$pm" == pnpm@* ]]; then
+				major="${pm#pnpm@}"
+				major="${major%%[.+]*}"
+				break
+			fi
+		fi
+		[[ "$dir" == / ]] && break
+		dir="$(dirname "$dir")"
+	done
+fi
+
+if [[ -z "$major" ]]; then
+	major="$newest"
+elif [[ ! -x "$root/$major/bin/pnpm" ]]; then
+	echo "pcn: the project asks for pnpm $major; this toolbox has pnpm ${installed}- using pnpm $newest" >&2
+	major="$newest"
+fi
+exec "$root/$major/bin/$(basename "$0")" "$@"

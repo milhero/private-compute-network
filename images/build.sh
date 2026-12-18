@@ -28,6 +28,8 @@ if [[ "$version" == --local ]]; then
 fi
 [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || { echo "bad version: $version" >&2; exit 2; }
 
+$local_only || command -v zstd >/dev/null || { echo "zstd is needed to write the archive" >&2; exit 1; }
+
 case "$engine" in
 	docker) engine_arch="$(docker version --format '{{.Server.Arch}}')" ;;
 	container) engine_arch="$(uname -m)" ;;
