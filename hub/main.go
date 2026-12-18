@@ -333,9 +333,15 @@ func serve(configPath string) error {
 		return err
 	case <-ctx.Done():
 	}
+	hs.RegisterOnShutdown(srv.Stop)
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return hs.Shutdown(shutdown)
+	if err := hs.Shutdown(shutdown); err != nil {
+		// A stop was asked for; connections that are still busy are cut instead of failing the stop.
+		log.Warn("closing connections that did not finish in time", "err", err)
+		return hs.Close()
+	}
+	return nil
 }
 
 // needsServerRenewal is true when the certificate expires within 90 days or its names differ from hub.yml.

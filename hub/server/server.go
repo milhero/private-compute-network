@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -38,11 +39,13 @@ type Server struct {
 
 	enrollLimit *rateLimiter
 	signers     signerCache
+	stopping    chan struct{}
+	stopOnce    sync.Once
 }
 
 // New wires a server; it also becomes the scheduler's notifier.
 func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server {
-	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute)}
+	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute), stopping: make(chan struct{})}
 	s.Waker = &wol.Waker{Store: st}
 	s.Sched = sched.New(st, s, log)
 	s.Sched.BlobSize = bl.Size
@@ -50,6 +53,10 @@ func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server
 	s.Surface = s.newSurface()
 	return s
 }
+
+// Stop ends waiting lease requests, event streams and followed logs, so that a shutdown does not
+// wait for them. Agents and clients reconnect on their own.
+func (s *Server) Stop() { s.stopOnce.Do(func() { close(s.stopping) }) }
 
 // JobChanged publishes a job update.
 func (s *Server) JobChanged(j api.Job) {

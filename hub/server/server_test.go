@@ -462,3 +462,38 @@ func TestSurfaceRoutes(t *testing.T) {
 		t.Fatalf("client answers a probe: %d", st)
 	}
 }
+
+func TestStopEndsLongPollsAndStreams(t *testing.T) {
+	e := newEnv(t)
+	e.srv.LeasePoll = time.Minute
+	agent := e.enroll(t, "box", api.RoleAgent)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+
+	leaseDone := make(chan int, 1)
+	go func() { leaseDone <- do(t, agent, "POST", e.ts.URL+"/v1/agent/lease", nil, nil) }()
+	req, _ := http.NewRequest("GET", e.ts.URL+"/v1/events", nil)
+	resp, err := laptop.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	streamDone := make(chan struct{})
+	go func() { io.Copy(io.Discard, resp.Body); close(streamDone) }()
+
+	time.Sleep(300 * time.Millisecond)
+	e.srv.Stop()
+	e.srv.Stop() // a second call is harmless
+	select {
+	case st := <-leaseDone:
+		if st != http.StatusNoContent {
+			t.Fatalf("lease answered %d", st)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("lease still waiting after Stop")
+	}
+	select {
+	case <-streamDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("event stream still open after Stop")
+	}
+}

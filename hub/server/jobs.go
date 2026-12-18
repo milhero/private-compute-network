@@ -156,6 +156,8 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.stopping:
+			return
 		case <-time.After(400 * time.Millisecond):
 		}
 		if j, err = s.Store.Job(id); err != nil {

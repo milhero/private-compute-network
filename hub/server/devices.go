@@ -133,6 +133,9 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
 		case <-deadline.C:
 			w.WriteHeader(http.StatusNoContent)
 			return
+		case <-s.stopping:
+			w.WriteHeader(http.StatusNoContent)
+			return
 		case <-tick.C:
 		}
 	}
