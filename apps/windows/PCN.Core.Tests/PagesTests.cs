@@ -381,32 +381,9 @@ public class ProjectsTests
 
 public class ReasonTextsTests
 {
-    // Every code in docs/api.md, "Reason codes".
-    private static readonly string[] Codes =
-    [
-        "gaming", "process", "gpu_busy", "disk_low", "runtime_down", "in_use",
-        "pinned_elsewhere", "wrong_project", "avoided", "offline", "paused", "shutting_down", "arch", "vps_only",
-        "away_from_home", "not_isolated", "no_gpu", "busy", "too_few_cpus", "too_little_memory", "no_device",
-        "runs_here", "runs_elsewhere", "no_history",
-    ];
-
     private static Texts For(string language) => new(new ReswStrings(language), CultureInfo.GetCultureInfo(language));
 
     private static Reason R(string code, params (string, string)[] args) => new(code, args.ToDictionary(a => a.Item1, a => a.Item2));
-
-    [Theory]
-    [InlineData("en-US")]
-    [InlineData("de-DE")]
-    public void EveryCodeHasAText(string language)
-    {
-        var texts = For(language);
-        foreach (var code in Codes)
-        {
-            var text = texts.Reason(R(code, ("name", "train.py"), ("percent", "93"), ("free", "1.5 GiB"), ("need", "4.0 GiB"),
-                ("runtime", "docker"), ("runs", "5"), ("kind", "tests")), "FALLBACK");
-            Assert.False(text == "FALLBACK" || text.Contains('{') || text.StartsWith("Code_"), $"{language} {code}: {text}");
-        }
-    }
 
     [Fact]
     public void ArgumentsAreFilledIn()

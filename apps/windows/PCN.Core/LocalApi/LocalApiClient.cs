@@ -69,9 +69,19 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
         Decode(await SendAsync(HttpMethod.Get, "/v1/devices", null, cancellationToken).ConfigureAwait(false),
             WireFormat.ParseDevices);
 
-    public async Task<IReadOnlyList<Job>> GetJobsAsync(CancellationToken cancellationToken = default) =>
-        Decode(await SendAsync(HttpMethod.Get, "/v1/jobs?limit=100", null, cancellationToken).ConfigureAwait(false),
+    /// <summary>
+    /// The jobs the app shows live: the newest ones, which "recent" and the notifications need,
+    /// and every open one, however long the queue is.
+    /// </summary>
+    public async Task<IReadOnlyList<Job>> GetJobsAsync(CancellationToken cancellationToken = default)
+    {
+        var newest = Decode(await SendAsync(HttpMethod.Get, "/v1/jobs?limit=100", null, cancellationToken).ConfigureAwait(false),
             WireFormat.ParseJobs);
+        var open = Decode(await SendAsync(HttpMethod.Get, "/v1/jobs?state=queued,assigned,running&limit=1000", null, cancellationToken)
+            .ConfigureAwait(false), WireFormat.ParseJobs);
+        var ids = open.Select(j => j.Id).ToHashSet();
+        return [.. open, .. newest.Where(j => !ids.Contains(j.Id))];
+    }
 
     public async Task<Device?> SetPauseAsync(string device, PauseMode mode, CancellationToken cancellationToken = default)
     {

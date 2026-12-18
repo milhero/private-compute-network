@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PCN.Core.Display;
 using PCN.Core.Models;
+using PCN.Tray.Services;
 
 namespace PCN.Tray.Views;
 
@@ -27,13 +28,17 @@ internal sealed class ProjectsScreen : Screen
                 list.Children.Clear();
                 var projects = ProjectsPage.Build(jobs, Ctx.Model.State.Devices);
                 if (projects.Count == 0) list.Children.Add(Parts.Text(T[TextKeys.ProjectsEmpty], 13, brush: P.TertiaryText));
+                // More runs than one page holds: say that the figures come from the newest ones.
+                if (jobs.Count >= PageData.MostJobs)
+                    list.Children.Add(Parts.Wrapping(string.Format(T.Culture, T[TextKeys.ProjectsNewest], jobs.Count), 12.5, P.TertiaryText));
                 foreach (var project in projects) list.Children.Add(Card(project));
             },
             message =>
             {
                 list.Children.Clear();
                 list.Children.Add(Failure(message));
-            });
+            },
+            kind: "projects");
     }
 
     private Border Card(ProjectSummary project)
@@ -89,7 +94,9 @@ internal sealed class ProjectsScreen : Screen
             row.ColumnSpacing = 10;
             row.Children.Add(Parts.Dot(P.For(job.State)).At(0));
             row.Children.Add(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text).At(1));
-            row.Children.Add(Parts.Mono(job.Device ?? "–", 12, P.SecondaryText).At(2));
+            var device = Parts.Mono(job.Device ?? "–", 12, P.SecondaryText).At(2);
+            device.MaxWidth = 160 * Ui.Scale;
+            row.Children.Add(device);
             row.Children.Add(Parts.Text(job.Finished is { } at ? T.DateAndTime(at) : "", 12, brush: P.TertiaryText).At(3));
             var button = Parts.RowButton(row, Texts.JobName(job), P, new Thickness(6, 5, 6, 5));
             button.Margin = new Thickness(-6, 0, -6, 0);

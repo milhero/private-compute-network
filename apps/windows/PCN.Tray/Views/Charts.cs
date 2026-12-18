@@ -78,7 +78,9 @@ internal sealed class StackedBars : Grid
         {
             var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             item.Children.Add(Parts.Dot(palette.Device(device.Color, device.Device)));
-            item.Children.Add(Parts.Mono(device.Device, 12, palette.SecondaryText));
+            var name = Parts.Mono(device.Device, 12, palette.SecondaryText);
+            name.MaxWidth = 140 * Ui.Scale;
+            item.Children.Add(name);
             legend.Children.Add(item);
         }
         return legend;

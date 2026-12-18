@@ -103,8 +103,7 @@ To build:
 - The .NET SDK 10 or later. Visual Studio is not needed.
 
 To run: nothing. The build is self-contained; it brings .NET and the Windows
-App SDK along. Mica needs Windows 11; on Windows 10 the window has a plain
-background.
+App SDK along.
 
 ## Build and run
 

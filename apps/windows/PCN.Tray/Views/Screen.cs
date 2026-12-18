@@ -58,6 +58,8 @@ internal abstract class Screen : Grid
     protected readonly ScrollViewer Scroller;
     private readonly StackPanel headerEnd = new() { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
 
+    private readonly Dictionary<string, Latest> latest = [];
+
     protected Screen(ViewContext ctx, string title)
     {
         Ctx = ctx;
@@ -106,20 +108,34 @@ internal abstract class Screen : Grid
     {
     }
 
-    /// <summary>Runs a load on the UI thread and hands the result or the error to the page.</summary>
-    protected async void Load<TValue>(Func<Task<TValue>> load, Action<TValue> show, Action<string> fail)
+    /// <summary>
+    /// Runs a load on the UI thread and hands the result or the error to the page. With a
+    /// <paramref name="kind"/>, an answer that arrives after the answer to a newer load of the
+    /// same kind is dropped, so a quick switch from month to week ends on the week.
+    /// </summary>
+    protected async void Load<TValue>(Func<Task<TValue>> load, Action<TValue> show, Action<string> fail, string? kind = null)
     {
+        Latest? order = null;
+        if (kind is not null && !latest.TryGetValue(kind, out order)) latest[kind] = order = new Latest();
+        var ticket = order?.Next() ?? 0;
+        bool Current() => order is null || order.IsCurrent(ticket);
         try
         {
             var value = await load();
-            show(value);
+            if (Current()) show(value);
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception e) when (e is BackendException or HttpRequestException or IOException)
         {
-            fail(T.LoadProblem(e));
+            if (Current()) fail(T.LoadProblem(e));
+        }
+        catch (Exception e)
+        {
+            // A fault of the app itself: leave a trace, keep running, and say the page did not load.
+            CrashLog.Write("load", e);
+            if (Current()) fail(T.LoadProblem(e));
         }
     }
 
@@ -153,22 +169,30 @@ internal abstract class Screen : Grid
             CloseButtonText = T[TextKeys.CancelJobKeep],
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            await Ctx.Data.Api.CancelJobAsync(job.Id);
-            Ctx.Data.Invalidate();
-            await Ctx.Model.RefreshAsync();
-        }
-        catch (BackendException e)
-        {
-            await new ContentDialog
+            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+            try
             {
-                XamlRoot = XamlRoot,
-                RequestedTheme = ask.RequestedTheme,
-                Title = string.Format(T.Culture, T[TextKeys.CancelJobFailed], T.LoadProblem(e)),
-                CloseButtonText = T[TextKeys.LogClose],
-            }.ShowAsync();
+                await Ctx.Data.Api.CancelJobAsync(job.Id);
+                Ctx.Data.Invalidate();
+                await Ctx.Model.RefreshAsync();
+            }
+            catch (BackendException e)
+            {
+                await new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = ask.RequestedTheme,
+                    Title = string.Format(T.Culture, T[TextKeys.CancelJobFailed], T.LoadProblem(e)),
+                    CloseButtonText = T[TextKeys.LogClose],
+                }.ShowAsync();
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Another dialog was already open, or the window went away; nothing was cancelled.
+            CrashLog.Write("cancel", e);
         }
     }
 }

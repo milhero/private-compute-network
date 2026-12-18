@@ -40,6 +40,7 @@ internal sealed class SettingsScreen : Screen
     private Tab tab = lastTab;
     private LocalSettings? local;
     private string? localError;
+    private readonly AgentChange change = new();
     private string shown = "";
 
     public SettingsScreen(ViewContext ctx) : base(ctx, ctx.Texts[TextKeys.Settings])
@@ -113,7 +114,8 @@ internal sealed class SettingsScreen : Screen
             localError = message;
             shown = "";
             Render(Ctx.Model.State, DateTimeOffset.Now);
-        });
+        },
+        kind: "settings");
 
     /// <summary>A finished job changes nothing here but the cache; the open tab keeps its controls.</summary>
     public override void Refresh()
@@ -167,9 +169,13 @@ internal sealed class SettingsScreen : Screen
         yield return rows.Group(null, rows.Row(T[TextKeys.Language], null, language), rows.Row(T[TextKeys.Formats], null, formats));
 
         Row? startRow = null;
-        var start = rows.Toggle(T[TextKeys.StartWithWindows], LoginItem.IsEnabled, on =>
+        ToggleSwitch? start = null;
+        start = rows.Toggle(T[TextKeys.StartWithWindows], LoginItem.IsEnabled, on =>
         {
-            startRow!.Problem(LoginItem.Set(on) ? null : T[TextKeys.StartWithWindowsFailed]);
+            if (change.IsQuiet) return;
+            var done = LoginItem.Set(on);
+            if (!done) change.Quietly(() => start!.IsOn = LoginItem.IsEnabled);
+            startRow!.Problem(done ? null : T[TextKeys.StartWithWindowsFailed]);
         });
         startRow = rows.Row(T[TextKeys.StartWithWindows], T[TextKeys.StartWithWindowsDetail], start);
         var close = rows.Choice(T[TextKeys.CloseWindow], [T[TextKeys.CloseWindowTray], T[TextKeys.CloseWindowQuit]],
@@ -285,6 +291,7 @@ internal sealed class SettingsScreen : Screen
         if (s.Modes.Count > 0)
         {
             var radios = new StackPanel { Spacing = 4, Padding = new Thickness(0, 10, 0, 10) };
+            var buttons = new Dictionary<WhileActive, RadioButton>();
             var modeRow = rows.Row(T[TextKeys.WhileActive]);
             var group = "while-active-" + GetHashCode();
             foreach (var mode in s.Modes)
@@ -301,8 +308,12 @@ internal sealed class SettingsScreen : Screen
                 radio.Checked += (_, _) =>
                 {
                     if (local?.WhileActive == mode) return;
-                    Send(new LocalSettingsUpdate { WhileActive = mode }, modeRow, () => Reload());
+                    Send(new LocalSettingsUpdate { WhileActive = mode }, "while_active", modeRow, () =>
+                    {
+                        if (local is { } agent && buttons.TryGetValue(agent.WhileActive, out var back)) back.IsChecked = true;
+                    });
                 };
+                buttons[mode] = radio;
                 radios.Children.Add(radio);
             }
             yield return rows.Group(T[TextKeys.WhileActive], radios);
@@ -313,14 +324,14 @@ internal sealed class SettingsScreen : Screen
         var cpuRow = rows.Row(T[TextKeys.LimitCpus], T.OfCores(DeviceSliders.CpuValue(s), s.Hardware.Cpus));
         var cpus = rows.Slider(T[TextKeys.LimitCpus], cpuMin, cpuMax, DeviceSliders.CpuValue(s),
             v => cpuRow.SetDetail(T.OfCores(v, s.Hardware.Cpus)),
-            v => Send(new LocalSettingsUpdate { Cpus = v }, cpuRow, () => Reset(cpuRow, DeviceSliders.CpuValue(local!), v2 => T.OfCores(v2, s.Hardware.Cpus))));
+            v => Send(new LocalSettingsUpdate { Cpus = v }, "limits.cpus", cpuRow, () => Reset(cpuRow, DeviceSliders.CpuValue(local!), v2 => T.OfCores(v2, s.Hardware.Cpus))));
         cpuRow.Children.Add(cpus.At(1));
 
         var (memMin, memMax) = DeviceSliders.MemoryGiB(s);
         var memRow = rows.Row(T[TextKeys.LimitMemory], T.OfMemory(DeviceSliders.Bytes(DeviceSliders.MemoryValue(s)), s.Hardware.Memory, wsl));
         var memory = rows.Slider(T[TextKeys.LimitMemory], memMin, memMax, DeviceSliders.MemoryValue(s),
             v => memRow.SetDetail(T.OfMemory(DeviceSliders.Bytes(v), s.Hardware.Memory, wsl)),
-            v => Send(new LocalSettingsUpdate { Memory = DeviceSliders.Bytes(v) }, memRow,
+            v => Send(new LocalSettingsUpdate { Memory = DeviceSliders.Bytes(v) }, "limits.memory", memRow,
                 () => Reset(memRow, DeviceSliders.MemoryValue(local!), v2 => T.OfMemory(DeviceSliders.Bytes(v2), s.Hardware.Memory, wsl))));
         memRow.Children.Add(memory.At(1));
 
@@ -331,7 +342,7 @@ internal sealed class SettingsScreen : Screen
             gpu = rows.Toggle(T[TextKeys.UseGpu], s.Limits.Gpu, on =>
             {
                 if (local?.Limits.Gpu == on) return;
-                Send(new LocalSettingsUpdate { Gpu = on }, gpuRow!, () => gpu!.IsOn = local?.Limits.Gpu ?? false);
+                Send(new LocalSettingsUpdate { Gpu = on }, "limits.gpu", gpuRow!, () => gpu!.IsOn = local?.Limits.Gpu ?? false);
             });
             gpuRow = rows.Row(T[TextKeys.UseGpu], null, gpu);
         }
@@ -341,7 +352,7 @@ internal sealed class SettingsScreen : Screen
         var cacheRow = rows.Row(T[TextKeys.CacheLimit], CacheDetail(s, DeviceSliders.CacheValue(s)));
         var cache = rows.Slider(T[TextKeys.CacheLimit], cacheMin, cacheMax, DeviceSliders.CacheValue(s),
             v => cacheRow.SetDetail(CacheDetail(local ?? s, v)),
-            v => Send(new LocalSettingsUpdate { CacheLimit = DeviceSliders.Bytes(v) }, cacheRow,
+            v => Send(new LocalSettingsUpdate { CacheLimit = DeviceSliders.Bytes(v) }, "cache_limit", cacheRow,
                 () => Reset(cacheRow, DeviceSliders.CacheValue(local!), v2 => CacheDetail(local!, v2))));
         var clear = Parts.Button(T[TextKeys.CacheClear], P);
         clear.Click += async (_, _) =>
@@ -356,7 +367,7 @@ internal sealed class SettingsScreen : Screen
             }
             catch (BackendException e)
             {
-                cacheRow.Problem(e.Status == 409 ? T[TextKeys.CacheBusy] : string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
+                cacheRow.Problem(e.Status == 409 ? T[TextKeys.CacheBusy] : T.SettingRefused(e, "cache_limit"));
             }
             finally
             {
@@ -381,19 +392,16 @@ internal sealed class SettingsScreen : Screen
         row.SetDetail(detail(value));
     }
 
-    /// <summary>Sends a change to the agent; a refusal undoes the control and says why below it.</summary>
-    private async void Send(LocalSettingsUpdate update, Row row, Action undo)
+    /// <summary>
+    /// Sends a change to the agent. A refusal puts the control back to the agent's value without
+    /// sending that again, and says below it what the agent allows for <paramref name="field"/>.
+    /// </summary>
+    private async void Send(LocalSettingsUpdate update, string field, Row row, Action undo)
     {
+        if (change.IsQuiet) return;
         row.Problem(null);
-        try
-        {
-            local = await Ctx.Data.Api.PutSettingsAsync(update);
-        }
-        catch (BackendException e)
-        {
-            undo();
-            row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
-        }
+        await change.SendAsync(async () => local = await Ctx.Data.Api.PutSettingsAsync(update), undo,
+            e => row.Problem(e is null ? null : T.SettingRefused(e, field)));
     }
 
     private Row Compute(NetworkState state)
@@ -529,17 +537,12 @@ internal sealed class SettingsScreen : Screen
         ToggleSwitch? toggle = null;
         toggle = rows.Toggle(string.Format(T.Culture, T[TextKeys.AutoWake], device.Name), device.AutoWake, async on =>
         {
+            // Set from code while it is put back: ToggleSwitch raises Toggled for that too.
+            if (change.IsQuiet) return;
             row!.Problem(null);
-            try
-            {
-                await Ctx.Data.Api.SetAutoWakeAsync(device.Name, on);
-                await Ctx.Model.RefreshAsync();
-            }
-            catch (BackendException e)
-            {
-                toggle!.IsOn = !on;
-                row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
-            }
+            await change.SendAsync(() => Ctx.Data.Api.SetAutoWakeAsync(device.Name, on), () => toggle!.IsOn = device.AutoWake,
+                e => row.Problem(e is null ? null : T.SettingRefused(e, "auto")));
+            if (!change.IsQuiet) await Ctx.Model.RefreshAsync();
         });
         row = rows.Row(string.Format(T.Culture, T[TextKeys.AutoWake], device.Name), null, toggle);
         return row;

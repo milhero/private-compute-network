@@ -18,8 +18,8 @@ internal sealed class HistoryScreen : Screen
     private static readonly JobState[] States =
         [JobState.Succeeded, JobState.Failed, JobState.Cancelled, JobState.TimedOut, JobState.Lost, JobState.Running, JobState.Queued];
 
-    private readonly ComboBox project = new() { MinWidth = 150 };
-    private readonly ComboBox device = new() { MinWidth = 140 };
+    private readonly ComboBox project = new() { MinWidth = 150, MaxWidth = 260 };
+    private readonly ComboBox device = new() { MinWidth = 140, MaxWidth = 260 };
     private readonly ComboBox state = new() { MinWidth = 140 };
     private readonly ComboBox range = new() { MinWidth = 140 };
     private readonly CalendarDatePicker day = new();
@@ -198,7 +198,8 @@ internal sealed class HistoryScreen : Screen
         dayTitle.Text = date == DateTime.Today ? T[TextKeys.TimelineToday] : string.Format(T.Culture, T[TextKeys.TimelineDay], date.ToString("d", T.Culture));
         var from = Zones.Instant(date, Ctx.Data.Zone);
         var to = Zones.Instant(date.AddDays(1), Ctx.Data.Zone);
-        Load(() => Ctx.Data.JobsAsync(new JobQuery { Since = from, Until = to, Limit = 1000 }),
+        // From a day earlier: a job started the evening before that ran into this day belongs on it.
+        Load(() => Ctx.Data.JobsAsync(new JobQuery { Since = from.AddDays(-1), Until = to, Limit = 1000 }),
             jobs =>
             {
                 timeline.Children.Clear();
@@ -209,7 +210,8 @@ internal sealed class HistoryScreen : Screen
             {
                 timeline.Children.Clear();
                 timeline.Children.Add(Failure(message));
-            });
+            },
+            kind: "day");
     }
 
     private static readonly GridLength[] Widths =

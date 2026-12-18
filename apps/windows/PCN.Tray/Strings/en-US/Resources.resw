@@ -958,4 +958,28 @@
   <data name="Devices_WithoutHub" xml:space="preserve">
     <value>Shown again once the hub can be reached.</value>
   </data>
+  <data name="Field_Range" xml:space="preserve">
+    <value>must be from {0} to {1}</value>
+  </data>
+  <data name="Field_AtLeast" xml:space="preserve">
+    <value>must be at least {0}</value>
+  </data>
+  <data name="Field_AtMost" xml:space="preserve">
+    <value>must be at most {0}, {1} less than the {2} this device has</value>
+  </data>
+  <data name="Field_OneOf" xml:space="preserve">
+    <value>must be one of {0}</value>
+  </data>
+  <data name="Field_NoGpu" xml:space="preserve">
+    <value>no GPU found on this device</value>
+  </data>
+  <data name="Projects_Newest" xml:space="preserve">
+    <value>From the newest {0} runs; older ones in the period are left out.</value>
+  </data>
+  <data name="PauseDevice_Failed" xml:space="preserve">
+    <value>{0} could not be paused: {1}</value>
+  </data>
+  <data name="ResumeDevice_Failed" xml:space="preserve">
+    <value>{0} could not be resumed: {1}</value>
+  </data>
 </root>

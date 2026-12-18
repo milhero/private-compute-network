@@ -26,15 +26,18 @@ internal sealed class TrayIconController : IDisposable
 
     private readonly Action open;
     private readonly Action<PauseMode> pause;
+    private readonly Action<string> wake;
     private readonly Action quit;
     private Texts texts;
     private PauseMode shownPause = PauseMode.Off;
+    private string? shownWake;
 
-    public TrayIconController(Texts texts, Action open, Action<PauseMode> pause, Action quit)
+    public TrayIconController(Texts texts, Action open, Action<PauseMode> pause, Action<string> wake, Action quit)
     {
         this.texts = texts;
         this.open = open;
         this.pause = pause;
+        this.wake = wake;
         this.quit = quit;
         icon = new TaskbarIcon
         {
@@ -49,7 +52,10 @@ internal sealed class TrayIconController : IDisposable
         icon.ForceCreate(enablesEfficiencyMode: false);
     }
 
-    /// <summary>Open, pause or resume this PC (pausing asks now or after the current job), Quit.</summary>
+    /// <summary>
+    /// Open, pause or resume this PC (pausing asks now or after the current job), wake the device
+    /// chosen in the settings while it sleeps, Quit.
+    /// </summary>
     private MenuFlyout Menu()
     {
         var menu = new MenuFlyout();
@@ -65,6 +71,8 @@ internal sealed class TrayIconController : IDisposable
             sub.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.PauseAfterJob], Command = new RelayCommand(() => pause(PauseMode.AfterJob)) });
             menu.Items.Add(sub);
         }
+        if (shownWake is { } device)
+            menu.Items.Add(new MenuFlyoutItem { Text = string.Format(texts.Culture, texts[TextKeys.WakeTitleDevice], device), Command = new RelayCommand(() => wake(device)) });
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.Quit], Command = new RelayCommand(quit) });
         return menu;
@@ -77,12 +85,14 @@ internal sealed class TrayIconController : IDisposable
         icon.ContextFlyout = Menu();
     }
 
-    public void Update(NetworkState state, Texts texts)
+    /// <param name="wakeTarget">The sleeping device the menu offers to wake, or null.</param>
+    public void Update(NetworkState state, Texts texts, string? wakeTarget)
     {
-        // The menu offers what fits: Resume while paused, Pause otherwise.
-        if (state.Paused.IsPaused() != shownPause.IsPaused())
+        // The menu offers what fits: Resume while paused, Pause otherwise, and Wake while the device sleeps.
+        if (state.Paused.IsPaused() != shownPause.IsPaused() || wakeTarget != shownWake)
         {
             shownPause = state.Paused;
+            shownWake = wakeTarget;
             icon.ContextFlyout = Menu();
         }
         // Right after launch there is nothing to tell yet; "idle" is the calm default.

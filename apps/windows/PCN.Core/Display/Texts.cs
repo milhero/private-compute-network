@@ -14,7 +14,7 @@ namespace PCN.Core.Display;
 /// </summary>
 public sealed partial class Texts(IStrings strings, CultureInfo? culture = null, TimeZoneInfo? timeZone = null)
 {
-    private const string Separator = " · "; // " · "
+    public const string Separator = " · "; // " · "
 
     public CultureInfo Culture { get; } = culture ?? CultureInfo.CurrentCulture;
     private readonly TimeZoneInfo zone = timeZone ?? TimeZoneInfo.Local;
@@ -234,6 +234,43 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         BackendException e => string.Format(Culture, this[TextKeys.LoadServer], e.Status?.ToString(Culture) ?? e.Code ?? "?"),
         _ => this[TextKeys.LoadAgentUnreachable],
     };
+
+    /// <summary>
+    /// "Not saved: must be from 1 to 10". The agent says per field what it allows; its known
+    /// wordings are translated, others are shown as sent, the way reasons are.
+    /// </summary>
+    public string SettingRefused(Exception error, string field) =>
+        Format(K.SettingRefused, error is BackendException { Fields: var fields } && fields.TryGetValue(field, out var message)
+            ? FieldProblem(message)
+            : LoadProblem(error));
+
+    /// <summary>What the agent allows for a field, from its message.</summary>
+    public string FieldProblem(string message)
+    {
+        var text = message.Trim();
+        if (FieldRange().Match(text) is { Success: true } range)
+            return Format(K.FieldRange, range.Groups[1].Value, range.Groups[2].Value);
+        if (FieldAtMost().Match(text) is { Success: true } most)
+            return Format(K.FieldAtMost, HumanBytes(most.Groups[1].Value), HumanBytes(most.Groups[2].Value), HumanBytes(most.Groups[3].Value));
+        if (FieldAtLeast().Match(text) is { Success: true } least)
+            return Format(K.FieldAtLeast, HumanBytes(least.Groups[1].Value));
+        if (FieldOneOf().Match(text) is { Success: true } oneOf)
+            return Format(K.FieldOneOf, oneOf.Groups[1].Value);
+        if (text == "no GPU found on this device") return this[K.FieldNoGpu];
+        return text.Length == 0 ? text : char.ToUpper(text[0], Culture) + text[1..];
+    }
+
+    [GeneratedRegex(@"^must be from (\d+) to (\d+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldRange();
+
+    [GeneratedRegex(@"^must be at least (.+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldAtLeast();
+
+    [GeneratedRegex(@"^must be at most (.+?), (.+?) less than the (.+?) this device has$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldAtMost();
+
+    [GeneratedRegex(@"^must be one of (.+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldOneOf();
 
     /// <summary>"+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".</summary>
     public string Delta(int delta, Period period)

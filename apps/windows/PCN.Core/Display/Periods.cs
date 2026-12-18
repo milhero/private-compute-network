@@ -29,8 +29,10 @@ public sealed record PeriodRange(DateTimeOffset From, DateTimeOffset To, DateTim
         };
         var from = Zones.Instant(start, zone);
         var previousFrom = Zones.Instant(previous, zone);
-        var elapsed = now - from;
-        var previousTo = previousFrom + elapsed;
+        // Up to the same time by the clock: the day after the clocks went back, noon is compared
+        // with noon, not with 12 hours into a day that had 25.
+        var elapsed = TimeZoneInfo.ConvertTime(now, zone).DateTime - start;
+        var previousTo = Zones.Instant(previous + elapsed, zone);
         if (previousTo > from) previousTo = from;
         return new PeriodRange(from, Zones.Instant(end, zone), previousFrom, previousTo,
             period == Period.Today ? StatsBucket.Hour : StatsBucket.Day);
@@ -70,17 +72,20 @@ public static class Zones
         return new DateTimeOffset(local, offset);
     }
 
-    /// <summary>The local full hour at or before an instant.</summary>
+    /// <summary>
+    /// The local full hour at or before an instant. Worked out on the instant itself, so in the
+    /// hour that repeats when the clocks go back, each of the two hours is its own.
+    /// </summary>
     public static DateTimeOffset FloorHour(DateTimeOffset t, TimeZoneInfo zone)
     {
-        var local = TimeZoneInfo.ConvertTime(t, zone).DateTime;
-        return Instant(new DateTime(local.Year, local.Month, local.Day, local.Hour, 0, 0), zone);
+        var local = TimeZoneInfo.ConvertTime(t, zone);
+        return local - (local.TimeOfDay - TimeSpan.FromHours(local.Hour));
     }
 
-    /// <summary>The local full hour at or after an instant.</summary>
+    /// <summary>The local full hour at or after an instant; never before it.</summary>
     public static DateTimeOffset CeilHour(DateTimeOffset t, TimeZoneInfo zone)
     {
         var floor = FloorHour(t, zone);
-        return floor == t ? t : FloorHour(floor.AddMinutes(90), zone);
+        return floor == t ? t : floor.AddHours(1);
     }
 }

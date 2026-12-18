@@ -341,4 +341,12 @@ public static class TextKeys
     public const string LoadInvalid = "Load_Invalid";
     public const string LoadRefused = "Load_Refused";
     public const string DevicesWithoutHub = "Devices_WithoutHub";
+    public const string FieldRange = "Field_Range";
+    public const string FieldAtLeast = "Field_AtLeast";
+    public const string FieldAtMost = "Field_AtMost";
+    public const string FieldOneOf = "Field_OneOf";
+    public const string FieldNoGpu = "Field_NoGpu";
+    public const string ProjectsNewest = "Projects_Newest";
+    public const string PauseDeviceFailed = "PauseDevice_Failed";
+    public const string ResumeDeviceFailed = "ResumeDevice_Failed";
 }

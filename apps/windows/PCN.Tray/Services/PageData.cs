@@ -27,6 +27,8 @@ internal sealed class PageData(IWindowApi api, TimeZoneInfo zone)
     {
         lock (cache)
         {
+            // Answers that went stale are dropped, so browsing many days does not keep them all.
+            foreach (var old in cache.Where(e => DateTimeOffset.UtcNow - e.Value.At >= Fresh).Select(e => e.Key).ToList()) cache.Remove(old);
             if (cache.TryGetValue(key, out var entry) && DateTimeOffset.UtcNow - entry.At < Fresh && !entry.Value.IsFaulted && !entry.Value.IsCanceled)
                 return (Task<T>)entry.Value;
             var task = load();
@@ -48,8 +50,11 @@ internal sealed class PageData(IWindowApi api, TimeZoneInfo zone)
 
     public Task<IReadOnlyList<Job>> JobsAsync(JobQuery query) => Cached("jobs:" + query.ToPathAndQuery(), () => Api.GetJobsAsync(query));
 
-    /// <summary>Every job created since <paramref name="since"/>, page by page up to <paramref name="max"/>.</summary>
-    public Task<IReadOnlyList<Job>> AllJobsSinceAsync(DateTimeOffset since, int max = 3000) =>
+    /// <summary>The most jobs <see cref="AllJobsSinceAsync"/> reads.</summary>
+    public const int MostJobs = 10_000;
+
+    /// <summary>Every job created since <paramref name="since"/>, page by page, the newest <see cref="MostJobs"/> at most.</summary>
+    public Task<IReadOnlyList<Job>> AllJobsSinceAsync(DateTimeOffset since, int max = MostJobs) =>
         Cached("all:" + since.ToUnixTimeSeconds(), async () =>
         {
             var all = new List<Job>();

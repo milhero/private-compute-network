@@ -38,8 +38,13 @@ public partial class App : Application, IAppActions
     public App()
     {
         InitializeComponent();
-        // Leave a trace of anything that would end the app.
-        UnhandledException += (_, e) => CrashLog.Write("ui", e.Exception);
+        // Leave a trace of anything that would end the app. A fault on the UI thread does not end
+        // it: the app lives in the tray, and the next update draws the window anew.
+        UnhandledException += (_, e) =>
+        {
+            CrashLog.Write("ui", e.Exception);
+            e.Handled = true;
+        };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("app", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => CrashLog.Write("task", e.Exception);
     }
@@ -65,7 +70,7 @@ public partial class App : Application, IAppActions
         notifier.Register();
 
         window = new MainWindow(model, data, texts, settings, this);
-        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, quit: Quit)
+        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, wake: Wake, quit: Quit)
         {
             Accent = settings.Current.Accent,
         };
@@ -109,7 +114,7 @@ public partial class App : Application, IAppActions
     private void Render()
     {
         if (quitting) return;
-        tray.Update(model.State, texts);
+        tray.Update(model.State, texts, WakeFromTray());
         if (window.IsShown) window.Render();
     }
 
@@ -138,15 +143,24 @@ public partial class App : Application, IAppActions
             {
                 await client.SetPauseAsync(device, mode, lifetime.Token);
             }
-            catch (BackendException)
+            catch (BackendException e)
             {
-                // The device keeps its state; the next update shows it as it is.
+                // The device keeps its state; say why the click did nothing.
+                var key = mode.IsPaused() ? TextKeys.PauseDeviceFailed : TextKeys.ResumeDeviceFailed;
+                var title = string.Format(texts.Culture, texts[key], device, texts.LoadProblem(e));
+                dispatcher.TryEnqueue(CrashLog.Guard("pause", () => window.ShowProblem(title)));
             }
             await model.RefreshAsync(lifetime.Token);
         });
     }
 
     public void Wake(string device) => _ = Run(() => model.WakeAsync(device, lifetime.Token));
+
+    /// <summary>The device the tray menu offers to wake: the one chosen in the settings, while it sleeps.</summary>
+    private string? WakeFromTray() =>
+        settings.Current.WakeTarget is { } name && model.State.Devices.FirstOrDefault(d => d.Name == name) is { Online: false, Wakeable: true }
+            ? name
+            : null;
 
     public void Navigate(PageKind page) => window.Navigate(page);
 
@@ -159,7 +173,7 @@ public partial class App : Application, IAppActions
         notifier.Texts = texts;
         tray.Accent = settings.Current.Accent;
         tray.SetTexts(texts);
-        tray.Update(model.State, texts);
+        tray.Update(model.State, texts, WakeFromTray());
         window.Rebuild(texts);
     }
 

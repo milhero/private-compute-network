@@ -57,8 +57,9 @@ public class LocalApiClientTests
         var device = await client.SetPauseAsync("my pc/1", PauseMode.AfterJob, ct);
 
         Assert.Equal("http://localhost:7444/pcn/v1/jobs?limit=100", handler.Requests[0].Uri.ToString());
-        Assert.Equal("/pcn/v1/devices/my%20pc%2F1/pause", handler.Requests[1].Uri.AbsolutePath);
-        Assert.Equal("""{"mode":"after-job"}""", handler.Requests[1].Body);
+        Assert.Equal("http://localhost:7444/pcn/v1/jobs?state=queued,assigned,running&limit=1000", handler.Requests[1].Uri.ToString());
+        Assert.Equal("/pcn/v1/devices/my%20pc%2F1/pause", handler.Requests[2].Uri.AbsolutePath);
+        Assert.Equal("""{"mode":"after-job"}""", handler.Requests[2].Body);
         Assert.Equal(PauseMode.AfterJob, device!.Paused);
     }
 

@@ -47,11 +47,11 @@ internal sealed class SettingRows(Palette p)
 
     public Row Row(string label, string? detail = null, FrameworkElement? control = null) => new(p, label, detail, control);
 
-    public ComboBox Choice(string name, IReadOnlyList<string> items, int selected, Action<int> changed)
+    public ComboBox Choice(string name, string[] items, int selected, Action<int> changed)
     {
         var box = new ComboBox { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
         foreach (var item in items) box.Items.Add(item);
-        box.SelectedIndex = Math.Clamp(selected, 0, Math.Max(0, items.Count - 1));
+        box.SelectedIndex = Math.Clamp(selected, 0, Math.Max(0, items.Length - 1));
         AutomationProperties.SetName(box, name);
         box.SelectionChanged += (_, _) =>
         {

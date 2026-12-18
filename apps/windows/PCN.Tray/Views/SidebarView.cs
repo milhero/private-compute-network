@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -124,7 +125,9 @@ internal sealed class SidebarView : Grid
         footerText.Text = connected ? t[TextKeys.FooterConnected] : t.HeaderTitle(state);
         ToolTipService.SetToolTip(footerText, state.ThisDevice?.Hub);
 
-        var key = string.Join("|", model.Devices.Select(d => $"{d.Device.Name}{d.State}{d.Load:0}{d.Device.Color}{d.Device.Paused}{d.Device.BlockedReason?.Code}")) + connected;
+        // An offline device says since when; that text moves on once a minute.
+        var key = string.Join("|", model.Devices.Select(d => $"{d.Device.Name}{d.State}{d.Load:0}{d.Device.Color}{d.Device.Paused}{d.Device.BlockedReason?.Code}"
+            + (d.Device.Online ? "" : (now.ToUnixTimeSeconds() / 60).ToString(CultureInfo.InvariantCulture)))) + connected;
         if (key == shownDevices) return;
         shownDevices = key;
         devices.Children.Clear();

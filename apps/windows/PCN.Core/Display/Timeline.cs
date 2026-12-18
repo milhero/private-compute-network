@@ -54,9 +54,12 @@ public static class Timeline
         var hours = (end - start).TotalHours;
         var step = hours <= 8 ? 1 : hours <= 16 ? 2 : 3;
         var ticks = new List<DateTimeOffset>();
-        for (var t = Zones.CeilHour(start, zone); t <= end; t = Zones.FloorHour(t.AddMinutes(30 + 60 * step), zone))
+        // Hour by hour in real time: the night the clocks go back has two ticks at 2, the night
+        // they go forward none at 2.
+        for (var t = Zones.CeilHour(start, zone); t <= end; t = t.AddHours(1))
         {
-            if (TimeZoneInfo.ConvertTime(t, zone).Hour % step == 0) ticks.Add(t);
+            var local = TimeZoneInfo.ConvertTime(t, zone);
+            if (local.Minute == 0 && local.Hour % step == 0) ticks.Add(t);
         }
         return ticks;
     }

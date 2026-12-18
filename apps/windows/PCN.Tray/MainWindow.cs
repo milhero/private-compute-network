@@ -32,6 +32,7 @@ internal sealed class MainWindow : Window
     private readonly IAppActions actions;
     private readonly Grid root = new();
     private readonly DispatcherQueueTimer ticker;
+    private readonly DispatcherQueueTimer refreshSoon;
     private readonly OverlappedPresenter presenter;
     private readonly nint handle;
     private readonly Dictionary<PageKind, Screen> screens = [];
@@ -79,16 +80,42 @@ internal sealed class MainWindow : Window
             // Remember the last size and place that was not maximized, for the next start.
             if ((e.DidPositionChange || e.DidSizeChange) && presenter.State == OverlappedPresenterState.Restored)
                 restored = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+            KeepUpWithMinimizing();
         };
 
         ticker = DispatcherQueue.CreateTimer();
         ticker.Interval = TimeSpan.FromSeconds(1);
         ticker.Tick += (_, _) => CrashLog.Guard("tick", Tick)();
 
+        // Several jobs often finish within moments; the open page loads again once for all of them.
+        refreshSoon = DispatcherQueue.CreateTimer();
+        refreshSoon.Interval = TimeSpan.FromSeconds(2);
+        refreshSoon.IsRepeating = false;
+        refreshSoon.Tick += (_, _) => CrashLog.Guard("refresh", () =>
+        {
+            if (IsShown && presenter.State != OverlappedPresenterState.Minimized) screens[page].Refresh();
+        })();
+
         Build();
     }
 
     public bool IsShown { get; private set; }
+
+    /// <summary>Minimized, nothing on the pages needs to move or load; back on screen, they catch up.</summary>
+    private void KeepUpWithMinimizing()
+    {
+        if (!IsShown || quitting) return;
+        if (presenter.State == OverlappedPresenterState.Minimized)
+        {
+            ticker.Stop();
+        }
+        else if (!ticker.IsRunning)
+        {
+            ticker.Start();
+            Render();
+            screens[page].Reload();
+        }
+    }
 
     private double Scale => NativeMethods.GetDpiForWindow(handle) is var dpi and > 0 ? dpi / 96.0 : 1.0;
 
@@ -247,7 +274,28 @@ internal sealed class MainWindow : Window
     /// <summary>A job finished or a device changed: what the pages loaded is out of date.</summary>
     public void DataChanged()
     {
-        if (IsShown) screens[page].Refresh();
+        if (IsShown && !refreshSoon.IsRunning) refreshSoon.Start();
+    }
+
+    /// <summary>Tells about something that went wrong, in a dialog over the window; only while it shows.</summary>
+    public async void ShowProblem(string title)
+    {
+        if (!IsShown || root.XamlRoot is null) return;
+        try
+        {
+            await new ContentDialog
+            {
+                XamlRoot = root.XamlRoot,
+                RequestedTheme = builtLight ? ElementTheme.Light : ElementTheme.Dark,
+                Title = title,
+                CloseButtonText = texts[TextKeys.LogClose],
+            }.ShowAsync();
+        }
+        catch (Exception e)
+        {
+            // Another dialog is open; that one stays.
+            CrashLog.Write("dialog", e);
+        }
     }
 
     private void Tick()
@@ -342,6 +390,7 @@ internal sealed class MainWindow : Window
     {
         IsShown = false;
         ticker.Stop();
+        refreshSoon.Stop();
         screens[page].Leave();
         AppWindow.Hide();
     }

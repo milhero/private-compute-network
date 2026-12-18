@@ -20,6 +20,8 @@ internal sealed class LogPane : Grid
     private readonly Border live;
     private readonly TextBlock body;
     private readonly ScrollViewer scroller;
+    private readonly LogBuffer buffer = new(MaxChars);
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer flush;
     private CancellationTokenSource? following;
 
     public LogPane(ViewContext ctx)
@@ -67,10 +69,21 @@ internal sealed class LogPane : Grid
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         }.At(0, 1);
         Children.Add(scroller);
+
+        // Pieces are collected and drawn a few times a second: a long log arrives in thousands of
+        // pieces, and drawing each would hold up the window.
+        flush = ctx.Dispatcher.CreateTimer();
+        flush.Interval = TimeSpan.FromMilliseconds(150);
+        flush.Tick += (_, _) => Draw();
     }
 
     public string? JobId { get; private set; }
 
+    /// <summary>
+    /// Shows a job's log. It is read as a stream in both cases: a running job's log goes on until
+    /// the job ends, a finished one ends at once. Reading it as a stream keeps a very large log
+    /// from having to fit into one answer; only its end is kept.
+    /// </summary>
     public async void Show(Job job)
     {
         Stop();
@@ -79,54 +92,51 @@ internal sealed class LogPane : Grid
         title.Text = string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LogTitle], Texts.JobTitle(job));
         body.Text = "";
         body.Foreground = ctx.Palette.Text;
+        buffer.Clear();
         var cancel = following = new CancellationTokenSource();
         var token = cancel.Token;
         try
         {
-            if (job.State.IsActive() || job.State == JobState.Queued)
+            live.Visibility = job.State.IsActive() || job.State == JobState.Queued ? Visibility.Visible : Visibility.Collapsed;
+            flush.Start();
+            await foreach (var piece in ctx.Data.Api.FollowLogAsync(job.Id, 0, token))
             {
-                live.Visibility = Visibility.Visible;
-                await foreach (var piece in ctx.Data.Api.FollowLogAsync(job.Id, 0, token))
-                {
-                    if (token.IsCancellationRequested) return;
-                    Append(piece);
-                }
-                if (!token.IsCancellationRequested) live.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                var chunk = await ctx.Data.Api.GetLogAsync(job.Id, 0, token);
                 if (token.IsCancellationRequested) return;
-                Append(chunk.Text);
+                buffer.Append(piece);
             }
-            if (body.Text.Length == 0) Note(ctx.Texts[TextKeys.LogEmpty]);
+            if (token.IsCancellationRequested) return;
+            flush.Stop();
+            Draw();
+            live.Visibility = Visibility.Collapsed;
+            if (buffer.IsEmpty) Note(ctx.Texts[TextKeys.LogEmpty]);
         }
         catch (OperationCanceledException)
         {
         }
-        catch (BackendException e)
+        catch (Exception e) when (e is BackendException or HttpRequestException or IOException)
         {
+            if (!token.IsCancellationRequested) Note(string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LoadFailed], ctx.Texts.LoadProblem(e)));
+        }
+        catch (Exception e)
+        {
+            Services.CrashLog.Write("log", e);
             if (!token.IsCancellationRequested) Note(string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LoadFailed], ctx.Texts.LoadProblem(e)));
         }
     }
 
     private void Note(string text)
     {
+        flush.Stop();
         live.Visibility = Visibility.Collapsed;
         body.Foreground = ctx.Palette.TertiaryText;
         body.Text = text;
     }
 
-    private void Append(string piece)
+    /// <summary>Draws what arrived since the last time; stays at the end if the reader was there.</summary>
+    private void Draw()
     {
+        if (buffer.Take() is not { } text) return;
         var atEnd = scroller.VerticalOffset >= scroller.ScrollableHeight - 24;
-        var text = body.Text + piece;
-        if (text.Length > MaxChars)
-        {
-            // Keep whole lines: cut at the first line break after the limit.
-            var cut = text.IndexOf('\n', text.Length - MaxChars);
-            text = cut >= 0 ? text[(cut + 1)..] : text[^MaxChars..];
-        }
         body.Text = text;
         if (atEnd)
         {
@@ -144,6 +154,7 @@ internal sealed class LogPane : Grid
 
     public void Stop()
     {
+        flush.Stop();
         following?.Cancel();
         following?.Dispose();
         following = null;

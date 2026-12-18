@@ -33,7 +33,7 @@ internal sealed class JobsScreen : Screen
     {
         // Rebuild only when the jobs changed, so a click on a button is not lost under the pointer.
         var key = string.Join(",", state.Jobs.Select(j => j.Id + j.State + j.Device + j.Waiting + j.Estimates.Count))
-            + "|" + string.Join(",", state.Devices.Select(d => d.Name + d.Color));
+            + "|" + string.Join(",", state.Devices.Select(d => d.Name + d.Color)) + "|" + state.Connection + state.HubReachable;
         if (key == shown) return;
         shown = key;
         list.Children.Clear();
@@ -41,7 +41,10 @@ internal sealed class JobsScreen : Screen
         var groups = JobsPage.Build(state.Jobs, state.Devices);
         if (groups.Count == 0)
         {
-            list.Children.Add(Parts.Text(T[TextKeys.NothingRunning], 13, brush: P.TertiaryText));
+            // "Nothing running" only when the hub could say so; otherwise why nothing is known.
+            var known = state.Connection == ConnectionState.Connected && state.HubReachable;
+            list.Children.Add(Parts.Wrapping(known ? T[TextKeys.NothingRunning] : T.HeaderTitle(state) + Texts.Separator + T.HeaderSubtitle(state),
+                13, P.TertiaryText));
             return;
         }
         foreach (var group in groups) list.Children.Add(Group(group, now));
@@ -60,7 +63,9 @@ internal sealed class JobsScreen : Screen
         if (group.Device is { } device)
         {
             header.Children.Add(Parts.Dot(P.Device(group.Color, device)));
-            header.Children.Add(Parts.Mono(device, 13, P.Text, FontWeights.SemiBold));
+            var name = Parts.Mono(device, 13, P.Text, FontWeights.SemiBold);
+            name.MaxWidth = 420 * Ui.Scale;
+            header.Children.Add(name);
         }
         else
         {

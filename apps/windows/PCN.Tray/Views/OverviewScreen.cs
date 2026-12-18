@@ -25,6 +25,7 @@ internal sealed class OverviewScreen : Screen
     private IReadOnlyList<Job> loaded = [];
     private string? failure;
     private int ticks;
+    private DateTime loadedDay;
     private string shown = "";
     private string runningShown = "";
     private readonly List<Action<OverviewModel, DateTimeOffset>> live = [];
@@ -55,10 +56,12 @@ internal sealed class OverviewScreen : Screen
     {
         var now = DateTimeOffset.Now;
         var day = PeriodRange.For(Period.Today, now, Ctx.Data.Zone);
+        loadedDay = TimeZoneInfo.ConvertTime(now, Ctx.Data.Zone).Date;
         Load(async () =>
             {
                 var s = await Ctx.Data.StatsAsync(Period, now);
-                var today = await Ctx.Data.JobsAsync(new JobQuery { Since = day.From, Limit = 1000 });
+                // From a day earlier: a job started before midnight that ran into today is on today's timeline too.
+                var today = await Ctx.Data.JobsAsync(new JobQuery { Since = day.From.AddDays(-1), Limit = 1000 });
                 var latest = await Ctx.Data.JobsAsync(new JobQuery { Limit = 20 });
                 return (s, today.Concat(latest).ToList());
             },
@@ -73,7 +76,8 @@ internal sealed class OverviewScreen : Screen
             {
                 failure = message;
                 Render(Ctx.Model.State, DateTimeOffset.Now);
-            });
+            },
+            kind: "overview");
     }
 
     /// <summary>The live jobs win over the loaded ones: they are newer.</summary>
@@ -107,6 +111,12 @@ internal sealed class OverviewScreen : Screen
 
     public override void Tick(DateTimeOffset now)
     {
+        // After midnight "today" is a new day: load its figures.
+        if (TimeZoneInfo.ConvertTime(now, Ctx.Data.Zone).Date != loadedDay)
+        {
+            Reload();
+            return;
+        }
         var state = Ctx.Model.State;
         var model = Overview.Build(stats?.Current ?? new Stats(), stats?.Previous ?? new Stats(), Jobs(state), state.Devices, now);
         RenderRunning(model, now);
@@ -290,8 +300,16 @@ internal sealed class OverviewScreen : Screen
         var title = Period switch { Period.Today => TextKeys.ChartToday, Period.Week => TextKeys.ChartWeek, _ => TextKeys.ChartMonth };
         var header = Parts.Columns(Parts.Star, Parts.Auto);
         header.Children.Add(Parts.Text(T[title], 13, FontWeights.Medium, P.SecondaryText));
-        header.Children.Add(StackedBars.Legend(model.Chart, P).At(1));
         chart.Children.Add(header);
+        if (failure is { } message)
+        {
+            // Not "no jobs": the figures could not be loaded. The retry sits with the figures above.
+            var note = Parts.Wrapping(string.Format(T.Culture, T[TextKeys.LoadFailed], message), 12.5, P.TertiaryText);
+            note.Margin = new Thickness(0, 12, 0, 0);
+            chart.Children.Add(note);
+            return;
+        }
+        header.Children.Add(StackedBars.Legend(model.Chart, P).At(1));
         chart.Children.Add(new StackedBars(model.Chart, P, T, month: Period == Period.Month));
     }
 
@@ -304,6 +322,14 @@ internal sealed class OverviewScreen : Screen
         timeline.Children.Add(header);
         var day = PeriodRange.For(Period.Today, now, Ctx.Data.Zone);
         var model = Timeline.Build(jobs, state.Devices, day.From, day.To, now, Ctx.Data.Zone);
+        if (model.Rows.Count == 0)
+        {
+            // Without devices (the agent is not running or nothing is set up) an empty frame says nothing.
+            var none = Parts.Wrapping(state.Connection == ConnectionState.Connected ? T[TextKeys.NoDevices] : T.HeaderTitle(state), 12.5, P.TertiaryText);
+            none.Margin = new Thickness(0, 12, 0, 0);
+            timeline.Children.Add(none);
+            return;
+        }
         timeline.Children.Add(new TimelineChart(model, P, T, Ctx.Actions.ShowLog));
     }
 
