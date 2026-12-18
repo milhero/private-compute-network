@@ -48,7 +48,10 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
   usual variables point at it (`npm_config_store_dir`, `PIP_CACHE_DIR`, `GOMODCACHE`, ...).
 - `/run/secrets/<NAME>`: each secret as a file. Single-line secrets are also in the environment as
   `NAME`; multi-line ones as `NAME_FILE`, the path of the file. Secret values are blanked out of the log.
-- `/tmp`: an empty, private scratch area. `HOME` is `/tmp/home`.
+- `/tmp`: an empty, private scratch area in memory. It counts against `memory`, and a program that
+  checks free disk space there sees only that much. Tests that write large files or want many
+  gigabytes free should use a folder in the project instead, for example
+  `pytest --basetemp "$PWD/.pytest-tmp"`. `HOME` is `/tmp/home`.
 - `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`; for a job split into
   parts also `PCN_SHARD` (1 to N) and `PCN_SHARDS` (N).
 
