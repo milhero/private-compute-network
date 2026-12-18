@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/milhero/private-compute-network/api"
 )
@@ -74,5 +75,21 @@ func TestAgentRuntimeAndDNS(t *testing.T) {
 	a.NetworkPoolV6 = "2001:db8::/48"
 	if err := a.Validate(); err == nil {
 		t.Fatal("public IPv6 pool accepted")
+	}
+}
+
+func TestWhileActiveValues(t *testing.T) {
+	dir := t.TempDir()
+	if a := AgentDefaults(); a.Presence.WhileActive != WhileActiveFull || a.Presence.ActiveIdle != api.Duration(2*time.Minute) {
+		t.Fatalf("defaults %q %s", a.Presence.WhileActive, a.Presence.ActiveIdle)
+	}
+	os.WriteFile(filepath.Join(dir, "agent.yml"), []byte("hub: https://x:7443\nname: a\npresence:\n  while_active: turbo\n"), 0o600)
+	_, err := LoadAgent(dir)
+	if err == nil || !strings.Contains(err.Error(), "full, gentle or away") {
+		t.Fatalf("err %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "agent.yml"), []byte("hub: https://x:7443\nname: a\npresence:\n  while_active: gentle\n"), 0o600)
+	if a, err := LoadAgent(dir); err != nil || a.Presence.WhileActive != WhileActiveGentle {
+		t.Fatalf("%q %v", a.Presence.WhileActive, err)
 	}
 }

@@ -52,7 +52,13 @@ type State struct {
 	InUse bool
 	// Known is false when it cannot be told whether someone uses the machine.
 	Known bool
+	// Active is set while someone works at the machine: the desktop app reports recent input,
+	// or, without a report, someone is signed in.
+	Active bool
 }
+
+// DefaultActiveIdle is how recent input must be to count as working at the machine.
+const DefaultActiveIdle = 2 * time.Minute
 
 // Monitor keeps the state between samples.
 type Monitor struct {
@@ -113,10 +119,18 @@ func (m *Monitor) Check(ctx context.Context, ownGPU bool) State {
 	fresh := !m.reportAt.IsZero() && now.Sub(m.reportAt) < ReportTTL
 	if fresh {
 		st.InUse, st.Known = true, true
+		activeIdle := m.Cfg.ActiveIdle.D()
+		if activeIdle <= 0 {
+			activeIdle = DefaultActiveIdle
+		}
+		st.Active = m.report.Idle.D() < activeIdle
 	}
 	if m.Env.SignedIn != nil {
 		if in, known := m.Env.SignedIn(ctx); known {
 			st.InUse, st.Known = st.InUse || in, true
+			if !fresh {
+				st.Active = in
+			}
 		}
 	}
 	return st

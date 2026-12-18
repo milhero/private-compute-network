@@ -69,12 +69,14 @@ type Agent struct {
 	shutdownLog  time.Time
 	// renewAsked is when the agent last renewed because the hub asked.
 	renewAsked time.Time
-	probes     probeState
-	running    map[string]*task
-	lastHub    time.Time
-	wake       chan struct{}
-	tasks      sync.WaitGroup
-	hbErrLog   time.Time
+	// gentleLogged is set once the agent said that gentle acts as away on this runtime.
+	gentleLogged bool
+	probes       probeState
+	running      map[string]*task
+	lastHub      time.Time
+	wake         chan struct{}
+	tasks        sync.WaitGroup
+	hbErrLog     time.Time
 }
 
 type task struct {

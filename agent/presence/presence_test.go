@@ -130,3 +130,26 @@ func TestHostCPUOnlyWhileFresh(t *testing.T) {
 		t.Fatal("report without host CPU gave one")
 	}
 }
+
+func TestActiveFromIdle(t *testing.T) {
+	f := &fake{now: time.Now(), known: true}
+	m := &Monitor{Cfg: cfg(), Env: f.env()}
+	m.Cfg.ActiveIdle = api.Duration(2 * time.Minute)
+	m.SetReport(Report{Idle: api.Duration(30 * time.Second)})
+	if st := m.Check(context.Background(), false); !st.Active || !st.InUse {
+		t.Fatalf("idle 30s: %+v", st)
+	}
+	m.SetReport(Report{Idle: api.Duration(5 * time.Minute)})
+	if st := m.Check(context.Background(), false); st.Active || !st.InUse {
+		t.Fatalf("idle 5m: %+v", st)
+	}
+	f.now = f.now.Add(ReportTTL)
+	f.in = true
+	if st := m.Check(context.Background(), false); !st.Active {
+		t.Fatalf("signed in without a report: %+v", st)
+	}
+	f.in = false
+	if st := m.Check(context.Background(), false); st.Active {
+		t.Fatalf("nobody there: %+v", st)
+	}
+}

@@ -3,18 +3,22 @@ package daemon
 import (
 	"context"
 	"errors"
+	"math"
 	"os/exec"
 	"time"
 
 	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/config"
 )
 
 // shutdownRetry is how long the agent waits before trying the shutdown command again.
 const shutdownRetry = 5 * time.Minute
 
 // checkPresence looks at the machine, blocks new jobs while its user needs it, and throttles
-// running jobs meanwhile.
+// running jobs meanwhile. While someone works at the machine, presence.while_active decides what
+// jobs do: run as usual (full), run throttled (gentle) or start no new ones (away).
 func (a *Agent) checkPresence(ctx context.Context) {
 	if a.Presence == nil {
 		return
@@ -26,45 +30,85 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	}
 	a.mu.Unlock()
 	st := a.Presence.Check(ctx, ownGPU)
+	th, canThrottle := a.Runner.RT.(runtime.Throttler)
+	mode := a.whileActive(canThrottle)
+	blocked := st.Blocked
+	if blocked == nil && st.Active && mode == config.WhileActiveAway {
+		blocked = api.ReasonInUse()
+	}
+	// What a running job keeps: the throttle while blocked, or a share of the machine while
+	// someone works at it in gentle mode; 0 leaves it alone.
+	cpus := 0.0
+	switch {
+	case st.Blocked != nil && a.Cfg.Presence.ThrottleCPUs > 0:
+		cpus = a.Cfg.Presence.ThrottleCPUs
+	case st.Active && mode == config.WhileActiveGentle:
+		cpus = a.Cfg.Presence.ThrottleCPUs
+		if cpus <= 0 {
+			cpus = max(1, math.Floor(a.Cfg.Limits.CPUs/4))
+		}
+	}
+	want := cpus > 0
 	a.mu.Lock()
-	if st.Blocked.Text() != a.blockedBy.Text() {
-		if st.Blocked != nil {
-			a.Log.Info("machine in use, taking no new jobs", "reason", st.Blocked.Text())
+	if blocked.Text() != a.blockedBy.Text() {
+		if blocked != nil {
+			a.Log.Info("machine in use, taking no new jobs", "reason", blocked.Text())
 		} else {
 			a.Log.Info("machine free again")
 		}
 	}
-	a.blockedBy, a.inUse, a.known = st.Blocked, st.InUse, st.Known
+	a.blockedBy, a.inUse, a.known = blocked, st.InUse, st.Known
 	var change []*task
-	want := st.Blocked != nil && a.Cfg.Presence.ThrottleCPUs > 0
 	for _, t := range a.running {
 		if want || t.throttled {
 			change = append(change, t)
 		}
 	}
 	a.mu.Unlock()
-	th, ok := a.Runner.RT.(runtime.Throttler)
-	if !ok {
+	if !canThrottle {
 		return
 	}
 	for _, t := range change {
-		cpus := 0.0
-		if want {
-			// Applied on every heartbeat while blocked, so containers that started since are
-			// throttled too; docker update with unchanged values costs little.
-			cpus = a.Cfg.Presence.ThrottleCPUs
-		}
+		// Applied on every heartbeat while wanted, so containers that started since are throttled
+		// too; docker update with unchanged values costs little.
 		if err := th.Throttle(ctx, t.job.ID, cpus); err != nil {
 			a.Log.Warn("throttle job", "job", t.job.ID, "err", err)
 			continue
 		}
 		a.mu.Lock()
 		if want != t.throttled {
-			a.Log.Info("job throttled", "job", t.job.ID, "on", want)
+			a.Log.Info("job throttled", "job", t.job.ID, "on", want, "cpus", cpus)
 		}
 		t.throttled = want
 		a.mu.Unlock()
 	}
+}
+
+// whileActive is the mode in effect: gentle needs a runtime that can throttle and acts as away
+// without one.
+func (a *Agent) whileActive(canThrottle bool) string {
+	mode := a.Cfg.Presence.WhileActive
+	if mode == "" {
+		mode = config.WhileActiveFull
+	}
+	if mode == config.WhileActiveGentle && !canThrottle {
+		a.mu.Lock()
+		if !a.gentleLogged {
+			a.gentleLogged = true
+			a.Log.Warn("this container runtime cannot throttle jobs; while_active gentle acts as away")
+		}
+		a.mu.Unlock()
+		return config.WhileActiveAway
+	}
+	return mode
+}
+
+// Modes lists the while_active modes this device supports, for the app.
+func (a *Agent) Modes() []string {
+	if _, ok := a.Runner.RT.(runtime.Throttler); ok {
+		return []string{config.WhileActiveFull, config.WhileActiveGentle, config.WhileActiveAway}
+	}
+	return []string{config.WhileActiveFull, config.WhileActiveAway}
 }
 
 // SetPresenceReport takes the desktop app's report about the user's session.

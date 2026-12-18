@@ -154,7 +154,20 @@ type Presence struct {
 	// Shutdown powers the machine off when the hub asks, after it woke the machine and the
 	// machine sat idle with nobody logged in. Empty refuses.
 	Shutdown []string `yaml:"shutdown,omitempty"`
+	// WhileActive is what jobs do while someone works at the machine: full (run as usual),
+	// gentle (running jobs are throttled) or away (no new jobs until nobody works there).
+	WhileActive string `yaml:"while_active,omitempty"`
+	// ActiveIdle is how recent the last input must be for someone to count as working at the
+	// machine, as the desktop app reports it. Without the app, being signed in counts.
+	ActiveIdle api.Duration `yaml:"active_idle,omitempty"`
 }
+
+// The modes of presence.while_active.
+const (
+	WhileActiveFull   = "full"
+	WhileActiveGentle = "gentle"
+	WhileActiveAway   = "away"
+)
 
 // AgentDefaults are used for every field agent.yml leaves out.
 func AgentDefaults() Agent {
@@ -179,6 +192,8 @@ func AgentDefaults() Agent {
 			ThrottleCPUs: 2,
 			Calm:         api.Duration(2 * time.Minute),
 			Shutdown:     defaultShutdown(),
+			WhileActive:  WhileActiveFull,
+			ActiveIdle:   api.Duration(2 * time.Minute),
 		},
 	}
 }
@@ -250,8 +265,13 @@ func (a Agent) Validate() error {
 			errs = append(errs, fmt.Errorf("network_pool_v6 must be a private IPv6 range of /48 or larger, got %q", a.NetworkPoolV6))
 		}
 	}
-	if p := a.Presence; p.GPUPercent < 0 || p.GPUPercent > 100 || p.ThrottleCPUs < 0 || p.Calm < 0 {
-		errs = append(errs, errors.New("presence needs gpu_percent between 0 and 100 and no negative throttle_cpus or calm"))
+	if p := a.Presence; p.GPUPercent < 0 || p.GPUPercent > 100 || p.ThrottleCPUs < 0 || p.Calm < 0 || p.ActiveIdle < 0 {
+		errs = append(errs, errors.New("presence needs gpu_percent between 0 and 100 and no negative throttle_cpus, calm or active_idle"))
+	}
+	switch a.Presence.WhileActive {
+	case "", WhileActiveFull, WhileActiveGentle, WhileActiveAway:
+	default:
+		errs = append(errs, fmt.Errorf("presence.while_active must be full, gentle or away, got %q", a.Presence.WhileActive))
 	}
 	for _, d := range a.DNS {
 		if ip, err := netip.ParseAddr(d); err != nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
