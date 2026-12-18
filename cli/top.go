@@ -465,7 +465,7 @@ func jobLine(j api.Job, now time.Time) string {
 	case j.State == api.JobQueued:
 		line += stDim.Render(" waiting " + short(now.Sub(j.Created)))
 	case j.State.Terminal():
-		line += stDim.Render(" took " + took(j) + "  exit " + exit(j) + "  " + age(j.Finished))
+		line += stDim.Render(" took " + took(j) + "  exit " + exit(j) + "  " + short(now.Sub(j.Finished)) + " ago")
 	}
 	return line
 }
