@@ -103,3 +103,31 @@ func TestJobsBadQuery(t *testing.T) {
 		t.Fatalf("valid times: %d", st)
 	}
 }
+
+func TestStatsRoute(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		name  string
+		roles []api.Role
+		want  int
+	}{
+		{"ha", []api.Role{api.RoleObserver}, 200},
+		{"desk", []api.Role{api.RoleAgent, api.RoleOperator}, 200},
+		{"laptop", []api.Role{api.RoleClient}, 200},
+		{"ci", []api.Role{api.RoleSubmit}, 403},
+	} {
+		g := store.Grant{Roles: c.roles}
+		if c.roles[0] == api.RoleSubmit {
+			g.Projects = []string{"p"}
+		}
+		cl := e.enrollGrant(t, c.name, g)
+		var s api.Stats
+		if st := do(t, cl, "GET", e.ts.URL+"/v1/stats?group=project", nil, &s); st != c.want {
+			t.Errorf("%s: %d", c.name, st)
+		}
+	}
+	laptop := e.enroll(t, "laptop2", api.RoleClient)
+	if st := do(t, laptop, "GET", e.ts.URL+"/v1/stats?tz=Mars/Base", nil, nil); st != 400 {
+		t.Fatalf("bad zone: %d", st)
+	}
+}

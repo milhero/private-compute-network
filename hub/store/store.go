@@ -89,6 +89,11 @@ const schemaV11 = `
 ALTER TABLE jobs ADD COLUMN baseline_run INTEGER NOT NULL DEFAULT 0;
 `
 
+// schemaV12 finds jobs by when they finished, for statistics.
+const schemaV12 = `
+CREATE INDEX jobs_finished ON jobs(finished);
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -138,7 +143,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

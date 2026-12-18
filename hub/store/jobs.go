@@ -598,3 +598,41 @@ func (s *Store) SubmitterHasBlob(device, sha string) bool {
 	err := s.db.QueryRow(`SELECT count(*) FROM jobs WHERE submitted_by = ? AND (snapshot_blob = ? OR result_blob = ?)`, device, sha, sha).Scan(&n)
 	return err == nil && n > 0
 }
+
+// FinishedJob is what the statistics need of one finished job.
+type FinishedJob struct {
+	Device, Project string
+	State           api.JobState
+	// Run is the agent's run phase; 0 when the job never ran.
+	Run, Baseline time.Duration
+	Finished      time.Time
+}
+
+// FinishedJobs returns the jobs that finished in [from, to) on a device. Jobs cancelled before any
+// device took them used no compute and are left out.
+func (s *Store) FinishedJobs(from, to time.Time) ([]FinishedJob, error) {
+	rows, err := s.db.Query(`SELECT device, project, state, timings, baseline_run, finished FROM jobs
+		WHERE finished >= ? AND finished < ? AND device != ''`, ms(from), ms(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FinishedJob
+	for rows.Next() {
+		var j FinishedJob
+		var state, timings string
+		var baseline, finished int64
+		if err := rows.Scan(&j.Device, &j.Project, &state, &timings, &baseline, &finished); err != nil {
+			return nil, err
+		}
+		j.State = api.JobState(state)
+		if !j.State.Terminal() {
+			continue
+		}
+		var t api.Timings
+		_ = json.Unmarshal([]byte(timings), &t)
+		j.Run, j.Baseline, j.Finished = t.Run.D(), time.Duration(baseline)*time.Millisecond, fromMS(finished)
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}

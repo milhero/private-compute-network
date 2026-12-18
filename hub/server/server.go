@@ -89,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/devices/{name}/wake", s.auth(watch, s.wakeDevice))
 	mux.Handle("PUT /v1/devices/{name}/wake", s.auth(watch, s.setWake))
 
+	mux.Handle("GET /v1/stats", s.auth(watch, s.stats))
 	mux.Handle("GET /v1/surface", s.auth(watch, s.getSurface))
 	mux.Handle("POST /v1/surface/check", s.auth(watch, s.checkSurface))
 	mux.Handle("POST /v1/surface/probes/{id}", s.auth(agent, s.probeResult))
