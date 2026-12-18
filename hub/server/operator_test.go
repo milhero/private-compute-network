@@ -131,3 +131,55 @@ func TestStatsRoute(t *testing.T) {
 		t.Fatalf("bad zone: %d", st)
 	}
 }
+
+func TestLoadRoute(t *testing.T) {
+	e := newEnv(t)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	ha := e.enroll(t, "ha", api.RoleObserver)
+	for _, cpu := range []float64{10, 20, 30} {
+		do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64", Load: api.Load{CPUPercent: cpu}}, nil)
+	}
+	var h api.LoadHistory
+	if st := do(t, ha, "GET", e.ts.URL+"/v1/load", nil, &h); st != 200 || h.Minutes != 60 {
+		t.Fatalf("load: %d %+v", st, h)
+	}
+	if p := h.Devices["pc"]; len(p) < 1 || len(p) > 2 {
+		t.Fatalf("points %+v", p)
+	}
+	for _, m := range []string{"0", "61", "x"} {
+		if st := do(t, ha, "GET", e.ts.URL+"/v1/load?minutes="+m, nil, nil); st != 400 {
+			t.Errorf("minutes=%s: %d", m, st)
+		}
+	}
+}
+
+func TestSetAppearance(t *testing.T) {
+	e := newEnv(t)
+	e.enroll(t, "pc", api.RoleAgent)
+	desk := e.enroll(t, "desk", api.RoleAgent, api.RoleOperator)
+	ci := e.enrollGrant(t, "ci", store.Grant{Roles: []api.Role{api.RoleSubmit}, Projects: []string{"p"}})
+	events, stop := e.srv.Events.Subscribe()
+	defer stop()
+	var d api.Device
+	if st := do(t, desk, "PUT", e.ts.URL+"/v1/devices/pc/appearance", api.Appearance{Color: "teal"}, &d); st != 200 || d.Color != "teal" {
+		t.Fatalf("set: %d %q", st, d.Color)
+	}
+	deadline := time.After(2 * time.Second)
+	for got := false; !got; {
+		select {
+		case ev := <-events:
+			got = ev.Type == api.EventDevice && ev.Device != nil && ev.Device.Name == "pc" && ev.Device.Color == "teal"
+		case <-deadline:
+			t.Fatal("no device.updated with the color")
+		}
+	}
+	if st := do(t, desk, "PUT", e.ts.URL+"/v1/devices/pc/appearance", api.Appearance{Color: "magenta"}, nil); st != 400 {
+		t.Fatalf("magenta: %d", st)
+	}
+	if st := do(t, desk, "PUT", e.ts.URL+"/v1/devices/ghost/appearance", api.Appearance{Color: "teal"}, nil); st != 404 {
+		t.Fatalf("ghost: %d", st)
+	}
+	if st := do(t, ci, "PUT", e.ts.URL+"/v1/devices/pc/appearance", api.Appearance{Color: "teal"}, nil); st != 403 {
+		t.Fatalf("submit: %d", st)
+	}
+}

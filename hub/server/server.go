@@ -13,6 +13,7 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/hub/blobs"
+	"github.com/milhero/private-compute-network/hub/loadhist"
 	"github.com/milhero/private-compute-network/hub/sched"
 	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/hub/surface"
@@ -30,7 +31,9 @@ type Server struct {
 	CA     *pki.CA
 	Sched  *sched.Scheduler
 	Events *Broker
-	Waker  *wol.Waker
+	// Load keeps the last hour of CPU load per device for the apps.
+	Load  *loadhist.History
+	Waker *wol.Waker
 	// Surface checks open ports from outside; hub.yml configures it.
 	Surface *surface.Monitor
 	Log     *slog.Logger
@@ -45,7 +48,7 @@ type Server struct {
 
 // New wires a server; it also becomes the scheduler's notifier.
 func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server {
-	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute), stopping: make(chan struct{})}
+	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Load: loadhist.New(time.Hour), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute), stopping: make(chan struct{})}
 	s.Waker = &wol.Waker{Store: st}
 	s.Sched = sched.New(st, s, log)
 	s.Sched.BlobSize = bl.Size
@@ -90,6 +93,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /v1/devices/{name}/wake", s.auth(watch, s.setWake))
 
 	mux.Handle("GET /v1/stats", s.auth(watch, s.stats))
+	mux.Handle("GET /v1/load", s.auth(watch, s.load))
+	mux.Handle("PUT /v1/devices/{name}/appearance", s.auth(watch, s.setAppearance))
 	mux.Handle("GET /v1/surface", s.auth(watch, s.getSurface))
 	mux.Handle("POST /v1/surface/check", s.auth(watch, s.checkSurface))
 	mux.Handle("POST /v1/surface/probes/{id}", s.auth(agent, s.probeResult))

@@ -99,7 +99,76 @@ func (s *Store) Enroll(name string, g Grant) error {
 	if _, err := tx.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name); err != nil {
 		return err
 	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.assignColors()
+}
+
+// assignColors gives every device that runs jobs and has no color one, in the order they joined:
+// the first palette color no device has, or once all are taken the least used, earliest on a tie.
+func (s *Store) assignColors() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	used := map[string]int{}
+	var todo []string
+	rows, err := tx.Query(`SELECT name, roles, color FROM devices WHERE revoked = 0 ORDER BY created, name`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var name, roles, color string
+		if err := rows.Scan(&name, &roles, &color); err != nil {
+			rows.Close()
+			return err
+		}
+		switch {
+		case color != "":
+			used[color]++
+		case slices.Contains(splitList[api.Role](roles), api.RoleAgent):
+			todo = append(todo, name)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, name := range todo {
+		c := leastUsed(used)
+		used[c]++
+		if _, err := tx.Exec(`UPDATE devices SET color = ? WHERE name = ?`, c, name); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func leastUsed(used map[string]int) string {
+	best := api.DeviceColors[0]
+	for _, c := range api.DeviceColors[1:] {
+		if used[c] < used[best] {
+			best = c
+		}
+	}
+	return best
+}
+
+// SetColor changes the color the apps show for a device.
+func (s *Store) SetColor(name, color string) error {
+	if !api.ValidColor(color) {
+		return errors.New("unknown color " + color)
+	}
+	res, err := s.db.Exec(`UPDATE devices SET color = ? WHERE name = ? AND revoked = 0`, color, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeviceRoles returns the roles the hub holds for a device that is not revoked.
@@ -124,8 +193,10 @@ func (s *Store) GrantRole(name string, role api.Role) error {
 	if slices.Contains(roles, role) {
 		return nil
 	}
-	_, err = s.db.Exec(`UPDATE devices SET roles = ? WHERE name = ?`, joinList(append(roles, role)), name)
-	return err
+	if _, err = s.db.Exec(`UPDATE devices SET roles = ? WHERE name = ?`, joinList(append(roles, role)), name); err != nil {
+		return err
+	}
+	return s.assignColors()
 }
 
 // RecordCert remembers an issued certificate so it can be revoked.
@@ -298,7 +369,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 }
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
-	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score,
+	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score, color,
 		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
@@ -313,7 +384,7 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		var mac string
 		var w api.Wake
 		var boot, idleOff, lastWake, shutdownAt, busyAt int64
-		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score,
+		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score, &d.Color,
 			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt); err != nil {
 			return nil, err
 		}

@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -417,5 +418,49 @@ func TestJobsUnknownCursor(t *testing.T) {
 	s, _ := openTest(t)
 	if _, err := s.Jobs(JobFilter{Before: "nope"}); !errors.Is(err, ErrUnknownCursor) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestColorsInJoinOrder(t *testing.T) {
+	s, path := openTest(t)
+	base := time.Date(2027, 1, 12, 9, 0, 0, 0, time.UTC)
+	names := []string{"pc", "mac", "vps"}
+	for i, n := range names {
+		now := base.Add(time.Duration(i) * time.Minute)
+		s.Now = func() time.Time { return now }
+		s.RegisterDevice(n, []api.Role{api.RoleAgent})
+	}
+	// Devices from before colors existed have none until the store opens again.
+	if _, err := s.db.Exec(`UPDATE devices SET color = ''`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err := Open(path, bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	for i, n := range names {
+		d, _ := s.Device(n)
+		if d.Color != api.DeviceColors[i] {
+			t.Fatalf("%s has %q", n, d.Color)
+		}
+	}
+	for i := 3; i < 8; i++ {
+		s.RegisterDevice(fmt.Sprintf("d%d", i), []api.Role{api.RoleAgent})
+	}
+	s.RegisterDevice("ninth", []api.Role{api.RoleAgent})
+	s.RegisterDevice("tenth", []api.Role{api.RoleAgent})
+	if d, _ := s.Device("ninth"); d.Color != "blue" {
+		t.Fatalf("ninth has %q", d.Color)
+	}
+	if d, _ := s.Device("tenth"); d.Color != "purple" {
+		t.Fatalf("tenth has %q", d.Color)
+	}
+	if err := s.SetColor("pc", "magenta"); err == nil {
+		t.Fatal("unknown color accepted")
+	}
+	if err := s.SetColor("ghost", "teal"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown device: %v", err)
 	}
 }

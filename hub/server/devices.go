@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -68,6 +70,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
+	s.Load.Add(id.Name, s.Store.Now(), hb.Load.CPUPercent)
 	resp := api.HeartbeatResponse{}
 	active, err := s.Store.Jobs(store.JobFilter{Device: id.Name, States: []api.JobState{api.JobRunning}})
 	if err != nil {
@@ -175,4 +178,43 @@ func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
 		s.Log.Error("record lease toolbox", "job", j.ID, "err", err)
 	}
 	return api.Lease{Job: j.Job, LeaseGen: j.LeaseGen, Toolbox: tb, Secrets: secrets}, true
+}
+
+// load serves the CPU load of the last minutes, one mean per minute and device.
+func (s *Server) load(w http.ResponseWriter, r *http.Request) {
+	minutes := 60
+	if v := r.URL.Query().Get("minutes"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 60 {
+			writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "minutes must be from 1 to 60")
+			return
+		}
+		minutes = n
+	}
+	writeJSON(w, http.StatusOK, api.LoadHistory{Minutes: minutes, Devices: s.Load.Points(minutes, s.Store.Now())})
+}
+
+// setAppearance changes the color the apps show for a device.
+func (s *Server) setAppearance(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req api.Appearance
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !api.ValidColor(req.Color) {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "color must be one of "+strings.Join(api.DeviceColors, ", "))
+		return
+	}
+	if err := s.Store.SetColor(name, req.Color); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	_ = s.Store.Audit(identity(r).Name, "appearance", name, req.Color)
+	s.deviceChanged(name)
+	d, err := s.Store.Device(name)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }

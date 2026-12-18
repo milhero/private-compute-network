@@ -196,8 +196,10 @@ type Device struct {
 	Roles []Role `json:"roles"`
 	// Projects, when set, limits the device to these projects: it runs and submits only their
 	// jobs and receives only their secrets. Set at enrollment, not by the device.
-	Projects []string  `json:"projects,omitempty"`
-	Tags     []string  `json:"tags,omitempty"`
+	Projects []string `json:"projects,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	// Color is the device's color in the apps, one of DeviceColors.
+	Color    string    `json:"color,omitempty"`
 	OS       string    `json:"os,omitempty"`
 	Arch     string    `json:"arch,omitempty"`
 	Runtime  string    `json:"runtime,omitempty"`
