@@ -12,7 +12,7 @@ struct PCNMenuBarApp: App {
 
     init() {
         let backend = AppLaunch.makeBackend()
-        let settings = SettingsStore()
+        let settings = SettingsStore.shared
         let model = NetworkModel(backend: backend)
         let notifier = JobNotifier(settings: settings)
         let loginItem = LoginItem()
@@ -29,42 +29,78 @@ struct PCNMenuBarApp: App {
         }
         Task.detached(priority: .utility) { await reporter.run() }
 
+        MainWindowController.shared.content = {
+            AnyView(Self.environment(MainWindow(), model: model, notifier: notifier, loginItem: loginItem, settings: settings))
+        }
+
         if AppLaunch.showsPreviewWindow {
             DispatchQueue.main.async {
-                PreviewPanel.show(Self.content(model: model, notifier: notifier, loginItem: loginItem, settings: settings))
+                PreviewPanel.show(Self.environment(MenuContentView(isMock: AppLaunch.isMock),
+                                                   model: model, notifier: notifier, loginItem: loginItem, settings: settings))
             }
         }
     }
 
     var body: some Scene {
-        MenuBarExtra(settings.texts[.appName], systemImage: model.menuBarState.symbolName) {
-            Self.content(model: model, notifier: notifier, loginItem: loginItem, settings: settings)
+        MenuBarExtra(isInserted: menuBarIcon) {
+            Self.environment(MenuContentView(isMock: AppLaunch.isMock),
+                             model: model, notifier: notifier, loginItem: loginItem, settings: settings)
+        } label: {
+            MenuBarIcon(state: model.menuBarState,
+                        label: settings.texts.format(.toolTip, settings.texts.headerTitle(connection: model.connection, state: model.menuBarState)))
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            Self.environment(SettingsView(), model: model, notifier: notifier, loginItem: loginItem, settings: settings)
+        }
     }
 
-    private static func content(model: NetworkModel, notifier: JobNotifier, loginItem: LoginItem, settings: SettingsStore) -> some View {
-        MenuContentView(isMock: AppLaunch.isMock)
+    /// The menu bar icon follows the setting; removing it (⌘-drag out of the menu bar) turns
+    /// the Dock icon on when that was off.
+    private var menuBarIcon: Binding<Bool> {
+        Binding(get: { settings.settings.showInMenuBar }, set: { settings.setIcon(.menuBar, on: $0) })
+    }
+
+    private static func environment(_ view: some View, model: NetworkModel, notifier: JobNotifier,
+                                    loginItem: LoginItem, settings: SettingsStore) -> some View {
+        view
             .environment(model)
             .environment(notifier)
             .environment(loginItem)
             .environment(settings)
-            .modifier(TextsFromSettings(settings: settings))
+            .modifier(LookFromSettings(settings: settings))
     }
 }
 
-/// Hands the texts of the chosen language to every view, and new ones when the language changes.
-private struct TextsFromSettings: ViewModifier {
+/// Hands the texts of the chosen language and the chosen accent to every view, and new ones
+/// when the settings change.
+private struct LookFromSettings: ViewModifier {
     let settings: SettingsStore
 
     func body(content: Content) -> some View {
-        content.environment(\.texts, settings.texts)
+        let accent = Palette.accent(settings.settings.accent)
+        content
+            .environment(\.texts, settings.texts)
+            .environment(\.accent, accent)
+            .tint(accent)
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // The bundle's LSUIElement already hides the Dock icon; this covers `swift run`.
-        NSApp.setActivationPolicy(.accessory)
+        // The bundle starts without a Dock icon (LSUIElement); show one if the user chose that.
+        let settings = SettingsStore.shared.settings
+        AppVisibility.apply(settings)
+        // Without a menu bar icon the window is the only way in, so it opens at launch.
+        if !settings.showInMenuBar { MainWindowController.shared.show() }
+    }
+
+    /// Opening the app again (Finder, Spotlight, the Dock) shows the window.
+    @MainActor
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { MainWindowController.shared.show() }
+        return false
     }
 }

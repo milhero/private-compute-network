@@ -30,6 +30,7 @@ struct DevicesSection: View {
 
 private struct DeviceRow: View {
     @Environment(\.texts) private var texts
+    @Environment(\.accent) private var accent
     let device: Device
     let isThisMac: Bool
     let jobs: [Job]
@@ -55,7 +56,7 @@ private struct DeviceRow: View {
                     }
                 }
                 HStack(spacing: 5) {
-                    StateDot(color: Palette.color(for: activity))
+                    StateDot(color: Palette.color(for: activity, accent: accent))
                     Text(texts.deviceStatus(device, jobs: jobs, now: .now))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -73,7 +74,7 @@ private struct DeviceRow: View {
                         .monospacedDigit()
                     LoadBar(
                         fraction: device.load.cpuPercent / 100,
-                        color: activity == .computing ? Palette.computing : Color.secondary.opacity(0.7)
+                        color: activity == .computing ? accent : Palette.tertiaryText
                     )
                 }
                 .accessibilityLabel(Text(texts.cpuLabel(device)))

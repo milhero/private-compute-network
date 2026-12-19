@@ -81,3 +81,25 @@ struct MenuBarStateTests {
         #expect(Backoff.delay(attempt: -1) == 1)
     }
 }
+
+@Suite("The menu bar icon")
+struct MenuBarIconTests {
+    /// Hollow when ready, filled while computing, faded while not taking jobs, "!" on a problem.
+    @Test func everyStateHasItsImage() {
+        #expect(MenuBarState.idle.iconName == "idle")
+        #expect(MenuBarState.computing.iconName == "computing")
+        #expect(MenuBarState.paused.iconName == "dimmed")
+        #expect(MenuBarState.blocked.iconName == "dimmed")
+        #expect(MenuBarState.hubUnreachable.iconName == "problem")
+        #expect(MenuBarState.agentNotRunning.iconName == "problem")
+    }
+
+    @Test func everyImageIsInTheResources() throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/MenuBar").standardized
+        for state in MenuBarState.allCases {
+            for suffix in ["", "@2x"] {
+                #expect(FileManager.default.fileExists(atPath: folder.appending(path: "\(state.iconName)\(suffix).png").path(percentEncoded: false)))
+            }
+        }
+    }
+}

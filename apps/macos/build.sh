@@ -34,13 +34,16 @@ cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
 cp "$ROOT/Resources/Localizable.xcstrings" "$APP/Contents/Resources/Localizable.xcstrings"
 xcrun xcstringstool compile "$ROOT/Resources/Localizable.xcstrings" --output-directory "$APP/Contents/Resources"
 
+# Template images for the menu bar icon, one per state.
+cp -R "$ROOT/Resources/MenuBar" "$APP/Contents/Resources/MenuBar"
+
 ICON_KEY=""
 if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
     cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
     ICON_KEY="<key>CFBundleIconFile</key><string>AppIcon</string>"
 fi
 
-# LSUIElement keeps the app out of the Dock and the app switcher: it lives in the menu bar only.
+# LSUIElement starts the app without a Dock icon; it shows one when the user chose that in its settings.
 # NSAllowsLocalNetworking lets it use plain HTTP to the agent on 127.0.0.1.
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

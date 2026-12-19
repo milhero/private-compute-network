@@ -13,6 +13,7 @@ final class SettingsStore {
         didSet {
             guard settings != oldValue else { return }
             save()
+            if settings.showInDock != oldValue.showInDock { AppVisibility.apply(settings) }
             if settings.language != oldValue.language || settings.formats != oldValue.formats {
                 texts = AppTexts.make(language: settings.language, formats: settings.formats)
             }
@@ -22,6 +23,9 @@ final class SettingsStore {
     /// The words and formats of the chosen language.
     private(set) var texts: Texts
 
+    /// The one store of the app; the app delegate needs it before any view exists.
+    static let shared = SettingsStore()
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let stored = AppSettings.keys.reduce(into: [String: Any]()) { values, key in
@@ -30,6 +34,14 @@ final class SettingsStore {
         let settings = AppSettings.load(stored)
         self.settings = settings
         texts = AppTexts.make(language: settings.language, formats: settings.formats)
+    }
+
+    /// Shows or hides the menu bar or Dock icon; turning off the last one turns the other on.
+    func setIcon(_ icon: AppSettings.Icon, on: Bool) {
+        var s = settings
+        if icon == .menuBar { s.showInMenuBar = on } else { s.showInDock = on }
+        (s.showInMenuBar, s.showInDock) = AppSettings.visibility(menuBar: s.showInMenuBar, dock: s.showInDock, changed: icon)
+        settings = s
     }
 
     private func save() {

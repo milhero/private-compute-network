@@ -2,46 +2,91 @@ import AppKit
 import PCNKit
 import SwiftUI
 
-/// The few colours the app uses: one per state, everything else is neutral.
+/// The app's colours, every one taken from `Tokens` in its light and dark value; no colour is
+/// written anywhere else. Colour only says a state: done and ready green, failed red, waiting
+/// or blocked orange, paused gray, computing in the accent the user chose.
 enum Palette {
-    static let idle = Color.secondary
-    static let computing = Color(nsColor: .systemBlue)
-    static let paused = adaptive(dark: NSColor(srgbRed: 1.00, green: 0.75, blue: 0.27, alpha: 1),
-                                 light: NSColor(srgbRed: 0.85, green: 0.58, blue: 0.05, alpha: 1))
-    static let blocked = Color(nsColor: .systemOrange)
-    static let offline = adaptive(dark: NSColor(srgbRed: 0.86, green: 0.42, blue: 0.40, alpha: 1),
-                                  light: NSColor(srgbRed: 0.76, green: 0.30, blue: 0.28, alpha: 1))
+    static let background = pair(Tokens.Light.background, Tokens.Dark.background)
+    static let sidebar = pair(Tokens.Light.sidebar, Tokens.Dark.sidebar)
+    static let card = pair(Tokens.Light.card, Tokens.Dark.card)
+    static let selection = pair(Tokens.Light.selection, Tokens.Dark.selection)
+    static let hover = pair(Tokens.Light.hover, Tokens.Dark.hover)
+    static let line = pair(Tokens.Light.line, Tokens.Dark.line)
+    static let text = pair(Tokens.Light.text, Tokens.Dark.text)
+    static let secondaryText = pair(Tokens.Light.textSecondary, Tokens.Dark.textSecondary)
+    static let tertiaryText = pair(Tokens.Light.textTertiary, Tokens.Dark.textTertiary)
+    static let success = pair(Tokens.Light.success, Tokens.Dark.success)
+    static let failure = pair(Tokens.Light.failure, Tokens.Dark.failure)
+    static let waiting = pair(Tokens.Light.waiting, Tokens.Dark.waiting)
+    static let paused = pair(Tokens.Light.paused, Tokens.Dark.paused)
 
-    static func color(for state: MenuBarState) -> Color {
+    /// One of `Tokens.accentNames`; an unknown name gives blue.
+    static func accent(_ name: String) -> Color {
+        let name = Tokens.Light.accents[name] == nil ? AppSettings.defaultAccent : name
+        return pair(Tokens.Light.accents[name]!, Tokens.Dark.accents[name]!)
+    }
+
+    /// A device's colour by the name the hub gave it; before it gave one, a colour chosen by the
+    /// device name, so the device looks the same on every start (as in the Windows app).
+    static func device(_ colorName: String?, device: String) -> Color {
+        let name = colorName.flatMap { Tokens.Light.devices[$0] == nil ? nil : $0 } ?? stableDeviceColor(device)
+        return pair(Tokens.Light.devices[name]!, Tokens.Dark.devices[name]!)
+    }
+
+    static func stableDeviceColor(_ device: String) -> String {
+        Tokens.deviceNames[device.unicodeScalars.reduce(0) { $0 + Int($1.value) } % Tokens.deviceNames.count]
+    }
+
+    static func color(for state: MenuBarState, accent: Color) -> Color {
         switch state {
-        case .idle: idle
-        case .computing: computing
+        case .computing: accent
         case .paused: paused
-        case .blocked: blocked
-        case .hubUnreachable, .agentNotRunning: offline
+        case .blocked: waiting
+        case .hubUnreachable, .agentNotRunning: failure
+        case .idle: success
         }
     }
 
-    static func color(for activity: DeviceActivity) -> Color {
+    static func color(for activity: DeviceActivity, accent: Color) -> Color {
         switch activity {
-        case .idle: idle
-        case .computing: computing
+        case .computing: accent
+        case .idle: success
         case .paused: paused
-        case .blocked: blocked
-        case .offline: offline
+        case .blocked: waiting
+        case .offline: failure
         }
     }
 
-    private static func adaptive(dark: NSColor, light: NSColor) -> Color {
+    static func color(for state: JobState, accent: Color) -> Color {
+        switch state {
+        case .succeeded: success
+        case .failed, .timedOut, .lost: failure
+        case .queued: waiting
+        case .running, .assigned: accent
+        default: paused
+        }
+    }
+
+    /// A colour from its two token values, switching with the appearance it is drawn in.
+    static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            argb(appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light)
         })
+    }
+
+    private static func argb(_ value: UInt32) -> NSColor {
+        func part(_ shift: UInt32) -> CGFloat { CGFloat((value >> shift) & 0xFF) / 255 }
+        return NSColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: part(24))
     }
 }
 
+extension EnvironmentValues {
+    /// The accent the user chose, for what is computing and for selections.
+    @Entry var accent: Color = Palette.accent(AppSettings.defaultAccent)
+}
+
 extension MenuBarState {
-    /// Template SF Symbols for the menu bar: one family for normal operation,
-    /// distinct shapes for states that need attention.
+    /// The symbol in the header of the menu bar view.
     var symbolName: String {
         switch self {
         case .idle: "point.3.connected.trianglepath.dotted"

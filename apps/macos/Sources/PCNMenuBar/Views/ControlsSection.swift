@@ -25,7 +25,7 @@ struct ControlsSection: View {
                     if let hint = pauseHint {
                         Text(hint)
                             .font(.system(size: 11))
-                            .foregroundStyle(model.pauseRequest == .failed ? AnyShapeStyle(Palette.blocked) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(model.pauseRequest == .failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(.secondary))
                     }
                 }
                 Spacer()

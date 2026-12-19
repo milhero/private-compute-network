@@ -3105,6 +3105,22 @@
         }
       }
     },
+    "Mac_SettingsEllipsis": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings…"
+          }
+        }
+      }
+    },
     "Mac_ShowInDock": {
       "localizations": {
         "de": {

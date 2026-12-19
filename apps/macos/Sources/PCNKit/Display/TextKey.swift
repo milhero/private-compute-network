@@ -197,6 +197,7 @@ public enum TextKey: String, Sendable, CaseIterable {
     case macLoginNeedsApproval = "Mac_LoginNeedsApproval"
     case macLoginOnlyInApp = "Mac_LoginOnlyInApp"
     case macOpenWindow = "Mac_OpenWindow"
+    case macSettingsEllipsis = "Mac_SettingsEllipsis"
     case macShowInDock = "Mac_ShowInDock"
     case macShowInMenuBar = "Mac_ShowInMenuBar"
     case manageDevices = "ManageDevices"

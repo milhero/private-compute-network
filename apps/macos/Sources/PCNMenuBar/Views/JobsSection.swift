@@ -50,6 +50,7 @@ struct JobsSection: View {
 
 private struct RunningJobRow: View {
     @Environment(\.texts) private var texts
+    @Environment(\.accent) private var accent
     let job: Job
     let now: Date
 
@@ -65,7 +66,7 @@ private struct RunningJobRow: View {
 
     private var row: some View {
         HStack(spacing: 10) {
-            RowIcon(systemName: JobKind.symbol(job.spec.kind), tint: Palette.computing)
+            RowIcon(systemName: JobKind.symbol(job.spec.kind), tint: accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Texts.jobTitle(job))
                     .font(.system(size: 13))

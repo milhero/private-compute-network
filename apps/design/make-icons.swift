@@ -9,7 +9,9 @@
 //   apps/windows/PCN.Tray/Assets/Tray/<state>-<taskbar>.ico, with state idle, paused, blocked,
 //     error or computing-<accent>, and taskbar light or dark (the color of the taskbar it sits on)
 //   apps/macos/Resources/AppIcon.icns
-//   apps/macos/Resources/MenuBar/<idle|computing>[@2x].png, template images (only alpha counts)
+//   apps/macos/Resources/MenuBar/<idle|computing|dimmed|problem>[@2x].png, template images (only
+//     alpha counts): hollow when ready, filled while computing, the hollow one faded while paused
+//     or not taking jobs, and a screen with "!" when the hub or the agent cannot be reached
 import AppKit
 
 let root = URL(filePath: FileManager.default.currentDirectoryPath)
@@ -147,7 +149,25 @@ try iconutil.run()
 iconutil.waitUntilExit()
 print("wrote /apps/macos/Resources/AppIcon.icns")
 
-for (state, svg) in [("idle", fill(hollow, ["fg": "#000000"])), ("computing", fill(filled, ["fg": "#000000", "screen": "#000000"]))] {
-    try write(png(render(svg, pixels: 18)), macResources.appending(path: "MenuBar/\(state).png"))
-    try write(png(render(svg, pixels: 36)), macResources.appending(path: "MenuBar/\(state)@2x.png"))
+/// The same bitmap with every pixel's alpha scaled, for the faded menu bar icon.
+func faded(_ rep: NSBitmapImageRep, _ share: Double) -> NSBitmapImageRep {
+    let p = rep.bitmapData!
+    for i in stride(from: 0, to: rep.bytesPerRow * rep.pixelsHigh, by: 4) {
+        // Premultiplied: colour and alpha scale together.
+        for c in 0..<4 { p[i + c] = UInt8((Double(p[i + c]) * share).rounded()) }
+    }
+    return rep
+}
+
+let problem = try template("small-problem.svg")
+let menuBar: [(String, String, Double)] = [
+    ("idle", fill(hollow, ["fg": "#000000"]), 1),
+    // In one ink the frame is drawn without its hole, so no hairline shows where frame and screen meet.
+    ("computing", fill(filled, ["fg": "#000000", "screen": "#000000"]).replacingOccurrences(of: "M4.75 5v4h6.5V5z", with: ""), 1),
+    ("dimmed", fill(hollow, ["fg": "#000000"]), 0.45),
+    ("problem", fill(problem, ["fg": "#000000"]), 1),
+]
+for (state, svg, share) in menuBar {
+    try write(png(faded(render(svg, pixels: 18), share)), macResources.appending(path: "MenuBar/\(state).png"))
+    try write(png(faded(render(svg, pixels: 36), share)), macResources.appending(path: "MenuBar/\(state)@2x.png"))
 }
