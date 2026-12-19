@@ -29,6 +29,7 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | GET | `/v1/surface` | client, observer, operator | `SurfaceReport`, the last attack surface check ([surface.md](surface.md)) |
 | GET | `/v1/stats?from=&to=&bucket=&tz=&group=` | client, observer, operator | `Stats`: finished jobs per hour or day and per device or project, with totals and the time saved against the devices tagged `stats.baseline_tag` (see below) |
 | GET | `/v1/load?minutes=` | client, observer, operator | `LoadHistory`: per device the mean CPU load of each minute, 1 to 60 minutes (default 60), from the hub's memory; a minute without heartbeats has no point |
+| GET | `/v1/devices/{name}/measurements?hours=` | client, observer, operator | `DeviceMeasurements`: what the device measured over the last hours (1 to 17520, default 24), by the minute up to 48 hours and by the hour beyond. `now` holds the last values by name, `points` is `[{"at": time, "values": {name: [samples, mean, highest]}}]`, `slowdown`, `influences` and `runs` are what the hub learned from past runs |
 | GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`, `surface.updated`) |
 
 Clients and operators see every job. Observers see every job without its command, environment and log. Agents and
