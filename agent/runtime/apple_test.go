@@ -37,6 +37,15 @@ func TestAppleRunArgs(t *testing.T) {
 	if !strings.Contains(def, "--cpus 1") || !strings.Contains(def, "--memory 1024M") {
 		t.Errorf("defaults: %s", def)
 	}
+	// The tool refuses less than 200 MiB, so a smaller limit (the isolation probe's) is raised.
+	small := strings.Join(AppleRunArgs(RunSpec{JobID: "j", Image: "i", Network: "n", Memory: 64 << 20}), " ")
+	if !strings.Contains(small, "--memory 200M") {
+		t.Errorf("small limit: %s", small)
+	}
+	svc := strings.Join(AppleServiceArgs(ServiceSpec{JobID: "j", Name: "db", Network: "n", Memory: 32 << 20}), " ")
+	if !strings.Contains(svc, "--memory 200M") {
+		t.Errorf("small service limit: %s", svc)
+	}
 }
 
 func TestAppleServiceArgs(t *testing.T) {

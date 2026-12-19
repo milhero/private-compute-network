@@ -151,7 +151,7 @@ func (a *Apple) openGate(ctx context.Context, jobID, network string) error {
 			return fmt.Errorf("pull gate image: %w", err)
 		}
 	}
-	args := []string{"run", "--detach", "--name", gateName(jobID), "--network", network, "--cpus", "1", "--memory", "256M"}
+	args := []string{"run", "--detach", "--name", gateName(jobID), "--network", network, "--cpus", "1", "--memory", appleMemory(appleMinMemory)}
 	args = append(args, labels(jobID)...)
 	args = append(args, a.GateImage, "sleep", "2147483647")
 	if err := a.CLI(ctx, nil, nil, args...); err != nil {
@@ -209,8 +209,13 @@ func nthSubnet6(pool netip.Prefix, n int) netip.Prefix {
 	return netip.PrefixFrom(netip.AddrFrom16(b), 64)
 }
 
-// appleMemory converts bytes to the tool's MiB notation, rounding up.
+// appleMinMemory is the least the tool gives a virtual machine; it refuses smaller limits.
+const appleMinMemory = 200 << 20
+
+// appleMemory converts bytes to the tool's MiB notation, rounding up, and raises a limit below
+// the tool's minimum to it.
 func appleMemory(b int64) string {
+	b = max(b, appleMinMemory)
 	return strconv.FormatInt((b+(1<<20)-1)>>20, 10) + "M"
 }
 
