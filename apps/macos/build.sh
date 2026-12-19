@@ -2,10 +2,15 @@
 # Builds the menu bar app in release mode, assembles a .app bundle and signs it
 # ad hoc ("Sign to Run Locally"). No Apple developer account or notarisation needed.
 #
-#   ./build.sh                      builds "build/Private Compute Network.app"
+#   ./build.sh                      builds "build.noindex/Private Compute Network.app"
+#   ./build.sh --install            builds, replaces the copy in /Applications and starts it
 #   BUNDLE_ID=com.example.pcn ./build.sh
-#   ./build.sh --open               builds and launches the app
+#   ./build.sh --open               builds and launches the app from the build folder
 #   ./build.sh --open --mock        builds and launches it with simulated data
+#
+# The build folder ends in .noindex, so Spotlight does not list the build next to the installed
+# app, and the build is removed from Launch Services: searching for the app always finds the copy
+# in /Applications.
 set -euo pipefail
 
 # Everything below can be overridden from the environment.
@@ -16,7 +21,9 @@ MIN_MACOS="26.0"
 EXECUTABLE="PCNMenuBar"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-OUT="${OUT:-$ROOT/build}"
+OUT="${OUT:-$ROOT/build.noindex}"
+INSTALL_DIR="${INSTALL_DIR:-/Applications}"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 APP="$OUT/$APP_NAME.app"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
 
@@ -78,11 +85,25 @@ echo "==> Signing ad hoc"
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 
+# Only the installed copy is meant to be found and started by name.
+"$LSREGISTER" -u "$APP" 2>/dev/null || true
+
 echo "==> Done: $APP"
 
-if [[ "${1:-}" == "--open" ]]; then
+case "${1:-}" in
+--open)
     shift
     # Quit a running copy first, so the fresh build is the one in the menu bar.
     pkill -x "$EXECUTABLE" 2>/dev/null || true
     open "$APP" --args "$@"
-fi
+    ;;
+--install)
+    TARGET="$INSTALL_DIR/$APP_NAME.app"
+    echo "==> Installing to $TARGET"
+    pkill -x "$EXECUTABLE" 2>/dev/null || true
+    rm -rf "$TARGET"
+    ditto "$APP" "$TARGET"
+    "$LSREGISTER" -f "$TARGET" 2>/dev/null || true
+    open "$TARGET"
+    ;;
+esac

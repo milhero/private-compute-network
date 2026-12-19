@@ -58,8 +58,9 @@ There are no third-party dependencies.
 
 ```sh
 cd apps/macos
-./build.sh                  # builds "build/Private Compute Network.app"
-./build.sh --open           # builds and starts it
+./build.sh                  # builds "build.noindex/Private Compute Network.app"
+./build.sh --install        # builds, replaces the copy in /Applications and starts it
+./build.sh --open           # builds and starts it from the build folder
 ./build.sh --open --mock    # builds and starts it with simulated data
 ```
 
@@ -83,9 +84,10 @@ It reads these settings from the environment:
 
 Example: `BUNDLE_ID=com.example.pcn ./build.sh`.
 
-To keep the app, drag it from `build/` into `/Applications` before you turn on
-"Open at login". Login items point to the app where it was when you turned
-them on.
+Install with `./build.sh --install` before you turn on "Open at login". Login
+items point to the app where it was when you turned them on, and the build
+folder is not found by Spotlight, so searching for the app opens the installed
+copy.
 
 ### Tests
 
@@ -137,7 +139,7 @@ To check other situations, pass `--mock-scenario=<name>` or set
 | `empty` | only this Mac, and no jobs at all |
 
 ```sh
-open "build/Private Compute Network.app" --args --mock-scenario=hub-down
+open "build.noindex/Private Compute Network.app" --args --mock-scenario=hub-down
 ```
 
 Two more arguments help to look at one place without clicking, with the mock
