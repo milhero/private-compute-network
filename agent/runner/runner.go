@@ -242,6 +242,9 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	env["PCN_PROJECT"] = spec.Project
 	env["PCN_JOB"] = spec.Name
 	env["PCN_ATTEMPT"] = fmt.Sprint(job.Attempt)
+	if c := spec.Resources.CPUs; c > 0 {
+		env["PCN_CPUS"] = fmt.Sprint(max(1, int(c)))
+	}
 	if spec.Shards > 1 {
 		env["PCN_SHARD"] = fmt.Sprint(spec.Shard)
 		env["PCN_SHARDS"] = fmt.Sprint(spec.Shards)

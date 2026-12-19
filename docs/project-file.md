@@ -60,6 +60,8 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
   virtual machine.
 - `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT`; for a job split into
   parts also `PCN_SHARD` (1 to N) and `PCN_SHARDS` (N).
+- `PCN_CPUS`: the whole cores the job may use. Programs that count the cores themselves see those of
+  the device and start too many workers; `vitest run --maxWorkers=$PCN_CPUS` starts as many as fit.
 
 The job runs as an unprivileged user without any capabilities and cannot reach the device, the home
 network, private address ranges or other jobs. With `network: none` it cannot reach anything. Helper
