@@ -225,6 +225,12 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     /// <summary>Why a page could not load, in words for the person in front of it.</summary>
     public string LoadProblem(Exception error) => error switch
     {
+        // The hub's own refusals, passed on by the agent, say what was wrong in their code.
+        BackendException { Code: "not_wakeable" } => this[TextKeys.LoadNotWakeable],
+        BackendException { Code: "busy" } => this[TextKeys.LoadBusy],
+        BackendException { Code: "forbidden" } => this[TextKeys.LoadForbidden],
+        BackendException { Code: "not_found" } => this[TextKeys.LoadNotFound],
+        BackendException { Code: "conflict" } => this[TextKeys.LoadConflict],
         BackendException { Kind: BackendErrorKind.HubUnreachable } => this[TextKeys.LoadHubUnreachable],
         BackendException { Kind: BackendErrorKind.AgentUnreachable or BackendErrorKind.NotConfigured } => this[TextKeys.LoadAgentUnreachable],
         BackendException { Kind: BackendErrorKind.Unauthorized } => this[TextKeys.LoadUnauthorized],

@@ -244,3 +244,36 @@ public class DocumentedReasonTests
         }
     }
 }
+
+/// <summary>What the hub says when it refuses a change, in words instead of a status number.</summary>
+public class ErrorCodeTests
+{
+    private static Texts For(string language) => new(new ReswStrings(language), CultureInfo.GetCultureInfo(language));
+
+    private static BackendException Error(int status, string code) =>
+        BackendException.FromStatus(status, Encoding.UTF8.GetBytes($$"""{"code":"{{code}}","message":"anything"}"""));
+
+    [Theory]
+    [InlineData("en-US", 409, "not_wakeable", "No Wake-on-LAN address is known for this device.")]
+    [InlineData("de-DE", 409, "not_wakeable", "Für dieses Gerät ist keine Wake-on-LAN-Adresse bekannt.")]
+    [InlineData("en-US", 409, "busy", "Not while a job is running; try again when it's done.")]
+    [InlineData("de-DE", 409, "busy", "Nicht, während ein Job läuft; bitte danach noch einmal versuchen.")]
+    [InlineData("en-US", 403, "forbidden", "This PC isn't allowed to do that.")]
+    [InlineData("de-DE", 403, "forbidden", "Das darf dieser PC nicht.")]
+    [InlineData("en-US", 404, "not_found", "It's no longer there.")]
+    [InlineData("de-DE", 404, "not_found", "Das gibt es nicht mehr.")]
+    [InlineData("en-US", 409, "conflict", "That isn't possible right now.")]
+    [InlineData("de-DE", 409, "conflict", "Das geht gerade nicht.")]
+    public void KnownCodesAreToldInWords(string language, int status, string code, string expected) =>
+        Assert.Equal(expected, For(language).LoadProblem(Error(status, code)));
+
+    [Fact]
+    public void ARefusedWakeSaysWhy() =>
+        Assert.Equal("Not saved: No Wake-on-LAN address is known for this device.",
+            For("en-US").SettingRefused(Error(409, "not_wakeable"), "auto"));
+
+    [Fact]
+    public void AMissingRouteStillMeansAnOlderAgent() =>
+        Assert.Equal("This agent version can't do this yet.",
+            For("en-US").LoadProblem(BackendException.FromStatus(404, "404 page not found\n"u8.ToArray())));
+}

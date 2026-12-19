@@ -982,4 +982,19 @@
   <data name="ResumeDevice_Failed" xml:space="preserve">
     <value>{0} could not be resumed: {1}</value>
   </data>
+  <data name="Load_NotWakeable" xml:space="preserve">
+    <value>No Wake-on-LAN address is known for this device.</value>
+  </data>
+  <data name="Load_Busy" xml:space="preserve">
+    <value>Not while a job is running; try again when it's done.</value>
+  </data>
+  <data name="Load_Forbidden" xml:space="preserve">
+    <value>This PC isn't allowed to do that.</value>
+  </data>
+  <data name="Load_NotFound" xml:space="preserve">
+    <value>It's no longer there.</value>
+  </data>
+  <data name="Load_Conflict" xml:space="preserve">
+    <value>That isn't possible right now.</value>
+  </data>
 </root>

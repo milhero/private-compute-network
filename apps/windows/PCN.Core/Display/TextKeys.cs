@@ -349,4 +349,9 @@ public static class TextKeys
     public const string ProjectsNewest = "Projects_Newest";
     public const string PauseDeviceFailed = "PauseDevice_Failed";
     public const string ResumeDeviceFailed = "ResumeDevice_Failed";
+    public const string LoadNotWakeable = "Load_NotWakeable";
+    public const string LoadBusy = "Load_Busy";
+    public const string LoadForbidden = "Load_Forbidden";
+    public const string LoadNotFound = "Load_NotFound";
+    public const string LoadConflict = "Load_Conflict";
 }

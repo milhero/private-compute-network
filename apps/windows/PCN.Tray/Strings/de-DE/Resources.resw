@@ -982,4 +982,19 @@
   <data name="ResumeDevice_Failed" xml:space="preserve">
     <value>{0} ließ sich nicht fortsetzen: {1}</value>
   </data>
+  <data name="Load_NotWakeable" xml:space="preserve">
+    <value>Für dieses Gerät ist keine Wake-on-LAN-Adresse bekannt.</value>
+  </data>
+  <data name="Load_Busy" xml:space="preserve">
+    <value>Nicht, während ein Job läuft; bitte danach noch einmal versuchen.</value>
+  </data>
+  <data name="Load_Forbidden" xml:space="preserve">
+    <value>Das darf dieser PC nicht.</value>
+  </data>
+  <data name="Load_NotFound" xml:space="preserve">
+    <value>Das gibt es nicht mehr.</value>
+  </data>
+  <data name="Load_Conflict" xml:space="preserve">
+    <value>Das geht gerade nicht.</value>
+  </data>
 </root>
