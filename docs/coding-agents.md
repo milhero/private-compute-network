@@ -1,18 +1,29 @@
 # pcn for coding agents
 
 `pcn mcp` serves the pcn tools over MCP (stdio), so a coding agent can run tests, builds and renders
-on the network instead of on the machine it works on. Register it once per machine:
+on the network instead of on the machine it works on. Set it up once per machine, on every machine
+with the `pcn` command and a certificate:
 
 ```bash
-claude mcp add --scope user pcn -- pcn mcp
+pcn mcp install
 ```
+
+This registers the server with Claude Code for the user (`claude mcp add --scope user pcn -- pcn
+mcp`, also used by the desktop app) and writes a short block into the user's own `~/.claude/CLAUDE.md`,
+between `<!-- pcn ... -->` markers; running it again replaces only that block. Every session on the
+machine then knows pcn, in every project, without a note per repository.
+
+The server introduces itself to the client: title, the logo for light and dark themes, and
+instructions that say when to use pcn, what the exit codes mean, and what a minimal `.pcn.yml` looks
+like, so the agent can offer one in a project that has none. Read-only tools are marked as such;
+`pcn_cancel` is marked destructive.
 
 Tools: `pcn_devices`, `pcn_estimate`, `pcn_run`, `pcn_jobs`, `pcn_job`, `pcn_logs`, `pcn_cancel`.
 
-## Block for a project's CLAUDE.md
+## Block for a project's CLAUDE.md (optional)
 
-Every project with a `.pcn.yml` gets this block in its `CLAUDE.md`, so the agent knows that pcn
-exists and when to use it. Replace the job names with the project's own.
+A project may still name its own jobs in its `CLAUDE.md`, for agents on machines without the server
+or for details the general note cannot know. Replace the job names with the project's own.
 
 ```markdown
 ## Tests, builds and renders: pcn

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"embed"
+	"encoding/base64"
 	"errors"
 	"io"
 	"strings"
@@ -19,14 +21,68 @@ import (
 const preferPCN = "Prefer this over running test suites, builds or video renders directly on the VPS: " +
 	"the job runs on an idle machine at home and the server stays free for the live apps."
 
+// mcpInstructions reach every coding session that has the server registered,
+// so no project needs its own note to know that pcn exists.
+const mcpInstructions = `pcn (Private Compute Network) runs tests, builds and video renders as jobs on the user's own machines, for example a desktop PC, a laptop and a server. The hub picks the device that finishes first. Each job runs in a fresh container that may reach the internet but nothing on the home network.
+
+When to use it:
+- A project with a .pcn.yml at its repository root declares its jobs there. Run full test suites, builds and renders with pcn_run (wait: true returns the exit code and the end of the log) instead of on this machine. Single quick tests while editing may still run locally.
+- pcn_estimate shows where a job would run and how long it takes. pcn_devices shows which machines are online and busy.
+- Exit codes are the job's own; 124 means timeout, 125 a pcn problem, 130 cancelled. Files listed under outputs in .pcn.yml come back into the project folder, also after a failure.
+- Deploy steps that need production credentials stay on the server (locality: vps-only); builds can run anywhere, and the hub signs their results.
+
+A project with no .pcn.yml: when its test suite or build takes more than a minute, offer to add one. Minimal form:
+
+version: 1
+jobs:
+  test:
+    toolbox: node          # base, node or python
+    run: |
+      npm ci
+      npm test
+    cache: [npm]           # pnpm, npm, pip, uv, go, maven, gradle, playwright
+    outputs:
+      reports: [reports]
+
+Unknown keys are rejected. Never write secret values into it: name them under secrets and let the user store them with pcn secret set <project> <NAME>.`
+
+//go:embed icons/app-light.svg icons/app-dark.svg
+var mcpIconFiles embed.FS
+
+func mcpIcons() []mcp.Icon {
+	var icons []mcp.Icon
+	for _, theme := range []mcp.IconTheme{"light", "dark"} {
+		b, err := mcpIconFiles.ReadFile("icons/app-" + string(theme) + ".svg")
+		if err != nil {
+			continue
+		}
+		icons = append(icons, mcp.Icon{
+			Source:   "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(b),
+			MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: theme,
+		})
+	}
+	return icons
+}
+
+func readOnly(title string) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: true}
+}
+
+func changes(title string, destructive bool) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{Title: title, DestructiveHint: &destructive}
+}
+
 func (a *App) mcpCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the pcn tools to coding agents over MCP (stdio)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.mcpServer().Run(cmd.Context(), &mcp.StdioTransport{})
 		},
 	}
+	cmd.AddCommand(a.mcpInstallCmd())
+	return cmd
 }
 
 type noArgs struct{}
@@ -100,9 +156,13 @@ func tail(s string, n int) string {
 }
 
 func (a *App) mcpServer() *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "pcn", Version: version.Version}, nil)
+	s := mcp.NewServer(&mcp.Implementation{
+		Name: "pcn", Title: "Private Compute Network", Version: version.Version,
+		Description: "Runs tests, builds and renders on the machine that finishes first.",
+		Icons:       mcpIcons(),
+	}, &mcp.ServerOptions{Instructions: mcpInstructions})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_devices", Description: "List the machines of the Private Compute Network with their state, load and running jobs."},
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_devices", Annotations: readOnly("Devices"), Description: "List the machines of the Private Compute Network with their state, load and running jobs."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, any, error) {
 			c, err := a.client()
 			if err != nil {
@@ -112,7 +172,7 @@ func (a *App) mcpServer() *mcp.Server {
 			return nil, d, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_jobs", Description: "List recent jobs, newest first."},
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_jobs", Annotations: readOnly("Recent jobs"), Description: "List recent jobs, newest first."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in jobsArgs) (*mcp.CallToolResult, any, error) {
 			c, err := a.client()
 			if err != nil {
@@ -131,7 +191,7 @@ func (a *App) mcpServer() *mcp.Server {
 			return nil, jobs, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_estimate", Description: "Forecast for a job from the project's .pcn.yml: for every device the expected time until done, " +
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_estimate", Annotations: readOnly("Estimate a job"), Description: "Forecast for a job from the project's .pcn.yml: for every device the expected time until done, " +
 		"its range and confidence, or why the device is left out. Use it before pcn_run to see where and how fast a job would run."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in estimateArgs) (*mcp.CallToolResult, any, error) {
 			if in.Dir == "" || in.Job == "" {
@@ -141,7 +201,7 @@ func (a *App) mcpServer() *mcp.Server {
 			return nil, est, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_run", Description: "Run a job from the project's .pcn.yml (tests, build or video render) on the network. " + preferPCN +
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_run", Annotations: changes("Run a job", false), Description: "Run a job from the project's .pcn.yml (tests, build or video render) on the network. " + preferPCN +
 		" With wait the call returns when the job is done, with its exit code and the end of the log; without wait it returns the queued job, then use pcn_job and pcn_logs."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runArgs) (*mcp.CallToolResult, any, error) {
 			if in.Dir == "" || in.Job == "" {
@@ -177,7 +237,7 @@ func (a *App) mcpServer() *mcp.Server {
 			return nil, res, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_job", Description: "Show the state of one job."},
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_job", Annotations: readOnly("Job state"), Description: "Show the state of one job."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in idArgs) (*mcp.CallToolResult, any, error) {
 			c, err := a.client()
 			if err != nil {
@@ -187,7 +247,7 @@ func (a *App) mcpServer() *mcp.Server {
 			return nil, j, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_logs", Description: "Return the last lines of a job's log."},
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_logs", Annotations: readOnly("Job log"), Description: "Return the last lines of a job's log."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in logsArgs) (*mcp.CallToolResult, logsResult, error) {
 			c, err := a.client()
 			if err != nil {
@@ -202,7 +262,7 @@ func (a *App) mcpServer() *mcp.Server {
 			return nil, logsResult{Log: tail(string(b), in.Lines)}, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_cancel", Description: "Cancel a queued or running job."},
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_cancel", Annotations: changes("Cancel a job", true), Description: "Cancel a queued or running job."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in idArgs) (*mcp.CallToolResult, any, error) {
 			c, err := a.client()
 			if err != nil {
