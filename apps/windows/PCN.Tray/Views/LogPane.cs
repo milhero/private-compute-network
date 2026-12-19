@@ -22,6 +22,7 @@ internal sealed class LogPane : Grid
     private readonly ScrollViewer scroller;
     private readonly LogBuffer buffer = new(MaxChars);
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer flush;
+    private readonly JobDetailsView details;
     private CancellationTokenSource? following;
 
     public LogPane(ViewContext ctx)
@@ -32,6 +33,7 @@ internal sealed class LogPane : Grid
         Background = p.Sidebar;
         BorderBrush = p.Line;
         BorderThickness = new Thickness(1, 0, 0, 0);
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
         RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
         RowDefinitions.Add(new RowDefinition { Height = Parts.Star });
         Visibility = Visibility.Collapsed;
@@ -55,6 +57,9 @@ internal sealed class LogPane : Grid
         close.Click += (_, _) => Hide();
         header.Children.Add(close);
         Children.Add(header);
+        // A finished job has no card any more; its comparison shows here, above the log.
+        details = new JobDetailsView(ctx) { Margin = new Thickness(16, 0, 16, 10) }.At(0, 1);
+        Children.Add(details);
 
         body = Parts.Mono("", 12, p.Text);
         body.MaxLines = 0;
@@ -67,7 +72,7 @@ internal sealed class LogPane : Grid
             Padding = new Thickness(16, 0, 16, 16),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        }.At(0, 1);
+        }.At(0, 2);
         Children.Add(scroller);
 
         // Pieces are collected and drawn a few times a second: a long log arrives in thousands of
@@ -90,6 +95,7 @@ internal sealed class LogPane : Grid
         JobId = job.Id;
         Visibility = Visibility.Visible;
         title.Text = string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LogTitle], Texts.JobTitle(job));
+        details.Show(job, ctx.Model.State);
         body.Text = "";
         body.Foreground = ctx.Palette.Text;
         buffer.Clear();

@@ -62,7 +62,7 @@ public actor MockBackend: Backend {
 
     public func devices() async throws -> [Device] {
         try checkHub()
-        return world.devices
+        return world.listedDevices()
     }
 
     public func jobs() async throws -> [Job] {

@@ -56,4 +56,17 @@ public sealed record DeviceLoad
     public long MemTotal { get; init; }
     public long DiskFree { get; init; }
     public long CacheUsed { get; init; }
+    /// <summary>What each running job uses right now, by job ID; empty from older agents.</summary>
+    public IReadOnlyDictionary<string, JobUsage> Jobs { get; init; } = new Dictionary<string, JobUsage>();
+}
+
+/// <summary>What one job's containers use right now and may use at most. Mirrors <c>api.JobUsage</c>.</summary>
+public sealed record JobUsage
+{
+    /// <summary>In cores: 2.5 means two and a half cores are busy.</summary>
+    public double Cpus { get; init; }
+    public long Memory { get; init; }
+    /// <summary>0 when the agent sent no limit.</summary>
+    public double CpuLimit { get; init; }
+    public long MemoryLimit { get; init; }
 }

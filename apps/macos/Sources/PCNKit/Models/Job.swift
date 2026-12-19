@@ -23,6 +23,9 @@ public struct Job: Sendable, Hashable, Identifiable {
     public var waiting: String?
     /// For a job that has not finished: when it would be done on each device, best first.
     public var estimates: [DeviceEstimate] = []
+    /// What the hub expected of every device when it assigned the job; it stays with a finished
+    /// job. Empty before that and from older hubs.
+    public var comparison: [DeviceEstimate] = []
     /// `waiting` as a code the app translates; nil from older hubs.
     public var waitingReason: Reason?
     /// How long the job's command ran (the run phase only), once it finished.
@@ -90,7 +93,7 @@ public struct Job: Sendable, Hashable, Identifiable {
 extension Job: Decodable {
     private enum Keys: String, CodingKey {
         case id, spec, state, device, attempt, commit, dirty, error, local, created, started, finished
-        case forecast, waiting, estimates, timings
+        case forecast, waiting, estimates, comparison, timings
         case waitingReason = "waiting_reason"
         case submittedBy = "submitted_by", exitCode = "exit_code"
     }
@@ -115,6 +118,7 @@ extension Job: Decodable {
         forecast = c.nonEmptyString(.forecast).flatMap(GoDuration.parse)
         waiting = c.nonEmptyString(.waiting)
         estimates = c.lossyList(.estimates)
+        comparison = c.lossyList(.comparison)
         waitingReason = c.optional(.waitingReason)
         runTime = (c.optional(.timings) as Timings?)?.run
     }

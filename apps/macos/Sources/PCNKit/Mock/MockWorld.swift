@@ -282,7 +282,23 @@ struct MockWorld {
             if job.state.isActive { job.forecast = run }
             job.estimates = devices.map { estimate(job, run: run, on: $0) }
                 .sorted { ($0.eligible ? 0 : 1, $0.finish ?? 0) < ($1.eligible ? 0 : 1, $1.finish ?? 0) }
+            if job.state.isActive { job.comparison = job.estimates }
             return job
+        }
+    }
+
+    /// The devices as the hub lists them: each says what its running jobs use.
+    func listedDevices() -> [Device] {
+        devices.map { device in
+            var device = device
+            for id in device.running {
+                guard let job = jobs.first(where: { $0.id == id }) else { continue }
+                device.load.jobs[id] = JobUsage(
+                    cpus: job.spec.cpus * device.load.cpuPercent / 100,
+                    memory: ByteCount(job.spec.memory.bytes * 2 / 5),
+                    cpuLimit: job.spec.cpus, memoryLimit: job.spec.memory)
+            }
+            return device
         }
     }
 
@@ -294,7 +310,7 @@ struct MockWorld {
         if let blocked = device.blocked { return DeviceEstimate(device: device.name, reason: blocked) }
         if device.paused.isPaused { return DeviceEstimate(device: device.name, reason: "paused") }
         let time = run / Self.speed[device.name, default: 1] + 15
-        var estimate = DeviceEstimate(device: device.name, eligible: true, finish: time)
+        var estimate = DeviceEstimate(device: device.name, eligible: true, finish: time, run: run / Self.speed[device.name, default: 1])
         if !device.online {
             estimate.wake = 90
             estimate.finish = time + 90

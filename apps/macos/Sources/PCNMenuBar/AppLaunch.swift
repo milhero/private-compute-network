@@ -35,6 +35,9 @@ enum AppLaunch {
         return SettingsTab(rawValue: String(argument.dropFirst("--settings=".count)))
     }()
 
+    /// With the mock network, `--details` shows every job with its details open, for the same reason.
+    static let opensDetails = isMock && ProcessInfo.processInfo.arguments.contains("--details")
+
     static func makeBackend() -> any Backend {
         if let mockScenario { return MockBackend(scenario: mockScenario) }
         return LocalAPIBackend()

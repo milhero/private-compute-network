@@ -229,6 +229,7 @@ public static class WireFormat
                 MemTotal = load.Size("mem_total"),
                 DiskFree = load.Size("disk_free"),
                 CacheUsed = load.Size("cache_used"),
+                Jobs = ReadUsage(load),
             },
             Running = e.StringList("running"),
             Version = e.NonEmptyString("version"),
@@ -237,6 +238,24 @@ public static class WireFormat
             Wakeable = e.TryField("wake", out var wake) && wake.ValueKind == JsonValueKind.Object,
             AutoWake = wake.ValueKind == JsonValueKind.Object && wake.Bool("auto"),
         };
+    }
+
+    private static Dictionary<string, JobUsage> ReadUsage(JsonElement load)
+    {
+        var usage = new Dictionary<string, JobUsage>();
+        if (!load.TryField("jobs", out var jobs) || jobs.ValueKind != JsonValueKind.Object) return usage;
+        foreach (var job in jobs.EnumerateObject())
+        {
+            if (job.Value.ValueKind != JsonValueKind.Object) continue;
+            usage[job.Name] = new JobUsage
+            {
+                Cpus = job.Value.Double("cpus"),
+                Memory = job.Value.Size("memory"),
+                CpuLimit = job.Value.Double("cpu_limit"),
+                MemoryLimit = job.Value.Size("memory_limit"),
+            };
+        }
+        return usage;
     }
 
     public static Job? ReadJob(JsonElement e)
@@ -261,6 +280,7 @@ public static class WireFormat
             WaitingReason = ReadReason(e, "waiting_reason"),
             RunTime = e.TryField("timings", out var t) && t.ValueKind == JsonValueKind.Object ? t.Duration("run") : null,
             Estimates = e.List("estimates", ReadEstimate),
+            Comparison = e.List("comparison", ReadEstimate),
             Created = e.Time("created"),
             Started = e.Time("started"),
             Finished = e.Time("finished"),

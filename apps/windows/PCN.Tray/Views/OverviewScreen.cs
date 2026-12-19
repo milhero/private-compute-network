@@ -99,7 +99,6 @@ internal sealed class OverviewScreen : Screen
             + "|" + (stats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(stats.Value.Current));
         if (key == shown) return;
         shown = key;
-        runningShown = "";
         var jobs = Jobs(state);
         var model = Overview.Build(stats?.Current ?? new Stats(), stats?.Previous ?? new Stats(), jobs, state.Devices, now);
         RenderFigures(model);
@@ -188,7 +187,9 @@ internal sealed class OverviewScreen : Screen
         var state = Ctx.Model.State;
         // "Nothing running" only when the hub could say so; otherwise why nothing is known.
         var known = state.Connection == ConnectionState.Connected && state.HubReachable;
-        var key = string.Join(",", model.Running.Select(r => r.Job.Id + r.Job.State)) + "|" +
+        // Only another set of jobs builds the card again. Everything that moves in it, the bar above
+        // all, is kept and updated, so loading fresh figures does not make it start over.
+        var key = string.Join(",", model.Running.Select(r => r.Job.Id + r.Job.State + r.Job.Device + r.Color)) + "|" +
             string.Join(",", model.Next.Select(j => j.Id + j.Waiting)) + "|" + model.Waiting + "|" + known + state.Connection;
         if (key == runningShown)
         {
@@ -222,7 +223,7 @@ internal sealed class OverviewScreen : Screen
             {
                 var job = other.Job;
                 running.Children.Add(CompactRow(job, P.Device(other.Color, job.Device ?? ""), job.Device ?? "", T.RunningJobClock(job, now), out var note));
-                live.Add((_, t) => note.Text = T.RunningJobClock(job, t));
+                live.Add((m, t) => note.Text = T.RunningJobClock(m.Running.FirstOrDefault(x => x.Job.Id == job.Id)?.Job ?? job, t));
             }
             if (model.Running.Count > 4) running.Children.Add(Parts.Text(T.MoreRows(model.Running.Count - 4), 12, brush: P.TertiaryText));
         }
@@ -253,18 +254,19 @@ internal sealed class OverviewScreen : Screen
 
         var progress = Parts.Columns(Parts.Star, Parts.Auto);
         progress.ColumnSpacing = 12;
-        var bar = new ProgressBar { Minimum = 0, Maximum = 100, VerticalAlignment = VerticalAlignment.Center, Foreground = P.Accent };
+        var bar = new JobProgress(P);
         progress.Children.Add(bar);
         var share = Parts.Text("", 12.5, brush: P.SecondaryText).At(1);
         progress.Children.Add(share);
         var detail = Parts.Text("", 12.5, brush: P.TertiaryText);
+        var more = new JobDetailsView(Ctx);
         void Show(RunningJob current, DateTimeOffset t)
         {
-            bar.IsIndeterminate = current.Progress is null;
-            bar.Value = (current.Progress ?? 0) * 100;
+            bar.Show(current.Progress);
             share.Text = current.Progress is { } p ? T.Percent(p * 100) : T.RunningJobClock(current.Job, t);
             detail.Text = T.RunningJobDetail(current.Job, t) ?? T.RunningJobClock(current.Job, t);
             detail.Foreground = current.Overrun ? P.Waiting : P.TertiaryText;
+            more.Show(current.Job, Ctx.Model.State);
         }
         Show(r, now);
         live.Add((m, t) =>
@@ -279,7 +281,7 @@ internal sealed class OverviewScreen : Screen
         var buttons = Parts.Stack(8, Orientation.Horizontal, log, cancel);
         buttons.Margin = new Thickness(0, 4, 0, 0);
 
-        return Parts.Stack(8, Orientation.Vertical, device, name, progress, detail, buttons);
+        return Parts.Stack(8, Orientation.Vertical, device, name, progress, detail, more, buttons);
     }
 
     /// <summary>A job in one line: dot, name, detail, and on the right a short note.</summary>

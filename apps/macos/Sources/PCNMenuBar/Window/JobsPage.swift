@@ -82,6 +82,7 @@ private struct JobLine: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .help(texts.jobEstimateReasons(job) ?? "")
                 }
+                JobDetailsView(job: job).padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             TimelineView(.periodic(from: .now, by: 1)) { context in

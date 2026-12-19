@@ -36,6 +36,12 @@ struct LogPane: View {
                     .keyboardShortcut(.cancelAction)
             }
             .padding(EdgeInsets(top: Ui.titleBar + 10, leading: 16, bottom: 10, trailing: 10))
+            // A finished job has no card any more; its comparison shows here, above the log.
+            JobDetailsView(job: job)
+                .id(job.id)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
             LogTextView(text: note ?? text, dimmed: note != nil, fontSize: 12 * scale)
         }
         .frame(width: Ui.logWidth)

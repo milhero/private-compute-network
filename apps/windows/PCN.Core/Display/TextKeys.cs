@@ -62,6 +62,16 @@ public static class TextKeys
     public const string EstimateWakesUp = "Estimate_WakesUp";
     public const string EstimateNotOn = "Estimate_NotOn";
     public const string EstimateElsewhere = "Estimate_Elsewhere";
+    public const string Details = "Details";
+    public const string DetailsAbout = "Details_About";
+    public const string DetailsAsleep = "Details_Asleep";
+    public const string DetailsBusy = "Details_Busy";
+    public const string DetailsCompared = "Details_Compared";
+    public const string DetailsCores = "Details_Cores";
+    public const string DetailsExpected = "Details_Expected";
+    public const string DetailsNoHistory = "Details_NoHistory";
+    public const string DetailsTook = "Details_Took";
+    public const string DetailsUsage = "Details_Usage";
     public const string NeedsGpu = "NeedsGpu";
     public const string Waiting = "Waiting";
     public const string OneMore = "OneMore";

@@ -13,6 +13,7 @@ internal sealed class JobsScreen : Screen
     private readonly StackPanel list = new() { Spacing = Ui.Gap };
     private readonly LogPane log;
     private readonly List<(TextBlock Clock, Job Job)> clocks = [];
+    private readonly List<(JobDetailsView View, string Job)> details = [];
     private string shown = "";
 
     public JobsScreen(ViewContext ctx) : base(ctx, ctx.Texts[TextKeys.Jobs])
@@ -34,10 +35,17 @@ internal sealed class JobsScreen : Screen
         // Rebuild only when the jobs changed, so a click on a button is not lost under the pointer.
         var key = string.Join(",", state.Jobs.Select(j => j.Id + j.State + j.Device + j.Waiting + j.Estimates.Count))
             + "|" + string.Join(",", state.Devices.Select(d => d.Name + d.Color)) + "|" + state.Connection + state.HubReachable;
-        if (key == shown) return;
+        if (key == shown)
+        {
+            // What the jobs use comes with every sign of life of their devices.
+            foreach (var (view, id) in details)
+                if (state.JobById(id) is { } job) view.Show(job, state);
+            return;
+        }
         shown = key;
         list.Children.Clear();
         clocks.Clear();
+        details.Clear();
         var groups = JobsPage.Build(state.Jobs, state.Devices);
         if (groups.Count == 0)
         {
@@ -102,6 +110,10 @@ internal sealed class JobsScreen : Screen
             ToolTipService.SetToolTip(line, T.JobEstimateReasons(job));
             text.Children.Add(line);
         }
+        var more = new JobDetailsView(Ctx);
+        more.Show(job, Ctx.Model.State);
+        details.Add((more, job.Id));
+        text.Children.Add(more);
         row.Children.Add(text);
 
         var clock = Parts.Text("", 12.5, brush: P.SecondaryText).At(1);

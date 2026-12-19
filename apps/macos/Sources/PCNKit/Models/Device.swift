@@ -47,6 +47,32 @@ public struct Device: Sendable, Hashable, Identifiable {
         public var memTotal: ByteCount = .zero
         public var diskFree: ByteCount = .zero
         public var cacheUsed: ByteCount = .zero
+        /// What each running job uses right now, by job ID; empty from older agents.
+        public var jobs: [String: JobUsage] = [:]
+    }
+}
+
+/// What one job's containers use right now and may use at most. Mirrors `api.JobUsage`.
+public struct JobUsage: Sendable, Hashable {
+    /// In cores: 2.5 means two and a half cores are busy.
+    public var cpus: Double = 0
+    public var memory: ByteCount = .zero
+    /// 0 when the agent sent no limit.
+    public var cpuLimit: Double = 0
+    public var memoryLimit: ByteCount = .zero
+}
+
+extension JobUsage: Decodable {
+    private enum Keys: String, CodingKey {
+        case cpus, memory, cpuLimit = "cpu_limit", memoryLimit = "memory_limit"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        cpus = c.value(.cpus, or: 0)
+        memory = c.value(.memory, or: .zero)
+        cpuLimit = c.value(.cpuLimit, or: 0)
+        memoryLimit = c.value(.memoryLimit, or: .zero)
     }
 }
 
@@ -106,7 +132,7 @@ extension Device.Limits: Decodable {
 extension Device.Load: Decodable {
     private enum Keys: String, CodingKey {
         case cpuPercent = "cpu_percent", memFree = "mem_free", memTotal = "mem_total"
-        case diskFree = "disk_free", cacheUsed = "cache_used"
+        case diskFree = "disk_free", cacheUsed = "cache_used", jobs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -116,5 +142,6 @@ extension Device.Load: Decodable {
         memTotal = c.value(.memTotal, or: .zero)
         diskFree = c.value(.diskFree, or: .zero)
         cacheUsed = c.value(.cacheUsed, or: .zero)
+        jobs = c.value(.jobs, or: [:])
     }
 }

@@ -310,6 +310,8 @@ private struct RunningJobView: View {
             }
             Line(texts.runningJobDetail(job, now: now) ?? texts.runningJobClock(job, now: now), size: 12.5,
                  color: running.overrun ? Palette.waiting : Palette.tertiaryText)
+            // Its own per job, so an open one closes when another job takes the card.
+            JobDetailsView(job: job).id(job.id)
             HStack(spacing: 8) {
                 Button { window.showLog(job) } label: { Label(texts[.liveLog], systemImage: "text.alignleft") }
                     .buttonStyle(ShapeButtonStyle())

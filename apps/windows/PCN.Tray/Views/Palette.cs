@@ -159,4 +159,6 @@ internal static class Glyphs
     public const string Folder = "\uE838";
     public const string Link = "\uE71B";
     public const string Check = "\uE73E";
+    public const string Down = "\uE70D";
+    public const string Up = "\uE70E";
 }

@@ -28,6 +28,11 @@ public sealed record Job
     /// started there now. Only the job list carries it; job events do not.
     /// </summary>
     public IReadOnlyList<DeviceEstimate> Estimates { get; init; } = [];
+    /// <summary>
+    /// What the hub expected of every device when it assigned the job; it stays with a finished job.
+    /// Empty before that and from older hubs.
+    /// </summary>
+    public IReadOnlyList<DeviceEstimate> Comparison { get; init; } = [];
     public DateTimeOffset? Created { get; init; }
     public DateTimeOffset? Started { get; init; }
     public DateTimeOffset? Finished { get; init; }

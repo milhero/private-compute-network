@@ -157,6 +157,36 @@
   <data name="Estimate_Elsewhere" xml:space="preserve">
     <value>elsewhere: {0}</value>
   </data>
+  <data name="Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="Details_About" xml:space="preserve">
+    <value>about {0}</value>
+  </data>
+  <data name="Details_Asleep" xml:space="preserve">
+    <value>Was asleep</value>
+  </data>
+  <data name="Details_Busy" xml:space="preserve">
+    <value>Was busy</value>
+  </data>
+  <data name="Details_Compared" xml:space="preserve">
+    <value>Run time by device</value>
+  </data>
+  <data name="Details_Cores" xml:space="preserve">
+    <value>{0} cores</value>
+  </data>
+  <data name="Details_Expected" xml:space="preserve">
+    <value>expected {0}</value>
+  </data>
+  <data name="Details_NoHistory" xml:space="preserve">
+    <value>no history</value>
+  </data>
+  <data name="Details_Took" xml:space="preserve">
+    <value>took {0}</value>
+  </data>
+  <data name="Details_Usage" xml:space="preserve">
+    <value>Uses now</value>
+  </data>
   <data name="NeedsGpu" xml:space="preserve">
     <value>{0} · needs a GPU</value>
   </data>
