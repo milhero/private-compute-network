@@ -58,13 +58,16 @@ func (s *sensorState) read(now time.Time) map[string]float64 {
 	}
 	mem := map[string]float64{}
 	for _, line := range strings.Split(readText("/proc/meminfo"), "\n") {
-		if f := strings.Fields(line); len(f) >= 2 && strings.HasPrefix(f[0], "Swap") {
+		if f := strings.Fields(line); len(f) >= 2 {
 			v, _ := strconv.ParseFloat(f[1], 64)
 			mem[f[0]] = v * 1024
 		}
 	}
 	if total, ok := mem["SwapTotal:"]; ok {
 		out[api.SensorSwapUsed] = total - mem["SwapFree:"]
+	}
+	if available, ok := mem["MemAvailable:"]; ok {
+		out[api.SensorMemCached] = max(0, available-mem["MemFree:"])
 	}
 
 	grows := map[string]float64{}

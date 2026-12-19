@@ -31,6 +31,7 @@ const (
 
 	SensorMemFree     = "mem_free"
 	SensorHostMemFree = "host_mem_free"
+	SensorMemCached   = "mem_cached"   // the part of mem_free that holds file cache until a program needs it
 	SensorMemPressure = "mem_pressure" // macOS: 1 normal, 2 warning, 4 critical
 	SensorSwapUsed    = "swap_used"
 	SensorSwapIO      = "swap_io"

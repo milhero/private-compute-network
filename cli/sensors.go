@@ -131,7 +131,7 @@ func sensorValue(name string, v float64) string {
 		return strconv.FormatFloat(v, 'f', 0, 64) + " W"
 	case slices.Contains([]string{api.SensorDiskRead, api.SensorDiskWrite, api.SensorNetIn, api.SensorNetOut, api.SensorSwapIO}, name):
 		return api.Bytes(v).Human() + "/s"
-	case slices.Contains([]string{api.SensorMemFree, api.SensorHostMemFree, api.SensorSwapUsed, api.SensorDiskFree, api.SensorGPUMemUsed}, name):
+	case slices.Contains([]string{api.SensorMemFree, api.SensorMemCached, api.SensorHostMemFree, api.SensorSwapUsed, api.SensorDiskFree, api.SensorGPUMemUsed}, name):
 		return api.Bytes(v).Human()
 	}
 	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)

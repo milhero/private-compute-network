@@ -42,6 +42,15 @@ func TestAnotherJobNeedsRoom(t *testing.T) {
 		{"first job ignores the load", asks(4, 8*api.GiB), autoDev(func(d *api.Device) { d.Load.CPUPercent, d.Load.MemFree = 95, api.GiB }), Usage{}, true},
 		{"over the memory limit", asks(1, 14*api.GiB), autoDev(nil), one, false},
 		{"memory not free", asks(1, 8*api.GiB), autoDev(func(d *api.Device) { d.Load.MemFree = 14 * api.GiB }), one, false},
+		{"file cache in WSL can be used again", asks(1, 8*api.GiB), autoDev(func(d *api.Device) {
+			d.Load.HostMemFree, d.Load.HostMemTotal = 10*api.GiB, 32*api.GiB
+			d.Load.Sensors = map[string]float64{api.SensorMemCached: float64(8 * api.GiB)}
+		}), one, true},
+		{"but never more than WSL has free", asks(1, 8*api.GiB), autoDev(func(d *api.Device) {
+			d.Load.MemFree = 9 * api.GiB
+			d.Load.HostMemFree, d.Load.HostMemTotal = 10*api.GiB, 32*api.GiB
+			d.Load.Sensors = map[string]float64{api.SensorMemCached: float64(8 * api.GiB)}
+		}), one, false},
 		{"Windows needs its memory", asks(1, 8*api.GiB), autoDev(func(d *api.Device) { d.Load.HostMemFree, d.Load.HostMemTotal = 10*api.GiB, 32*api.GiB }), one, false},
 		{"fixed number stays as it was", asks(4, 8*api.GiB), autoDev(func(d *api.Device) { d.Limits.AutoJobs, d.Limits.MaxJobs, d.Load.CPUPercent = false, 2, 95 }), one, true},
 	} {

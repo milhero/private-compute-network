@@ -104,7 +104,8 @@ func noRoom(job store.JobRow, d api.Device, u Usage) bool {
 	// What is free now still has to hold what the running jobs have yet to take.
 	free := d.Load.MemFree
 	if d.Load.HostMemTotal > 0 {
-		free = min(free, d.Load.HostMemFree)
+		// Windows counts the file cache inside WSL as used, though a job gets it without asking Windows.
+		free = min(free, d.Load.HostMemFree+api.Bytes(d.Load.Sensors[api.SensorMemCached]))
 	}
 	return d.Load.MemTotal > 0 && need+u.Growth+memoryReserve > free
 }
