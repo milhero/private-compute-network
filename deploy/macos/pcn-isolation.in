@@ -3,10 +3,14 @@
 # from the LaunchDaemon pcn.isolation.
 #
 # The fixed rules come from /etc/pf.anchors/pcn. For every interface that holds an address from
-# the job pool (the Mac's side of an Apple container network) a rule drops all IPv6 on it: a job
-# could otherwise reach this Mac over link-local addresses, which address rules cannot tell apart
-# from the home network. The covered interfaces go to /var/run/pcn-isolation.state; the agent
-# starts nothing on a job network until its subnet is listed there.
+# the job pool (the Mac's side of an Apple container network) two rules come first: one drops
+# traffic from jobs to that address, the job network's gateway, which is this Mac but which pf's
+# self does not reliably include for a bridge that appeared after loading, and which the fixed
+# rules would otherwise pass as part of the job's own network; the other drops all IPv6 on the
+# interface, since a job could otherwise reach this Mac over link-local addresses, which address
+# rules cannot tell apart from the home network. The covered interfaces go to
+# /var/run/pcn-isolation.state; the agent starts nothing on a job network until its subnet is
+# listed there.
 #
 # Checks every second and reloads when the set changes, and once a minute in any case, because a
 # reload of the system rules can drop the anchor.
@@ -25,7 +29,7 @@ bits="${pool#*/}"
 mask=$(( (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
 net=$(( $(ip2int "${pool%/*}") & mask ))
 
-# covered prints "interface subnet/24" for every pool address on this Mac.
+# covered prints "interface subnet/24 address" for every pool address on this Mac.
 covered() {
 	local iface="" line ip
 	/sbin/ifconfig -a | while IFS= read -r line; do
@@ -34,7 +38,7 @@ covered() {
 		elif [[ "$line" =~ inet\ ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+) ]]; then
 			ip="${BASH_REMATCH[1]}"
 			if (( ($(ip2int "$ip") & mask) == net )); then
-				echo "$iface ${ip%.*}.0/24"
+				echo "$iface ${ip%.*}.0/24 $ip"
 			fi
 		fi
 	done | sort -u
@@ -47,13 +51,15 @@ while :; do
 	if ! $loaded || [[ "$now" != "$last" ]] || (( since >= 60 )); then
 		tmp="$(mktemp /var/run/pcn-isolation.XXXXXX)"
 		{
-			cat "$base"
-			while read -r ifc _; do
-				[[ -n "$ifc" ]] && echo "block drop quick on $ifc inet6 all"
+			while read -r ifc _ ip; do
+				[[ -n "$ifc" ]] || continue
+				echo "block drop in quick inet from $pool to $ip"
+				echo "block drop quick on $ifc inet6 all"
 			done <<< "$now"
+			cat "$base"
 		} > "$tmp"
 		if out="$(/sbin/pfctl -a com.apple/pcn -f "$tmp" 2>&1)"; then
-			printf '%s\n' "$now" > "$state.tmp" && chmod 0644 "$state.tmp" && mv -f "$state.tmp" "$state"
+			awk 'NF { print $1, $2 }' <<< "$now" > "$state.tmp" && chmod 0644 "$state.tmp" && mv -f "$state.tmp" "$state"
 			last="$now" since=0 loaded=true
 		else
 			echo "$(date '+%F %T') loading the pcn anchor failed: $out" >&2
