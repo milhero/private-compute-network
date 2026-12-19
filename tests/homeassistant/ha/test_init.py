@@ -97,7 +97,9 @@ def state(hass: HomeAssistant, entity_id: str) -> str:
     return st.state
 
 
-async def test_entities_controls_and_events(hass: HomeAssistant, hub: FakeHub) -> None:
+async def test_entities_controls_and_events(
+    hass: HomeAssistant, hub: FakeHub, caplog: pytest.LogCaptureFixture
+) -> None:
     populate(hub)
     entry = await enroll(hass, hub)
     coordinator = entry.runtime_data
@@ -128,6 +130,13 @@ async def test_entities_controls_and_events(hass: HomeAssistant, hub: FakeHub) -
     # Only agents become devices; Home Assistant's own identity does not.
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert sorted(d.name for d in devices) == ["pcn hub", "pcn mac", "pcn pc"]
+    hub_device = next(d for d in devices if d.name == "pcn hub")
+    assert {d.name: d.via_device_id for d in devices if d is not hub_device} == {
+        "pcn mac": hub_device.id,
+        "pcn pc": hub_device.id,
+    }
+    # Linked through the parent's device id: the tuple form stops working in Home Assistant 2027.8.
+    assert "via_device" not in caplog.text
     # Nothing secret ends up in attributes.
     for st in hass.states.async_all():
         assert "PRIVATE KEY" not in str(st.attributes)

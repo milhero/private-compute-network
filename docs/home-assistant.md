@@ -11,7 +11,7 @@ integration is fixed to a network: address, CA and name come from the setup dial
 
 ## Requirements
 
-- Home Assistant 2026.x (Python 3.13). No extra Python packages; `cryptography` and `aiohttp` ship
+- Home Assistant 2026.10 or newer (tested with 2026.10 and 2026.12). No extra Python packages; `cryptography` and `aiohttp` ship
   with Home Assistant.
 - The hub API port (default 7443) reachable from Home Assistant. `install-hub.sh` opens it for the
   home network.
@@ -94,7 +94,9 @@ Home Assistant backups. They are never written to the log or to entity attribute
 ## Entities
 
 One Home Assistant device per pcn device with the `agent` role, named `pcn <name>`, and one device
-`pcn hub`. Entity IDs below use `pc` as the pcn device name.
+`pcn hub`. Entity IDs below use `pc` as the pcn device name and an English Home Assistant. Home
+Assistant forms the IDs from the entity names in its language at the time the integration is added,
+so a German one has `sensor.pcn_pc_zustand` for `sensor.pcn_pc_state`; the entity's page shows the ID.
 
 | Entity | Content |
 |---|---|

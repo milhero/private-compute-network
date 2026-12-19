@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -21,6 +22,12 @@ MANUFACTURER = "Private Compute Network"
 
 def hub_identifier(coordinator: PcnCoordinator) -> tuple[str, str]:
     return (DOMAIN, f"{coordinator.uid}-hub")
+
+
+def hub_device_id(coordinator: PcnCoordinator) -> str | None:
+    """The registry id of the hub device, which async_setup_entry creates before any entity."""
+    hub = dr.async_get(coordinator.hass).async_get_device(identifiers={hub_identifier(coordinator)})
+    return hub.id if hub else None
 
 
 def can_control(coordinator: PcnCoordinator) -> bool:
@@ -91,7 +98,7 @@ class PcnDeviceEntity(CoordinatorEntity[PcnCoordinator]):
             manufacturer=MANUFACTURER,
             model=model or "pcn agent",
             sw_version=(dev.version or None) if dev else None,
-            via_device=hub_identifier(coordinator),
+            via_device_id=hub_device_id(coordinator),
         )
 
     @property
