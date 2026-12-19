@@ -9,6 +9,7 @@ struct PCNMenuBarApp: App {
     @State private var notifier: JobNotifier
     @State private var loginItem: LoginItem
     @State private var settings: SettingsStore
+    @State private var data: PageData
 
     init() {
         let backend = AppLaunch.makeBackend()
@@ -16,12 +17,17 @@ struct PCNMenuBarApp: App {
         let model = NetworkModel(backend: backend)
         let notifier = JobNotifier(settings: settings)
         let loginItem = LoginItem()
-        model.onJobFinished = { notifier.post($0) }
+        let data = PageData(backend: backend)
+        model.onJobFinished = {
+            notifier.post($0)
+            data.dataChanged()
+        }
         model.start()
         _model = State(initialValue: model)
         _notifier = State(initialValue: notifier)
         _loginItem = State(initialValue: loginItem)
         _settings = State(initialValue: settings)
+        _data = State(initialValue: data)
 
         // The agent needs to know whether someone works at this Mac or plays full screen.
         let reporter = PresenceReporter(backend: backend, source: MacPresenceSource()) { @MainActor in
@@ -30,7 +36,8 @@ struct PCNMenuBarApp: App {
         Task.detached(priority: .utility) { await reporter.run() }
 
         MainWindowController.shared.content = {
-            AnyView(Self.environment(MainWindow(), model: model, notifier: notifier, loginItem: loginItem, settings: settings))
+            AnyView(Self.environment(MainWindow(), model: model, notifier: notifier, loginItem: loginItem, settings: settings)
+                .environment(data))
         }
 
         if AppLaunch.showsPreviewWindow {
@@ -83,6 +90,7 @@ private struct LookFromSettings: ViewModifier {
         content
             .environment(\.texts, settings.texts)
             .environment(\.accent, accent)
+            .environment(\.onAccent, Palette.onAccent(settings.settings.accent))
             .tint(accent)
     }
 }
@@ -93,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The bundle starts without a Dock icon (LSUIElement); show one if the user chose that.
         let settings = SettingsStore.shared.settings
         AppVisibility.apply(settings)
+        AppVisibility.applyTheme(settings.theme)
         // Without a menu bar icon the window is the only way in, so it opens at launch.
         if !settings.showInMenuBar { MainWindowController.shared.show() }
     }

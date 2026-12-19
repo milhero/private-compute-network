@@ -482,6 +482,16 @@ public struct Texts: Sendable {
         date.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone))
     }
 
+    /// A date without the time in the user's format, e.g. "18.12.2026".
+    public func day(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .numeric, time: .omitted, locale: locale, calendar: calendar, timeZone: timeZone))
+    }
+
+    /// When a job ended: the time of day for today, with the date for an earlier day.
+    public func finishedAt(_ date: Date, now: Date) -> String {
+        calendar.isDate(date, inSameDayAs: now) ? timeOfDay(date) : dateAndTime(date)
+    }
+
     // MARK: Helpers
 
     private var calendar: Calendar {

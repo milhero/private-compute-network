@@ -57,6 +57,26 @@ enum Palette {
         }
     }
 
+    /// A device in the window's sidebar: computing in the accent, ready green, paused gray,
+    /// blocked orange, offline red; one that was never set up is gray and drawn faded.
+    static func color(for show: DeviceShow, accent: Color) -> Color {
+        switch show {
+        case .computing: accent
+        case .ready: success
+        case .paused, .notSetUp: paused
+        case .blocked: waiting
+        case .offline: failure
+        }
+    }
+
+    /// Text on an accent surface: black on a light accent, white on the others.
+    static func onAccent(_ name: String) -> Color {
+        let value = Tokens.Light.accents[name] ?? Tokens.Light.accents[AppSettings.defaultAccent]!
+        func part(_ shift: UInt32) -> Double { Double((value >> shift) & 0xFF) / 255 }
+        let luminance = 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        return luminance > 0.6 ? .black : .white
+    }
+
     static func color(for state: JobState, accent: Color) -> Color {
         switch state {
         case .succeeded: success
@@ -69,9 +89,14 @@ enum Palette {
 
     /// A colour from its two token values, switching with the appearance it is drawn in.
     static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: nsPair(light, dark))
+    }
+
+    /// The same for AppKit views, such as the log's text view.
+    static func nsPair(_ light: UInt32, _ dark: UInt32) -> NSColor {
+        NSColor(name: nil) { appearance in
             argb(appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light)
-        })
+        }
     }
 
     private static func argb(_ value: UInt32) -> NSColor {
@@ -83,6 +108,8 @@ enum Palette {
 extension EnvironmentValues {
     /// The accent the user chose, for what is computing and for selections.
     @Entry var accent: Color = Palette.accent(AppSettings.defaultAccent)
+    /// Text on the accent.
+    @Entry var onAccent: Color = Palette.onAccent(AppSettings.defaultAccent)
 }
 
 extension MenuBarState {

@@ -340,6 +340,7 @@ public static class TextKeys
     public const string LoadServer = "Load_Server";
     public const string LoadInvalid = "Load_Invalid";
     public const string LoadRefused = "Load_Refused";
+    public const string DevicesWithoutAgent = "Devices_WithoutAgent";
     public const string DevicesWithoutHub = "Devices_WithoutHub";
     public const string FieldRange = "Field_Range";
     public const string FieldAtLeast = "Field_AtLeast";

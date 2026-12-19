@@ -10,6 +10,8 @@ actor FakeBackend: Backend {
     var pauseResult: Result<Device?, BackendError> = .success(nil)
     var wakeResult: Result<Void, BackendError> = .success(())
     private(set) var listRequests = 0
+    private(set) var cancelled: [String] = []
+    var cancelResult: Result<Void, BackendError> = .success(())
 
     func set(status: Result<LocalStatus, BackendError>) { statusResult = status }
     func set(devices: Result<[Device], BackendError>) { devicesResult = devices }
@@ -22,6 +24,11 @@ actor FakeBackend: Backend {
     func jobs() async throws -> [Job] { try jobsResult.get() }
     func setPause(device: String, mode: PauseMode) async throws -> Device? { try pauseResult.get() }
     func wake(device: String) async throws { try wakeResult.get() }
+    func set(cancel: Result<Void, BackendError>) { cancelResult = cancel }
+    func cancel(job: String) async throws {
+        try cancelResult.get()
+        cancelled.append(job)
+    }
     nonisolated func liveUpdates() -> AsyncThrowingStream<LiveUpdate, any Error> {
         AsyncThrowingStream { $0.finish(throwing: BackendError.agentUnreachable) }
     }
@@ -217,5 +224,53 @@ struct NetworkModelTests {
         #expect(model.thisMac?.paused == .afterJob)
         #expect(model.thisMacDevice?.paused == .afterJob)
         #expect(model.menuBarState == .paused)
+    }
+
+    @Test func anotherDeviceIsPausedFromTheWindow() async throws {
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .success([Device(name: "macbook-pro", online: true), Device(name: "desktop-pc", online: true)]))
+        await backend.set(pause: .success(Device(name: "desktop-pc", online: true, paused: .now)))
+        let model = model()
+        await model.refresh()
+        try await model.pause(device: "desktop-pc", mode: .now)
+        #expect(model.devices.first { $0.name == "desktop-pc" }?.paused == .now)
+        // This Mac is untouched.
+        #expect(model.thisMac?.paused == .off)
+    }
+
+    @Test func pausingThisMacFromTheWindowShowsInTheMenu() async throws {
+        await backend.set(status: .success(status()))
+        await backend.set(pause: .success(nil))
+        let model = model()
+        await model.refresh()
+        try await model.pause(device: "macbook-pro", mode: .afterJob)
+        #expect(model.thisMac?.paused == .afterJob)
+    }
+
+    @Test func aRefusedDevicePauseChangesNothing() async {
+        await backend.set(status: .success(status()))
+        await backend.set(devices: .success([Device(name: "desktop-pc", online: true)]))
+        await backend.set(pause: .failure(.server(status: 403, code: "forbidden")))
+        let model = model()
+        await model.refresh()
+        await #expect(throws: BackendError.self) { try await model.pause(device: "desktop-pc", mode: .now) }
+        #expect(model.devices.first?.paused == .off)
+    }
+
+    @Test func aCancelledJobIsAskedForAndTheListsReload() async throws {
+        await backend.set(status: .success(status()))
+        let model = model()
+        await model.refresh()
+        try await model.cancel(job: "j-1")
+        #expect(await backend.cancelled == ["j-1"])
+        #expect(await backend.listRequests == 2)
+    }
+
+    @Test func aRefusedCancelIsThrown() async {
+        await backend.set(status: .success(status()))
+        await backend.set(cancel: .failure(.server(status: 409, code: "conflict")))
+        let model = model()
+        await model.refresh()
+        await #expect(throws: BackendError.self) { try await model.cancel(job: "j-1") }
     }
 }

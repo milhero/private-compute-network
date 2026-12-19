@@ -14,6 +14,7 @@ final class SettingsStore {
             guard settings != oldValue else { return }
             save()
             if settings.showInDock != oldValue.showInDock { AppVisibility.apply(settings) }
+            if settings.theme != oldValue.theme { AppVisibility.applyTheme(settings.theme) }
             if settings.language != oldValue.language || settings.formats != oldValue.formats {
                 texts = AppTexts.make(language: settings.language, formats: settings.formats)
             }

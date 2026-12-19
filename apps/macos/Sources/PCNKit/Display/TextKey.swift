@@ -101,6 +101,7 @@ public enum TextKey: String, Sendable, CaseIterable {
     case deviceColorsNote = "DeviceColors_Note"
     case deviceName = "DeviceName"
     case devices = "Devices"
+    case devicesWithoutAgent = "Devices_WithoutAgent"
     case devicesWithoutHub = "Devices_WithoutHub"
     case devicesOnline = "DevicesOnline"
     case deviceToWake = "DeviceToWake"

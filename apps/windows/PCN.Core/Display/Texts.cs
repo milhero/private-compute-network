@@ -298,6 +298,10 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     /// <summary>A date with the time of day in the user's format, e.g. "18.12.2026 14:32".</summary>
     public string DateAndTime(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("g", Culture);
 
+    /// <summary>When a job ended: the time of day for today, with the date for an earlier day.</summary>
+    public string FinishedAt(DateTimeOffset time, DateTimeOffset now) =>
+        TimeZoneInfo.ConvertTime(time, zone).Date == TimeZoneInfo.ConvertTime(now, zone).Date ? TimeOfDay(time) : DateAndTime(time);
+
     public string QueuedJobDetail(Job job) =>
         job.Spec.Gpu ? Format(K.NeedsGpu, job.Spec.Project) : job.Spec.Project;
 

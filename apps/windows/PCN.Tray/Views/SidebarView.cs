@@ -132,10 +132,12 @@ internal sealed class SidebarView : Grid
         shownDevices = key;
         devices.Children.Clear();
         foreach (var device in model.Devices) devices.Children.Add(DeviceRow(device, state, now));
-        // Without the hub there is no list; say so rather than leave an empty space.
-        if (model.Devices.Count == 0 && !connected)
+        // Without the hub there is no list; say so rather than leave an empty space,
+        // and name what is missing: the hub, or the agent in front of it.
+        if (model.Devices.Count == 0 && !connected && state.Connection != ConnectionState.Starting)
         {
-            var note = Parts.Wrapping(t[TextKeys.DevicesWithoutHub], 12, p.TertiaryText);
+            var missing = state.Connection == ConnectionState.Connected ? TextKeys.DevicesWithoutHub : TextKeys.DevicesWithoutAgent;
+            var note = Parts.Wrapping(t[missing], 12, p.TertiaryText);
             note.Margin = new Thickness(10, 2, 10, 0);
             devices.Children.Add(note);
         }

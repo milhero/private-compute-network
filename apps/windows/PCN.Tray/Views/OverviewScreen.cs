@@ -106,7 +106,7 @@ internal sealed class OverviewScreen : Screen
         RenderRunning(model, now);
         RenderChart(model);
         RenderTimeline(jobs, state, now);
-        RenderRecent(model);
+        RenderRecent(model, now);
     }
 
     public override void Tick(DateTimeOffset now)
@@ -185,8 +185,11 @@ internal sealed class OverviewScreen : Screen
 
     private void RenderRunning(OverviewModel model, DateTimeOffset now)
     {
+        var state = Ctx.Model.State;
+        // "Nothing running" only when the hub could say so; otherwise why nothing is known.
+        var known = state.Connection == ConnectionState.Connected && state.HubReachable;
         var key = string.Join(",", model.Running.Select(r => r.Job.Id + r.Job.State)) + "|" +
-            string.Join(",", model.Next.Select(j => j.Id + j.Waiting)) + "|" + model.Waiting;
+            string.Join(",", model.Next.Select(j => j.Id + j.Waiting)) + "|" + model.Waiting + "|" + known + state.Connection;
         if (key == runningShown)
         {
             foreach (var update in live) update(model, now);
@@ -197,6 +200,12 @@ internal sealed class OverviewScreen : Screen
         running.Children.Clear();
         if (model.Running.Count == 0)
         {
+            if (!known && model.Next.Count == 0)
+            {
+                running.Children.Add(Parts.Text(T.HeaderTitle(state), 15, FontWeights.SemiBold, P.Text));
+                running.Children.Add(Parts.Wrapping(T.HeaderSubtitle(state), 12.5, P.TertiaryText));
+                return;
+            }
             running.Children.Add(Parts.Text(T[TextKeys.RunningNothing], 15, FontWeights.SemiBold, P.Text));
             if (model.Next.Count == 0)
             {
@@ -333,7 +342,7 @@ internal sealed class OverviewScreen : Screen
         timeline.Children.Add(new TimelineChart(model, P, T, Ctx.Actions.ShowLog));
     }
 
-    private void RenderRecent(OverviewModel model)
+    private void RenderRecent(OverviewModel model, DateTimeOffset now)
     {
         recent.Children.Clear();
         var title = Parts.Text(T[TextKeys.Recent], 13, FontWeights.Medium, P.SecondaryText);
@@ -341,13 +350,16 @@ internal sealed class OverviewScreen : Screen
         recent.Children.Add(title);
         if (model.Recent.Count == 0)
         {
-            recent.Children.Add(Parts.Text(T[TextKeys.RecentNone], 12.5, brush: P.TertiaryText));
+            // Without the loaded list, "no finished jobs" would not be true.
+            recent.Children.Add(failure is { } message
+                ? Parts.Wrapping(string.Format(T.Culture, T[TextKeys.LoadFailed], message), 12.5, P.TertiaryText)
+                : Parts.Text(T[TextKeys.RecentNone], 12.5, brush: P.TertiaryText));
             return;
         }
         foreach (var job in model.Recent)
         {
             var dot = P.For(job.State);
-            var row = CompactRow(job, dot, job.Spec.Project, job.Finished is { } at ? T.TimeOfDay(at) : "");
+            var row = CompactRow(job, dot, job.Spec.Project, job.Finished is { } at ? T.FinishedAt(at, now) : "");
             ToolTipService.SetToolTip(row, T.StateName(job.State));
             recent.Children.Add(row);
         }

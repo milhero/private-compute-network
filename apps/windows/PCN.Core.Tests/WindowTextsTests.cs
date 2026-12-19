@@ -69,6 +69,14 @@ public class WindowTextsTests
     }
 
     [Fact]
+    public void AFinishTimeNamesTheDayWhenItWasNotToday()
+    {
+        var now = new DateTimeOffset(2026, 12, 19, 1, 30, 0, TimeSpan.Zero);
+        Assert.Equal("01:15", For("de-DE").FinishedAt(new DateTimeOffset(2026, 12, 19, 0, 15, 0, TimeSpan.Zero), now));
+        Assert.Equal("18.12.2026 23:15", For("de-DE").FinishedAt(new DateTimeOffset(2026, 12, 18, 22, 15, 0, TimeSpan.Zero), now));
+    }
+
+    [Fact]
     public void LoadProblemsAreToldInPlainWords()
     {
         var de = For("de-DE");

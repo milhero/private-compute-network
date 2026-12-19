@@ -281,6 +281,20 @@ public final class NetworkModel {
         }
     }
 
+    /// Pauses or resumes any device of the network (from the window's sidebar). Throws the
+    /// agent's or hub's refusal; nothing changes then.
+    public func pause(device name: String, mode: PauseMode) async throws {
+        guard connection == .connected else { throw BackendError.agentUnreachable }
+        if let device = try await backend.setPause(device: name, mode: mode) { upsert(device) }
+        if name == thisMac?.device { thisMac?.paused = mode }
+    }
+
+    /// Asks the hub to cancel a job, then reads the lists again. Throws the hub's refusal.
+    public func cancel(job id: String) async throws {
+        try await backend.cancel(job: id)
+        await refresh()
+    }
+
     /// Asks the hub to wake a device. A missing route marks the feature unavailable for this session.
     public func wake(_ device: String) async {
         guard connection == .connected, !wakeUnavailable else { return }

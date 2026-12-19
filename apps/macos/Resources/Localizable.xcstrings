@@ -1569,6 +1569,22 @@
         }
       }
     },
+    "Devices_WithoutAgent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erscheinen wieder, sobald der Agent läuft."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown again once the agent runs."
+          }
+        }
+      }
+    },
     "Devices_WithoutHub": {
       "localizations": {
         "de": {

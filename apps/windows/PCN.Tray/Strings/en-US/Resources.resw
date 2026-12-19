@@ -955,6 +955,9 @@
   <data name="Load_Refused" xml:space="preserve">
     <value>The agent did not accept this value.</value>
   </data>
+  <data name="Devices_WithoutAgent" xml:space="preserve">
+    <value>Shown again once the agent runs.</value>
+  </data>
   <data name="Devices_WithoutHub" xml:space="preserve">
     <value>Shown again once the hub can be reached.</value>
   </data>
