@@ -11,7 +11,7 @@ set -euo pipefail
 # Everything below can be overridden from the environment.
 APP_NAME="${APP_NAME:-Private Compute Network}"
 BUNDLE_ID="${BUNDLE_ID:-local.pcn.menubar}"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 MIN_MACOS="26.0"
 EXECUTABLE="PCNMenuBar"
 

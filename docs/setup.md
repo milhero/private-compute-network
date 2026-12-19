@@ -129,6 +129,12 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pcn.agent.plist
 pcn-agent check
 ```
 
+The Mac app (a window, a settings window and a menu bar icon) is built on the Mac with Xcode:
+`apps/macos/build.sh` makes `apps/macos/build/Private Compute Network.app`; move it to
+`/Applications` and open it ([apps/macos/README.md](../apps/macos/README.md)). It reports to the agent
+when someone works at the Mac or plays full screen, and its This Mac settings set the Mac's limits and
+how it behaves while it is in use.
+
 The Mac needs arm64 toolboxes: `ENGINE=container images/build.sh base`, then `node` (see
 `images/README.md`). A Mac reaching home through a WireGuard tunnel needs the hub's address as a /32
 in the tunnel's `AllowedIPs`, because other networks often use the same 192.168.178.0/24 range.

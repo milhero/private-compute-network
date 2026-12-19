@@ -63,22 +63,11 @@ struct SidebarView: View {
 
     private var connected: Bool { model.connection == .connected && model.hubReachable }
 
-    @Environment(\.openSettings) private var openSettings
-
     private var footer: some View {
         HStack(spacing: 8) {
             Dot(color: connected ? Palette.success : model.connection == .starting ? Palette.paused : Palette.failure)
             Line(connected ? texts[.footerConnected] : texts.headerTitle(connection: model.connection, state: model.menuBarState),
                  size: 12, color: Palette.secondaryText, hover: model.thisMac?.hub)
-            Spacer(minLength: 4)
-            Button { openSettings() } label: {
-                Image(systemName: "gearshape")
-                    .scaled(13)
-                    .foregroundStyle(Palette.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .help(texts[.settings])
-            .accessibilityLabel(texts[.settings])
         }
         .padding(EdgeInsets(top: 10, leading: 10, bottom: 0, trailing: 10))
     }

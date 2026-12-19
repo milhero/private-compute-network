@@ -9,7 +9,7 @@ Private Compute Network (pcn) turns a handful of owned machines into one private
 | `pcn-hub` | a small always-on Linux host (container or VM) | registry, queue, scheduling, forecasts, blob store, certificate authority, API, audit log, wake-on-LAN |
 | `pcn-agent` | every compute device (Linux, WSL2, macOS) | reports state, leases jobs, runs them in fresh containers, uploads logs and results, always cleans up, manages toolboxes and cache |
 | `pcn` | everywhere | CLI, terminal UI (`pcn top`), MCP server (`pcn mcp`), local fallback |
-| macOS app | macOS | menu bar status and control |
+| macOS app | macOS | window with overview, jobs, history, projects; settings window; menu bar status and control |
 | Windows app | Windows | window with overview, jobs, history, projects and settings; tray status and control |
 | Home Assistant integration | Home Assistant | devices, sensors, buttons, events |
 
@@ -20,7 +20,7 @@ The hub never runs jobs itself.
 ```
                 Internet
   server ─────────────────────────── laptop (remote, existing home VPN)
-  pcn-agent (capped), pcn                pcn-agent, menu bar app, pcn
+  pcn-agent (capped), pcn                pcn-agent, Mac app, pcn
        │  WireGuard tunnel opened              │
        │  from home to the server              │
   ─────┼──────────────── home network ─────────┼─────────

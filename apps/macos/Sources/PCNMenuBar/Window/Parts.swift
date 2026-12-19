@@ -128,11 +128,23 @@ struct NameLine: View {
     var spacing: CGFloat = 8
 
     var body: some View {
+        // Both whole when they fit. Otherwise the name comes first and is trimmed, and the
+        // detail keeps room for at least a letter and an ellipsis instead of a cut glyph.
+        ViewThatFits(in: .horizontal) {
+            line(trimmed: false)
+            line(trimmed: true)
+        }
+    }
+
+    private func line(trimmed: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: spacing) {
             Line(name, size: size, weight: weight, mono: true)
                 .layoutPriority(1)
+                .fixedSize(horizontal: !trimmed, vertical: false)
             if let detail, !detail.isEmpty {
                 Line(detail, size: detailSize, color: Palette.secondaryText)
+                    .frame(minWidth: trimmed ? 3 * detailSize : nil, alignment: .leading)
+                    .fixedSize(horizontal: !trimmed, vertical: false)
             }
         }
     }
