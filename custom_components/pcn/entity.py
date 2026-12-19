@@ -26,8 +26,12 @@ def hub_identifier(coordinator: PcnCoordinator) -> tuple[str, str]:
 
 def hub_device_id(coordinator: PcnCoordinator) -> str | None:
     """The registry id of the hub device, which async_setup_entry creates before any entity."""
-    hub = dr.async_get(coordinator.hass).async_get_device(identifiers={hub_identifier(coordinator)})
-    return hub.id if hub else None
+    try:
+        return dr.async_get_device_id_by_identifier(
+            coordinator.hass, hub_identifier(coordinator), config_entry_id=coordinator.config_entry.entry_id
+        )
+    except ValueError:
+        return None
 
 
 def can_control(coordinator: PcnCoordinator) -> bool:
