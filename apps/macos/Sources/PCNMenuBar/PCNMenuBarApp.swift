@@ -10,6 +10,7 @@ struct PCNMenuBarApp: App {
     @State private var loginItem: LoginItem
     @State private var settings: SettingsStore
     @State private var data: PageData
+    @State private var device: DeviceSettings
 
     init() {
         let backend = AppLaunch.makeBackend()
@@ -18,6 +19,7 @@ struct PCNMenuBarApp: App {
         let notifier = JobNotifier(settings: settings)
         let loginItem = LoginItem()
         let data = PageData(backend: backend)
+        let device = DeviceSettings(backend: backend)
         model.onJobFinished = {
             notifier.post($0)
             data.dataChanged()
@@ -28,6 +30,7 @@ struct PCNMenuBarApp: App {
         _loginItem = State(initialValue: loginItem)
         _settings = State(initialValue: settings)
         _data = State(initialValue: data)
+        _device = State(initialValue: device)
 
         // The agent needs to know whether someone works at this Mac or plays full screen.
         let reporter = PresenceReporter(backend: backend, source: MacPresenceSource()) { @MainActor in
@@ -37,7 +40,8 @@ struct PCNMenuBarApp: App {
 
         MainWindowController.shared.content = {
             AnyView(Self.environment(MainWindow(), model: model, notifier: notifier, loginItem: loginItem, settings: settings)
-                .environment(data))
+                .environment(data)
+                .environment(device))
         }
 
         if AppLaunch.showsPreviewWindow {
@@ -60,6 +64,8 @@ struct PCNMenuBarApp: App {
 
         Settings {
             Self.environment(SettingsView(), model: model, notifier: notifier, loginItem: loginItem, settings: settings)
+                .environment(data)
+                .environment(device)
         }
     }
 

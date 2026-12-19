@@ -27,6 +27,14 @@ enum AppLaunch {
         return (page, value.hasSuffix("+log"))
     }()
 
+    /// With the mock network, `--settings=thisMac` (or another tab) opens the settings window on
+    /// that tab at launch, for the same reason.
+    static let settingsTab: SettingsTab? = {
+        guard isMock,
+              let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--settings=") }) else { return nil }
+        return SettingsTab(rawValue: String(argument.dropFirst("--settings=".count)))
+    }()
+
     static func makeBackend() -> any Backend {
         if let mockScenario { return MockBackend(scenario: mockScenario) }
         return LocalAPIBackend()

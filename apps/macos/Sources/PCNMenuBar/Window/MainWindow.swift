@@ -40,6 +40,7 @@ struct MainWindow: View {
     @Environment(NetworkModel.self) private var model
     @Environment(PageData.self) private var data
     @Environment(SettingsStore.self) private var store
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.texts) private var texts
 
     var body: some View {
@@ -54,7 +55,10 @@ struct MainWindow: View {
         }
         .background(Palette.background)
         .ignoresSafeArea()
-        .task { await openStartPage() }
+        .task {
+            await openStartPage()
+            if AppLaunch.settingsTab != nil { openSettings() }
+        }
         .environment(window)
         .environment(\.fontScale, store.settings.fontSize.scale)
         .alert(window.problem ?? "", isPresented: problemShown) {
