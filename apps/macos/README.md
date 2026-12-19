@@ -165,20 +165,24 @@ How it reacts when something is missing:
 
 ## Translations
 
-The strings live in `Resources/Localizable.xcstrings`. After you add or change
-text in the app, run:
+Every text the app shows is a key in `Resources/Localizable.xcstrings`, with English and
+German. The keys have the same names as in the Windows app; where its words name the PC,
+the Mac's name the Mac. The app reads the catalog itself, so the language chosen in its
+settings applies at once, without a restart.
+
+To add a text, add its key with both languages to the catalog (in Xcode or by hand), then run:
 
 ```sh
 ./strings.sh
 ```
 
-It adds new strings to the catalog and lists those that still need a German
-translation. Translate them in Xcode by opening the catalog. `build.sh` compiles
-the catalog into the app.
+It writes `Sources/PCNKit/Display/TextKey.swift` from the catalog and lists keys without
+German, keys whose languages use different placeholders, and keys of the Windows app that
+the catalog lacks. Placeholders are `{0}`, `{1}` or named ones such as `{percent}`.
 
-The agent reports some short reasons, such as "on battery" or "gaming", as plain
-English. Those are in the catalog too. Add new ones there by hand, because the
-compiler cannot find them in the code.
+Reasons the hub sends as codes ("process", "disk_low") have a text under `Code_<code>`;
+reasons a device reports in plain English ("gaming", "on battery") are translated in
+`Texts.reason`. A code the app does not know shows the hub's own text.
 
 ## Icon
 
