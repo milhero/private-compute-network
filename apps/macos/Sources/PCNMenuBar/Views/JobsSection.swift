@@ -4,6 +4,7 @@ import SwiftUI
 /// Running jobs with their elapsed time, then the queue.
 struct JobsSection: View {
     @Environment(NetworkModel.self) private var model
+    @Environment(\.texts) private var texts
 
     /// Long lists would make the window grow past the screen; the rest is summarised.
     private let visibleRows = 4
@@ -13,15 +14,15 @@ struct JobsSection: View {
         let queued = model.queuedJobs
         VStack(alignment: .leading, spacing: 0) {
             if running.isEmpty && queued.isEmpty {
-                SectionHeader(title: "Jobs")
-                Text("Nothing running or waiting.")
+                SectionHeader(title: texts[.jobs])
+                Text(texts[.nothingRunning])
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, Metrics.inset)
                     .padding(.vertical, 4)
             }
             if !running.isEmpty {
-                SectionHeader(title: "Running", detail: running.count.formatted())
+                SectionHeader(title: texts[.running], detail: String(running.count))
                 // Ticks once a second while the window is open, so elapsed times stay live.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     VStack(spacing: 0) {
@@ -33,7 +34,7 @@ struct JobsSection: View {
                 MoreRow(hidden: running.count - visibleRows)
             }
             if !queued.isEmpty {
-                SectionHeader(title: "Queue", detail: queued.count.formatted())
+                SectionHeader(title: texts[.queue], detail: String(queued.count))
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     VStack(spacing: 0) {
                         ForEach(queued.prefix(visibleRows)) { job in
@@ -48,11 +49,9 @@ struct JobsSection: View {
 }
 
 private struct RunningJobRow: View {
+    @Environment(\.texts) private var texts
     let job: Job
     let now: Date
-
-    /// Expected time left; negative once the job runs longer than the hub expected.
-    private var remaining: TimeInterval? { job.remaining(at: now) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -68,48 +67,32 @@ private struct RunningJobRow: View {
         HStack(spacing: 10) {
             RowIcon(systemName: JobKind.symbol(job.spec.kind), tint: Palette.computing)
             VStack(alignment: .leading, spacing: 2) {
-                Text(job.spec.name)
+                Text(Texts.jobTitle(job))
                     .font(.system(size: 13))
                     .lineLimit(1)
-                Text(location)
+                Text(texts.runningJobLocation(job))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                Group {
-                    if let elapsed = job.elapsed(at: now) {
-                        Text(Format.clock(elapsed))
-                    } else {
-                        Text("Preparing")
-                    }
+                Text(texts.runningJobClock(job, now: now))
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                if let detail = texts.runningJobDetail(job, now: now) {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
-                .font(.system(size: 13))
-                .monospacedDigit()
-                Group {
-                    if let remaining, remaining > 0 {
-                        Text("about \(Format.minutes(remaining)) left")
-                    } else if remaining != nil {
-                        Text("longer than expected")
-                    } else if let timeout = job.spec.timeout {
-                        Text("limit \(Format.length(timeout))")
-                    }
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
             }
         }
-    }
-
-    private var location: String {
-        guard let device = job.device else { return job.spec.project }
-        return String(localized: "\(job.spec.project) on \(device)")
     }
 }
 
 private struct QueuedJobRow: View {
+    @Environment(\.texts) private var texts
     let job: Job
     let now: Date
 
@@ -127,54 +110,52 @@ private struct QueuedJobRow: View {
         HStack(spacing: 10) {
             RowIcon(systemName: JobKind.symbol(job.spec.kind))
             VStack(alignment: .leading, spacing: 2) {
-                Text(job.spec.name)
+                Text(Texts.jobTitle(job))
                     .font(.system(size: 13))
                     .lineLimit(1)
-                Text(detail)
+                Text(texts.queuedJobDetail(job))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
             if let created = job.created {
-                Text(Format.span(now.timeIntervalSince(created)))
+                Text(texts.span(now.timeIntervalSince(created)))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .accessibilityLabel(Text("waiting \(Format.span(now.timeIntervalSince(created)))"))
+                    .accessibilityLabel(Text(texts.queuedJobWaitLabel(job, now: now) ?? ""))
             }
         }
-    }
-
-    private var detail: String {
-        job.spec.gpu ? String(localized: "\(job.spec.project) · needs a GPU") : job.spec.project
     }
 }
 
 /// When the job would be done on each device, as the hub expects it. The devices that cannot
 /// take the job say why in the tooltip.
 private struct OutlookLine: View {
+    @Environment(\.texts) private var texts
     let job: Job
 
     var body: some View {
-        if let outlook = job.outlook {
-            Text(Format.outlook(outlook))
+        if let estimates = texts.jobEstimates(job) {
+            Text(estimates)
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, Metrics.iconSize + 10)
-                .help(Format.unavailableReasons(outlook))
+                .help(texts.jobEstimateReasons(job) ?? "")
         }
     }
 }
 
 private struct MoreRow: View {
+    @Environment(\.texts) private var texts
     let hidden: Int
 
     var body: some View {
         if hidden > 0 {
-            Text("\(hidden) more")
+            Text(texts.moreRows(hidden))
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .padding(.leading, Metrics.inset + Metrics.iconSize + 10)

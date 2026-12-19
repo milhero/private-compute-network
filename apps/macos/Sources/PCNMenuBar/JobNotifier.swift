@@ -10,6 +10,8 @@ import UserNotifications
 final class JobNotifier: NSObject {
     let isAvailable = AppLaunch.isBundledApp
     private(set) var isDenied = false
+    /// The words for the notifications, in the app's language.
+    var texts = AppTexts.system
 
     override init() {
         super.init()
@@ -29,7 +31,7 @@ final class JobNotifier: NSObject {
 
     func post(_ job: Job) {
         guard isAvailable, UserDefaults.standard.bool(forKey: Preferences.notifyOnFinish) else { return }
-        let content = Self.content(for: job)
+        let content = self.content(for: job)
         Task {
             let center = UNUserNotificationCenter.current()
             // The first finished job triggers the permission prompt; the notification waits for the answer.
@@ -46,21 +48,11 @@ final class JobNotifier: NSObject {
         isDenied = settings.authorizationStatus == .denied
     }
 
-    private static func content(for job: Job) -> UNMutableNotificationContent {
+    private func content(for job: Job) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        let name = job.spec.name.isEmpty ? job.id : job.spec.name
-        switch job.state {
-        case .succeeded: content.title = String(localized: "\(name) finished")
-        case .timedOut: content.title = String(localized: "\(name) timed out")
-        case .lost: content.title = String(localized: "\(name) was lost")
-        default: content.title = String(localized: "\(name) failed")
-        }
-
-        var details = [job.spec.project]
-        if let device = job.device { details.append(device) }
-        if let elapsed = job.elapsed(at: .now) { details.append(Format.clock(elapsed)) }
-        if job.state == .failed, let code = job.exitCode { details.append(String(localized: "exit code \(code)")) }
-        content.body = details.filter { !$0.isEmpty }.joined(separator: " · ")
+        let note = texts.notification(for: job, now: .now)
+        content.title = note.title
+        content.body = note.body
 
         // Successes arrive quietly; only problems make a sound.
         content.sound = job.state.isFailure ? .default : nil

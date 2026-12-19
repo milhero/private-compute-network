@@ -1,36 +1,61 @@
 #!/bin/bash
-# Updates Resources/Localizable.xcstrings with the strings the Swift compiler
-# finds in the app's source code. New strings arrive without a German
-# translation; open the catalog in Xcode to translate them. Strings that are
-# no longer used are marked "stale" and can be deleted there.
+# Keeps the texts in order. Every text the app shows is a key in Resources/Localizable.xcstrings
+# with English and German; the keys share their names with the Windows app's .resw files.
+#
+#   ./strings.sh    writes Sources/PCNKit/Display/TextKey.swift from the catalog and reports
+#                   keys without German, keys whose languages use different placeholders,
+#                   and keys of the Windows app that the catalog lacks
+#
+# Add a text by adding its key to the catalog (in Xcode or by hand), then run this script.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-CATALOG="$ROOT/Resources/Localizable.xcstrings"
 
-swift build --package-path "$ROOT" --product PCNMenuBar >/dev/null
+python3 - "$ROOT" <<'PY'
+import json, re, sys
+root = sys.argv[1]
+catalog = json.load(open(f"{root}/Resources/Localizable.xcstrings"))["strings"]
+resw = open(f"{root}/../windows/PCN.Tray/Strings/en-US/Resources.resw", encoding="utf-8").read()
 
-# The compiler writes one .stringsdata file per source file of the app target.
-STRINGSDATA=()
-while IFS= read -r file; do STRINGSDATA+=("$file"); done < <(
-    find "$ROOT/.build" -path "*/Debug/PCNMenuBar-p.build/*" -name "*.stringsdata"
-)
-if [[ ${#STRINGSDATA[@]} -eq 0 ]]; then
-    echo "No .stringsdata files found; did the build system change?" >&2
-    exit 1
-fi
+def value(entry, language):
+    return entry.get("localizations", {}).get(language, {}).get("stringUnit", {}).get("value", "")
 
-xcrun xcstringstool sync "$CATALOG" --stringsdata "${STRINGSDATA[@]}"
+def placeholders(text):
+    return sorted(re.findall(r"\{[a-z_0-9]+\}", text))
 
-# Report what still needs a German translation.
-python3 - "$CATALOG" <<'PY'
-import json, sys
-strings = json.load(open(sys.argv[1]))["strings"]
-todo = [k for k, v in strings.items()
-        if v.get("shouldTranslate", True) and v.get("extractionState") != "stale"
-        and "de" not in v.get("localizations", {})]
-stale = [k for k, v in strings.items() if v.get("extractionState") == "stale"]
-for k in todo: print("needs German:", k)
-for k in stale: print("unused (stale):", k)
-if not todo and not stale: print("All strings are translated.")
+reserved = {"open", "default", "in", "is", "as", "case", "class", "func", "import", "let", "var", "return",
+            "switch", "where", "while", "repeat", "internal", "public", "private", "self", "Type", "init"}
+
+def case_name(key):
+    words = [w for w in key.split("_") if w]
+    name = "".join(w[0].upper() + w[1:] for w in words)
+    name = name[0].lower() + name[1:]
+    return f"`{name}`" if name in reserved else name
+
+problems = []
+cases, seen = [], {}
+for key in sorted(catalog, key=str.lower):
+    entry = catalog[key]
+    en, de = value(entry, "en"), value(entry, "de")
+    if not en: problems.append(f"needs English: {key}")
+    if not de: problems.append(f"needs German: {key}")
+    if en and de and placeholders(en) != placeholders(de):
+        problems.append(f"placeholders differ: {key}: {en} / {de}")
+    name = case_name(key)
+    if name in seen: sys.exit(f"{key} and {seen[name]} would both be TextKey.{name}")
+    seen[name] = key
+    cases.append(f'    case {name} = "{key}"')
+for key in sorted(set(re.findall(r'<data name="([^"]+)"', resw)) - set(catalog)):
+    problems.append(f"only in the Windows app: {key}")
+
+swift = """// Written by strings.sh from Resources/Localizable.xcstrings; do not edit by hand.
+
+/// Every text the app shows, by its key in the string catalog. The names are shared with the
+/// Windows app; where its words name the PC, this catalog names the Mac.
+public enum TextKey: String, Sendable, CaseIterable {
+""" + "\n".join(cases) + "\n}\n"
+open(f"{root}/Sources/PCNKit/Display/TextKey.swift", "w").write(swift)
+print(f"TextKey.swift: {len(cases)} keys")
+for p in problems: print(p)
+if not problems: print("All texts are in order.")
 PY

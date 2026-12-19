@@ -11,7 +11,7 @@ enum Metrics {
 
 /// A small bold section title with optional trailing detail, as in the Wi-Fi menu.
 struct SectionHeader: View {
-    let title: LocalizedStringKey
+    let title: String
     var detail: String?
 
     var body: some View {

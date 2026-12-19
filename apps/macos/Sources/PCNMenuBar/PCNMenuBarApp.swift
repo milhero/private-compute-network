@@ -8,6 +8,7 @@ struct PCNMenuBarApp: App {
     @State private var model: NetworkModel
     @State private var notifier: JobNotifier
     @State private var loginItem: LoginItem
+    @State private var texts = AppTexts.system
 
     init() {
         Preferences.registerDefaults()
@@ -22,23 +23,24 @@ struct PCNMenuBarApp: App {
 
         if AppLaunch.showsPreviewWindow {
             DispatchQueue.main.async {
-                PreviewPanel.show(Self.content(model: model, notifier: notifier, loginItem: loginItem))
+                PreviewPanel.show(Self.content(model: model, notifier: notifier, loginItem: loginItem, texts: AppTexts.system))
             }
         }
     }
 
     var body: some Scene {
-        MenuBarExtra("Private Compute Network", systemImage: model.menuBarState.symbolName) {
-            Self.content(model: model, notifier: notifier, loginItem: loginItem)
+        MenuBarExtra(texts[.appName], systemImage: model.menuBarState.symbolName) {
+            Self.content(model: model, notifier: notifier, loginItem: loginItem, texts: texts)
         }
         .menuBarExtraStyle(.window)
     }
 
-    private static func content(model: NetworkModel, notifier: JobNotifier, loginItem: LoginItem) -> some View {
+    private static func content(model: NetworkModel, notifier: JobNotifier, loginItem: LoginItem, texts: Texts) -> some View {
         MenuContentView(isMock: AppLaunch.isMock)
             .environment(model)
             .environment(notifier)
             .environment(loginItem)
+            .environment(\.texts, texts)
     }
 }
 

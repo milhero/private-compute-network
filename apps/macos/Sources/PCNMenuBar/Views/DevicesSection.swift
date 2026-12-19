@@ -4,13 +4,14 @@ import SwiftUI
 /// Every device in the network with its state, load and current job.
 struct DevicesSection: View {
     @Environment(NetworkModel.self) private var model
+    @Environment(\.texts) private var texts
 
     var body: some View {
         let devices = model.sortedDevices
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Devices", detail: devices.isEmpty ? nil : onlineSummary(devices))
+            SectionHeader(title: texts[.devices], detail: devices.isEmpty ? nil : texts.devicesSummary(devices))
             if devices.isEmpty {
-                Text("No devices to show yet.")
+                Text(texts[.noDevices])
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, Metrics.inset)
@@ -25,14 +26,10 @@ struct DevicesSection: View {
             }
         }
     }
-
-    private func onlineSummary(_ devices: [Device]) -> String {
-        let online = devices.filter(\.online).count
-        return String(localized: "\(online) of \(devices.count) online")
-    }
 }
 
 private struct DeviceRow: View {
+    @Environment(\.texts) private var texts
     let device: Device
     let isThisMac: Bool
     let jobs: [Job]
@@ -49,7 +46,7 @@ private struct DeviceRow: View {
                         .font(.system(size: 13))
                         .lineLimit(1)
                     if isThisMac {
-                        Text("This Mac")
+                        Text(texts[.thisPc])
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5)
@@ -59,7 +56,7 @@ private struct DeviceRow: View {
                 }
                 HStack(spacing: 5) {
                     StateDot(color: Palette.color(for: activity))
-                    Text(status(activity))
+                    Text(texts.deviceStatus(device, jobs: jobs, now: .now))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -70,7 +67,7 @@ private struct DeviceRow: View {
 
             if device.online {
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(Format.percent(device.load.cpuPercent))
+                    Text(texts.percent(device.load.cpuPercent))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -79,7 +76,7 @@ private struct DeviceRow: View {
                         color: activity == .computing ? Palette.computing : Color.secondary.opacity(0.7)
                     )
                 }
-                .accessibilityLabel(Text("CPU \(Format.percent(device.load.cpuPercent))"))
+                .accessibilityLabel(Text(texts.cpuLabel(device)))
             }
         }
         .padding(.horizontal, Metrics.inset)
@@ -91,23 +88,5 @@ private struct DeviceRow: View {
         if device.isVPS { return "server.rack" }
         if device.os == "darwin" { return "laptopcomputer" }
         return "pc"
-    }
-
-    private func status(_ activity: DeviceActivity) -> LocalizedStringResource {
-        switch activity {
-        case .computing:
-            guard let job = jobs.first else { return "Computing" }
-            let name = "\(job.spec.name) · \(job.spec.project)"
-            return device.running.count > 1 ? "\(name) and \(device.running.count - 1) more" : "\(name)"
-        case .paused:
-            return "Paused"
-        case .blocked:
-            return "\(Format.reason(device.blocked ?? ""))"
-        case .idle:
-            return "Ready"
-        case .offline:
-            guard let seen = device.lastSeen else { return "Offline" }
-            return "Offline · last seen \(Format.ago(seen))"
-        }
     }
 }

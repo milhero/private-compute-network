@@ -53,6 +53,18 @@ struct LocalAPITests {
             == .server(status: 500, code: "internal"))
     }
 
+    /// The hub's refusals keep their code, so the app can say why in words.
+    @Test func refusalsFromTheHubKeepTheirCode() {
+        #expect(BackendError.from(status: 409, body: #"{"code":"not_wakeable","message":"no MAC"}"#.data)
+            == .server(status: 409, code: "not_wakeable"))
+        #expect(BackendError.from(status: 409, body: #"{"code":"busy","message":"a job is running"}"#.data) == .busy)
+        #expect(BackendError.from(status: 409, body: Data()) == .busy)
+        #expect(BackendError.from(status: 403, body: #"{"code":"forbidden","message":"no"}"#.data)
+            == .server(status: 403, code: "forbidden"))
+        #expect(BackendError.from(status: 404, body: #"{"code":"not_found","message":"no such job"}"#.data)
+            == .server(status: 404, code: "not_found"))
+    }
+
     @Test func transportErrorsMeanTheAgentIsNotRunning() {
         let refused = BackendError.from(transport: URLError(.cannotConnectToHost))
         #expect(refused as? BackendError == .agentUnreachable)

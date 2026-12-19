@@ -33,12 +33,18 @@ public enum BackendError: Error, Sendable, Equatable {
         if status == 400, let apiError, !apiError.fields.isEmpty {
             return .refused(fields: apiError.fields, message: apiError.message)
         }
+        // The hub's own refusals, passed on by the agent, keep their code so the app can say why.
+        let code = apiError?.code
+        switch (status, code) {
+        case (409, nil), (409, "busy"): return .busy
+        case (409, _), (403, "forbidden"), (404, "not_found"): return .server(status: status, code: code)
+        default: break
+        }
         switch status {
-        case 409: return .busy
         case 401, 403: return .unauthorized
         case 404, 405, 501: return .unavailable
         case 502, 503, 504: return .hubUnreachable
-        default: return .server(status: status, code: apiError?.code)
+        default: return .server(status: status, code: code)
         }
     }
 

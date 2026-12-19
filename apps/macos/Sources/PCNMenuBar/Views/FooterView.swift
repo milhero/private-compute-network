@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Settings (folded away by default) and Quit, styled like the last items of a system menu.
 struct FooterView: View {
+    @Environment(\.texts) private var texts
     @State private var showsSettings = false
 
     var body: some View {
@@ -11,7 +12,7 @@ struct FooterView: View {
                 withAnimation(.snappy(duration: 0.2)) { showsSettings.toggle() }
             } label: {
                 HStack {
-                    Text("Settings")
+                    Text(texts[.settings])
                         .font(.system(size: 13))
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -32,7 +33,7 @@ struct FooterView: View {
                 NSApplication.shared.terminate(nil)
             } label: {
                 HStack {
-                    Text("Quit")
+                    Text(texts[.quit])
                         .font(.system(size: 13))
                     Spacer()
                     Text(verbatim: "⌘Q")
@@ -51,27 +52,28 @@ private struct SettingsView: View {
     @Environment(NetworkModel.self) private var model
     @Environment(JobNotifier.self) private var notifier
     @Environment(LoginItem.self) private var loginItem
+    @Environment(\.texts) private var texts
     @AppStorage(Preferences.notifyOnFinish) private var notify = true
     @AppStorage(Preferences.wakeTarget) private var wakeTarget = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SettingRow(title: "Notifications", detail: notificationDetail) {
-                Toggle("Notifications", isOn: $notify)
+            SettingRow(title: texts[.notifications], detail: notificationDetail) {
+                Toggle(texts[.notifications], isOn: $notify)
                     .disabled(!notifier.isAvailable)
             }
             .onChange(of: notify) { _, on in
                 if on { notifier.requestPermission() }
             }
 
-            SettingRow(title: "Open at login", detail: loginDetail) {
-                Toggle("Open at login", isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
+            SettingRow(title: texts[.openAtSignIn], detail: loginDetail) {
+                Toggle(texts[.openAtSignIn], isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
                     .disabled(!loginItem.isAvailable)
             }
 
             if model.wakeCandidates.count > 1 {
-                SettingRow(title: "PC to wake", detail: nil) {
-                    Picker("PC to wake", selection: $wakeTarget) {
+                SettingRow(title: texts[.deviceToWake], detail: nil) {
+                    Picker(texts[.deviceToWake], selection: $wakeTarget) {
                         ForEach(model.wakeCandidates) { device in
                             Text(device.name).tag(device.name)
                         }
@@ -82,7 +84,7 @@ private struct SettingsView: View {
             }
 
             if let me = model.thisMac {
-                Text(agentInfo(me))
+                Text(texts.agentInfo(me))
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -97,32 +99,23 @@ private struct SettingsView: View {
         }
     }
 
-    private var notificationDetail: LocalizedStringResource? {
-        if !notifier.isAvailable { return "Only in the built app." }
-        if notifier.isDenied && notify { return "Turned off in System Settings." }
-        return "When a job finishes or fails."
+    private var notificationDetail: String? {
+        if !notifier.isAvailable { return texts[.macLoginOnlyInApp] }
+        if notifier.isDenied && notify { return texts[.notificationsOff] }
+        return texts[.notificationsDetail]
     }
 
-    private var loginDetail: LocalizedStringResource? {
-        if !loginItem.isAvailable { return "Only in the built app." }
-        if loginItem.needsApproval { return "Needs your approval in System Settings." }
+    private var loginDetail: String? {
+        if !loginItem.isAvailable { return texts[.macLoginOnlyInApp] }
+        if loginItem.needsApproval { return texts[.macLoginNeedsApproval] }
         return nil
-    }
-
-    private func agentInfo(_ status: LocalStatus) -> String {
-        var parts = [status.device]
-        if let version = status.agentVersion { parts.append(String(localized: "agent \(version)")) }
-        if status.cacheLimit.bytes > 0 {
-            parts.append(String(localized: "cache \(Format.bytes(status.cacheUsed)) of \(Format.bytes(status.cacheLimit))"))
-        }
-        return parts.joined(separator: " · ")
     }
 }
 
 /// A title with optional explanation on the left and a control on the right, like System Settings.
 private struct SettingRow<Control: View>: View {
-    let title: LocalizedStringKey
-    let detail: LocalizedStringResource?
+    let title: String
+    let detail: String?
     @ViewBuilder let control: Control
 
     var body: some View {

@@ -1,0 +1,500 @@
+import Foundation
+
+/// Every sentence and number the window, the menu bar and the notifications show, decided here so
+/// it can be tested. The words come from `Strings`; numbers, dates and times follow `locale`.
+/// A port of the Windows app's `Texts`, with the same keys and rules.
+public struct Texts: Sendable {
+    public static let separator = " · "
+
+    public let strings: any Strings
+    public let locale: Locale
+    public let timeZone: TimeZone
+
+    public init(strings: any Strings, locale: Locale = .current, timeZone: TimeZone = .current) {
+        self.strings = strings
+        self.locale = locale
+        self.timeZone = timeZone
+    }
+
+    /// Texts in the chosen language, with dates and numbers from that language or from the Mac.
+    public static func make(language: AppLanguage, formats: FormatSource, systemLocale: Locale = .current,
+                            timeZone: TimeZone = .current, catalog: URL) throws -> Texts {
+        let code = language.code(systemLocale: systemLocale)
+        let locale: Locale = switch (formats, language) {
+        case (.system, _), (.language, .system): systemLocale
+        case (.language, .de): Locale(identifier: "de_DE")
+        case (.language, .en): Locale(identifier: "en_US")
+        }
+        return Texts(strings: try CatalogStrings(catalog: catalog, language: code), locale: locale, timeZone: timeZone)
+    }
+
+    /// The plain text for a key.
+    public subscript(_ key: TextKey) -> String { strings.text(key) }
+
+    /// The text for a key with `{0}`, `{1}` … filled in.
+    public func format(_ key: TextKey, _ args: String...) -> String { Self.fill(self[key], args) }
+
+    static func fill(_ text: String, _ args: [String]) -> String {
+        var out = ""
+        var rest = Substring(text)
+        while let open = rest.firstIndex(of: "{") {
+            out += rest[..<open]
+            let after = rest[rest.index(after: open)...]
+            if let close = after.firstIndex(of: "}"), let index = Int(after[..<close]), args.indices.contains(index) {
+                out += args[index]
+                rest = after[after.index(after: close)...]
+            } else {
+                out += "{"
+                rest = after
+            }
+        }
+        return out + rest
+    }
+
+    /// Fills `{name}` placeholders; a placeholder without a value stays as it is.
+    private func named(_ text: String, _ args: [String: String]) -> String {
+        text.replacing(#/\{([a-z_]+)\}/#) { match in args[String(match.output.1)] ?? String(match.output.0) }
+    }
+
+    // MARK: Header
+
+    public func headerTitle(connection: ConnectionState, state: MenuBarState) -> String {
+        switch connection {
+        case .starting: return self[.headerConnecting]
+        case .notConfigured: return self[.headerNoAgent]
+        case .agentUnreachable: return self[.headerAgentNotRunning]
+        case .unauthorized: return self[.headerAccessDenied]
+        case .agentError: return self[.headerAgentError]
+        case .connected: break
+        }
+        switch state {
+        case .computing: return self[.headerComputing]
+        case .paused: return self[.headerPaused]
+        case .blocked: return self[.headerBlocked]
+        case .hubUnreachable: return self[.headerHubUnreachable]
+        case .agentNotRunning: return self[.headerAgentNotRunning]
+        case .idle: return self[.headerReady]
+        }
+    }
+
+    public func headerSubtitle(connection: ConnectionState, state: MenuBarState, thisMac: LocalStatus?, lastHubUpdate: Date?) -> String {
+        switch connection {
+        case .starting: return self[.subtitleConnecting]
+        case .notConfigured: return self[.subtitleNoAgent]
+        case .agentUnreachable: return self[.subtitleAgentNotRunning]
+        case .unauthorized: return self[.subtitleAccessDenied]
+        case .agentError: return self[.subtitleAgentError]
+        case .connected: break
+        }
+        switch state {
+        case .computing:
+            let jobs = thisMac?.running ?? []
+            guard let first = jobs.first else { return self[.subtitleComputing] }
+            let name = Self.jobName(first)
+            if thisMac?.paused == .afterJob { return format(.subtitlePausesAfter, name) }
+            return withMore(name, jobs.count - 1)
+        case .paused:
+            return self[.subtitlePaused]
+        case .blocked:
+            return reason(thisMac?.blockedReason, fallback: thisMac?.blocked)
+        case .hubUnreachable:
+            if let lastHubUpdate { return format(.subtitleLastKnown, timeOfDay(lastHubUpdate)) }
+            return self[.subtitleJobsContinue]
+        case .agentNotRunning:
+            return self[.subtitleAgentNotRunning]
+        case .idle:
+            return self[.subtitleReady]
+        }
+    }
+
+    // MARK: Devices
+
+    public func devicesSummary(_ devices: [Device]) -> String {
+        format(.devicesOnline, String(devices.filter(\.online).count), String(devices.count))
+    }
+
+    /// What a device is doing, with its running jobs already looked up.
+    public func deviceStatus(_ device: Device, jobs: [Job], now: Date) -> String {
+        switch DeviceActivity(device) {
+        case .computing:
+            guard let job = jobs.first else { return self[.deviceComputing] }
+            return withMore(Self.jobName(job), device.running.count - 1)
+        case .paused:
+            return self[.devicePaused]
+        case .blocked:
+            return reason(device.blockedReason, fallback: device.blocked)
+        case .offline:
+            if let seen = device.lastSeen { return format(.deviceOfflineSince, ago(seen, now: now)) }
+            return self[.deviceOffline]
+        case .idle:
+            return self[.deviceReady]
+        }
+    }
+
+    public func cpuLabel(_ device: Device) -> String { format(.cpu, percent(device.load.cpuPercent)) }
+
+    // MARK: Jobs
+
+    /// The job's label, or its ID when it has no name.
+    public static func jobTitle(_ job: Job) -> String { job.spec.label.isEmpty ? job.id : job.spec.label }
+
+    /// "build · web": the job and its project.
+    public static func jobName(_ job: Job) -> String {
+        job.spec.project.isEmpty ? jobTitle(job) : jobTitle(job) + separator + job.spec.project
+    }
+
+    public func runningJobLocation(_ job: Job) -> String {
+        switch (job.spec.project.isEmpty, job.device) {
+        case (false, let device?): return format(.jobOnDevice, job.spec.project, device)
+        case (true, let device?): return device
+        default: return job.spec.project
+        }
+    }
+
+    /// The running clock ("3:09"), or "Preparing" before the job started.
+    public func runningJobClock(_ job: Job, now: Date) -> String {
+        job.elapsed(at: now).map(Self.clock) ?? self[.preparing]
+    }
+
+    /// "about 4 min left" within the forecast, "longer than expected" past it, else the time limit.
+    public func runningJobDetail(_ job: Job, now: Date) -> String? {
+        if let remaining = job.remaining(at: now) {
+            return remaining > 0 ? format(.aboutLeft, length(remaining)) : self[.longerThanExpected]
+        }
+        if let timeout = job.spec.timeout { return format(.limit, length(timeout)) }
+        return nil
+    }
+
+    /// When an open job would be done on each device, best first:
+    /// "pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps". A running job lists only the
+    /// other devices: "elsewhere: mac 14 min · not on vps". Nil when there is nothing to say.
+    public func jobEstimates(_ job: Job) -> String? {
+        let shown = Self.estimatesToShow(job)
+        var parts = shown.filter(\.eligible).map(estimateText)
+        let notOn = shown.filter { !$0.eligible }.map(\.device)
+        if !notOn.isEmpty { parts.append(format(.estimateNotOn, notOn.joined(separator: ", "))) }
+        if parts.isEmpty { return nil }
+        let text = parts.joined(separator: Self.separator)
+        return job.state.isActive ? format(.estimateElsewhere, text) : text
+    }
+
+    /// Why the devices after "not on" cannot take the job, one per line: "vps: No GPU".
+    public func jobEstimateReasons(_ job: Job) -> String? {
+        let lines = Self.estimatesToShow(job)
+            .filter { !$0.eligible && ($0.reason != nil || $0.reasonCode != nil) }
+            .map { $0.device + ": " + reason($0.reasonCode, fallback: $0.reason) }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// All devices for a waiting job; for a running one only those it does not run on.
+    private static func estimatesToShow(_ job: Job) -> [DeviceEstimate] {
+        if job.state == .queued { return job.estimates }
+        if job.state.isActive { return job.estimates.filter { $0.device != job.device } }
+        return []
+    }
+
+    private func estimateText(_ estimate: DeviceEstimate) -> String {
+        let text = estimate.finish.map { estimate.device + " " + minutesUp($0) } ?? estimate.device
+        if estimate.wake != nil { return format(.estimateWakesUp, text) }
+        if estimate.busy, let wait = estimate.wait { return format(.estimateWaits, text, minutesUp(wait)) }
+        return text
+    }
+
+    /// Why a waiting job has no device yet; nil when the hub gave no reason.
+    public func waitingReason(_ job: Job) -> String? {
+        if job.waitingReason == nil && (job.waiting ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return nil }
+        return reason(job.waitingReason, fallback: job.waiting)
+    }
+
+    public func stateName(_ state: JobState) -> String {
+        let name = switch state {
+        case .queued: "Queued"
+        case .assigned: "Assigned"
+        case .running: "Running"
+        case .succeeded: "Succeeded"
+        case .failed: "Failed"
+        case .cancelled: "Cancelled"
+        case .timedOut: "TimedOut"
+        case .lost: "Lost"
+        case .unknown: "Unknown"
+        }
+        return text("State_" + name)
+    }
+
+    public func queuedJobDetail(_ job: Job) -> String {
+        job.spec.gpu ? format(.needsGpu, job.spec.project) : job.spec.project
+    }
+
+    /// How long the job has been waiting, e.g. "waiting 40 sec".
+    public func queuedJobWaitLabel(_ job: Job, now: Date) -> String? {
+        job.created.map { format(.waiting, span(now.timeIntervalSince($0))) }
+    }
+
+    /// The line under a list that was cut short, e.g. "3 more".
+    public func moreRows(_ hidden: Int) -> String { hidden == 1 ? self[.oneMore] : format(.more, String(hidden)) }
+
+    private func withMore(_ first: String, _ more: Int) -> String {
+        switch more {
+        case ...0: return first
+        case 1: return format(.andOneMore, first)
+        default: return format(.andMore, first, String(more))
+        }
+    }
+
+    // MARK: Wake
+
+    public func wakeTitle(_ target: Device?) -> String {
+        target.map { format(.wakeTitleDevice, $0.name) } ?? self[.wakeTitle]
+    }
+
+    // MARK: Settings
+
+    /// "4 of 16 cores".
+    public func ofCores(_ value: Int, of cores: Int) -> String { format(.ofCores, String(value), String(cores)) }
+
+    /// "8 GB of 24 GB". The total is rounded up to whole gigabytes: the firmware keeps back a few
+    /// hundred megabytes, and the amount people know is the round one.
+    public func ofMemory(_ value: ByteCount, of total: ByteCount) -> String {
+        let gib: Int64 = 1 << 30
+        let whole = total.bytes >= 4 * gib ? (total.bytes + gib - 1) / gib * gib : total.bytes
+        return format(.ofMemory, bytes(value), bytes(ByteCount(whole)))
+    }
+
+    public func modeName(_ mode: WhileActive) -> String { text("Mode_" + Self.modeKey(mode)) }
+
+    public func modeDetail(_ mode: WhileActive) -> String { text("Mode_" + Self.modeKey(mode) + "_Detail") }
+
+    private static func modeKey(_ mode: WhileActive) -> String { mode.rawValue.prefix(1).uppercased() + mode.rawValue.dropFirst() }
+
+    /// The name of an accent or device colour; the token name if none is known.
+    public func colorName(_ color: String) -> String { strings.lookup("Color_" + color) ?? color }
+
+    /// "mac · agent 0.2.0 · cache 3.2 GB of 20 GB".
+    public func agentInfo(_ me: LocalStatus) -> String {
+        var parts = [me.device]
+        if let version = me.agentVersion { parts.append(format(.agentVersion, version)) }
+        if me.cacheLimit.bytes > 0 { parts.append(format(.cache, bytes(me.cacheUsed), bytes(me.cacheLimit))) }
+        return parts.filter { !$0.isEmpty }.joined(separator: Self.separator)
+    }
+
+    // MARK: Problems
+
+    /// Why a page could not load or a change did not happen, in words for the person in front of it.
+    public func loadProblem(_ error: any Error) -> String {
+        guard let error = error as? BackendError else { return self[.loadAgentUnreachable] }
+        switch error {
+        // The hub's own refusals, passed on by the agent, say what was wrong in their code.
+        case .server(_, "not_wakeable"): return self[.loadNotWakeable]
+        case .busy, .server(_, "busy"): return self[.loadBusy]
+        case .server(_, "forbidden"): return self[.loadForbidden]
+        case .server(_, "not_found"): return self[.loadNotFound]
+        case .server(_, "conflict"): return self[.loadConflict]
+        case .hubUnreachable: return self[.loadHubUnreachable]
+        case .agentUnreachable, .notConfigured: return self[.loadAgentUnreachable]
+        case .unauthorized: return self[.loadUnauthorized]
+        case .unavailable: return self[.loadUnavailable]
+        case .invalidResponse: return self[.loadInvalid]
+        case .refused: return self[.loadRefused]
+        case .server(let status, let code): return format(.loadServer, status > 0 ? String(status) : code ?? "?")
+        }
+    }
+
+    /// "Not saved: must be from 1 to 10". The agent says per field what it allows; its known
+    /// wordings are translated, others are shown as sent, the way reasons are.
+    public func settingRefused(_ error: any Error, field: String) -> String {
+        if case .refused(let fields, _)? = error as? BackendError, let message = fields[field] {
+            return format(.settingRefused, fieldProblem(message))
+        }
+        return format(.settingRefused, loadProblem(error))
+    }
+
+    /// What the agent allows for a field, from its message.
+    public func fieldProblem(_ message: String) -> String {
+        let text = message.trimmingCharacters(in: .whitespaces)
+        if let m = text.wholeMatch(of: #/must be from (\d+) to (\d+)/#) {
+            return format(.fieldRange, String(m.output.1), String(m.output.2))
+        }
+        if let m = text.wholeMatch(of: #/must be at most (.+?), (.+?) less than the (.+?) this device has/#) {
+            return format(.fieldAtMost, humanBytes(String(m.output.1)), humanBytes(String(m.output.2)), humanBytes(String(m.output.3)))
+        }
+        if let m = text.wholeMatch(of: #/must be at least (.+)/#) {
+            return format(.fieldAtLeast, humanBytes(String(m.output.1)))
+        }
+        if let m = text.wholeMatch(of: #/must be one of (.+)/#) {
+            return format(.fieldOneOf, String(m.output.1))
+        }
+        if text == "no GPU found on this device" { return self[.fieldNoGpu] }
+        return capitalized(text)
+    }
+
+    // MARK: Periods and charts
+
+    /// "+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".
+    public func delta(_ delta: Int, period: Period) -> String {
+        let number = String(abs(delta))
+        let signed = delta > 0 ? "+" + number : delta < 0 ? "\u{2212}" + number : "\u{00B1}" + number
+        return format(period == .today ? .deltaToday : period == .week ? .deltaWeek : .deltaMonth, signed)
+    }
+
+    /// The label under a chart bar: the hour ("14"), the weekday ("Mo") or, for a month, the day ("7").
+    public func barLabel(_ start: Date, bucket: StatsBucket, month: Bool = false) -> String {
+        let parts = calendar.dateComponents([.hour, .day, .weekday], from: start)
+        if bucket == .hour { return String(parts.hour ?? 0) }
+        if month { return String(parts.day ?? 0) }
+        let symbols = calendar.shortWeekdaySymbols
+        return symbols[(parts.weekday ?? 1) - 1].trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    }
+
+    // MARK: Notifications
+
+    public func notification(for job: Job, now: Date) -> (title: String, body: String) {
+        let key: TextKey = switch job.state {
+        case .succeeded: .notifyFinished
+        case .timedOut: .notifyTimedOut
+        case .lost: .notifyLost
+        default: .notifyFailed
+        }
+        var details = [job.spec.project]
+        if let device = job.device { details.append(device) }
+        if let elapsed = job.elapsed(at: now) { details.append(Self.clock(elapsed)) }
+        if job.state == .failed, let code = job.exitCode { details.append(format(.exitCode, String(code))) }
+        return (format(key, Self.jobTitle(job)), details.filter { !$0.isEmpty }.joined(separator: Self.separator))
+    }
+
+    // MARK: Reasons
+
+    /// The agent reports why a device takes no jobs in plain English ("gaming", "on battery",
+    /// "GPU busy (85 %)", "train.py running"). Known ones are translated; others are shown as sent.
+    public func reason(_ text: String?) -> String {
+        let text = (text ?? "").trimmingCharacters(in: .whitespaces)
+        switch text {
+        case "gaming": return self[.reasonGaming]
+        case "on battery": return self[.reasonOnBattery]
+        default: break
+        }
+        if let m = text.wholeMatch(of: #/GPU busy \((\d{1,3}) ?%\)/#) { return format(.reasonGpuBusy, String(m.output.1)) }
+        if let m = text.wholeMatch(of: #/(.+) running/#) { return format(.reasonProgramRunning, String(m.output.1)) }
+        return capitalized(text)
+    }
+
+    /// A reason the hub sent as a code, in the app's language. A code this version does not know
+    /// shows the hub's text instead.
+    public func reason(_ reason: Reason?, fallback: String?) -> String {
+        guard let reason else { return self.reason(fallback) }
+        let args = reason.args
+        var text: String?
+        switch reason.code {
+        case "other":
+            text = self.reason(args["text"] ?? fallback)
+        case "process", "gpu_busy", "runtime_down", "no_history":
+            text = named(self.text("Code_" + reason.code), args)
+        case "disk_low":
+            text = named(self[.codeDiskLow], ["free": humanBytes(args["free"]), "need": humanBytes(args["need"])])
+        case "runs_here", "runs_elsewhere":
+            text = named(self.text(args["runs"] == "1" ? "Code_\(reason.code)_one" : "Code_" + reason.code), args)
+        default:
+            text = strings.lookup("Code_" + reason.code)
+        }
+        guard var text else { return self.reason(fallback ?? reason.code) }
+        if ["runs_here", "runs_elsewhere", "no_history"].contains(reason.code), let busy = args["busy_percent"] {
+            text = named(self[.codeBusyPercent], ["text": text, "percent": busy])
+        }
+        return text
+    }
+
+    /// A size the hub wrote as "4.0 GiB" in this app's units and number format; others stay as sent.
+    private func humanBytes(_ text: String?) -> String {
+        guard let text else { return "" }
+        guard let m = text.wholeMatch(of: #/(\d+(?:\.\d+)?) (GiB|MiB|B)/#), let value = Double(m.output.1) else { return text }
+        let scale: Double = switch m.output.2 { case "GiB": 1_073_741_824; case "MiB": 1_048_576; default: 1 }
+        return bytes(ByteCount(Int64(value * scale)))
+    }
+
+    // MARK: Numbers, durations and times
+
+    /// A running clock: "4:12" or "1:04:12".
+    public static func clock(_ seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds.rounded(.down)))
+        let (h, m, s) = (total / 3600, total / 60 % 60, total % 60)
+        let two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
+        return h > 0 ? "\(h):\(two(m)):\(two(s))" : "\(m):\(two(s))"
+    }
+
+    /// A length such as a time limit: "45 sec", "30 min", "2 hr" or "1 hr 30 min".
+    public func length(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return format(.durationSeconds, String(Int(max(0, seconds.rounded(.down))))) }
+        return minutes(Int((seconds / 60).rounded(.toNearestOrAwayFromZero)))
+    }
+
+    /// An estimate in whole minutes, rounded up and at least 1: "1 min", "18 min", "1 hr 20 min".
+    public func minutesUp(_ seconds: TimeInterval) -> String { minutes(max(1, Int((seconds / 60).rounded(.up)))) }
+
+    private func minutes(_ minutes: Int) -> String {
+        let (h, m) = (minutes / 60, minutes % 60)
+        if h == 0 { return format(.durationMinutes, String(m)) }
+        return m == 0 ? format(.durationHours, String(h)) : format(.durationHoursMinutes, String(h), String(m))
+    }
+
+    /// A short, rough span in its largest unit: "45 sec", "2 min", "3 hr".
+    public func span(_ seconds: TimeInterval) -> String {
+        let seconds = max(0, seconds)
+        if seconds < 60 { return format(.durationSeconds, String(Int(seconds))) }
+        if seconds < 3600 { return format(.durationMinutes, String(Int(seconds / 60))) }
+        return format(.durationHours, String(Int(seconds / 3600)))
+    }
+
+    /// "just now", "5 min ago", "2 hr ago", "yesterday", "3 days ago".
+    public func ago(_ then: Date, now: Date) -> String {
+        let span = now.timeIntervalSince(then)
+        if span < 60 { return self[.agoJustNow] }
+        if span < 3600 { return format(.agoMinutes, String(Int(span / 60))) }
+        if span < 86400 { return format(.agoHours, String(Int(span / 3600))) }
+        if span < 2 * 86400 { return self[.agoYesterday] }
+        return format(.agoDays, String(Int(span / 86400)))
+    }
+
+    public func percent(_ value: Double) -> String {
+        format(.percent, String(Int(min(max(value, 0), 999).rounded(.toNearestOrAwayFromZero))))
+    }
+
+    /// Binary sizes in the units Finder's memory figures use: "512 MB", "3.2 GB".
+    public func bytes(_ count: ByteCount) -> String {
+        let units = ["B", "KB", "MB", "GB", "TB"]
+        var value = Double(max(0, count.bytes))
+        var unit = 0
+        while value >= 1024 && unit < units.count - 1 {
+            value /= 1024
+            unit += 1
+        }
+        let digits = unit == 0 || value >= 10 ? 0 : 1
+        let number = value.formatted(.number.locale(locale).grouping(.never)
+            .precision(.fractionLength(0...digits)).rounded(rule: .toNearestOrAwayFromZero))
+        return number + " " + units[unit]
+    }
+
+    /// The local time of day in the user's format, e.g. "14:32" or "2:32 PM".
+    public func timeOfDay(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone))
+    }
+
+    /// A date with the time of day in the user's format, e.g. "18.12.2026, 14:32".
+    public func dateAndTime(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone))
+    }
+
+    // MARK: Helpers
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    /// A key that is built from parts, e.g. "State_Running"; its name when the catalog lacks it.
+    private func text(_ key: String) -> String { strings.lookup(key) ?? key }
+
+    private func capitalized(_ text: String) -> String {
+        text.isEmpty ? text : text.prefix(1).uppercased(with: locale) + text.dropFirst()
+    }
+}

@@ -29,7 +29,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
 
-# English and German strings from the String Catalog; the system language picks one.
+# The app reads its words from the catalog itself, so the language chosen in its settings
+# applies at once. The compiled .lproj folders tell macOS which languages the app has.
+cp "$ROOT/Resources/Localizable.xcstrings" "$APP/Contents/Resources/Localizable.xcstrings"
 xcrun xcstringstool compile "$ROOT/Resources/Localizable.xcstrings" --output-directory "$APP/Contents/Resources"
 
 ICON_KEY=""
