@@ -308,13 +308,16 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	}
 	blocked := a.blockReason()
 	inUse := a.inUse
-	limits := a.Cfg.Limits
+	limits := effectiveLimits(a.Cfg.Limits)
 	a.mu.Unlock()
 	load := a.Load()
 	if a.Presence != nil {
 		// Memory stays the agent's own reading: jobs run inside its VM.
 		if cpu, ok := a.Presence.HostCPU(); ok {
 			load.CPUPercent = cpu
+		}
+		if free, total, ok := a.Presence.HostMemory(); ok {
+			load.HostMemFree, load.HostMemTotal = free, total
 		}
 	}
 	load.CacheUsed = api.Bytes(a.Cache.Usage())
@@ -408,10 +411,19 @@ func (a *Agent) renewOnRequest(ctx context.Context) {
 	a.renewCert(ctx, true)
 }
 
+// effectiveLimits turns an automatic max_jobs into the most jobs the cores could hold, one core
+// each. The hub decides how many of them start, by what is really free.
+func effectiveLimits(l api.Limits) api.Limits {
+	if l.MaxJobs == 0 {
+		l.MaxJobs, l.AutoJobs = max(1, int(l.CPUs)), true
+	}
+	return l
+}
+
 func (a *Agent) canTake() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.paused == "" && a.blockReason() == nil && len(a.running) < a.Cfg.Limits.MaxJobs && time.Since(a.lastHub) < hubStaleAfter
+	return a.paused == "" && a.blockReason() == nil && len(a.running) < effectiveLimits(a.Cfg.Limits).MaxJobs && time.Since(a.lastHub) < hubStaleAfter
 }
 
 func (a *Agent) leaseLoop(ctx context.Context) {

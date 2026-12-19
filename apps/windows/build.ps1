@@ -30,6 +30,9 @@ param(
     [ValidateSet('Release', 'Debug')]
     [string] $Configuration = 'Release',
 
+    # The version shown under Settings, About. Default: the commit, as the agent and pcn show it.
+    [string] $Version,
+
     # Where the published app goes. Default: publish\<runtime> next to this script.
     [string] $Output,
 
@@ -42,6 +45,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $appName = 'Private Compute Network'
+if (-not $Version -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    # A copy of the sources without the repository has no commit to name.
+    $Version = try { & git -C $root describe --tags --always --dirty 2>$null } catch { $null }
+}
+if (-not $Version) { $Version = 'dev' }
 if (-not $Output) { $Output = Join-Path $root "publish\$Runtime" }
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
@@ -58,7 +66,7 @@ if (-not $SkipTests) {
     Invoke-Dotnet test --project (Join-Path $root 'PCN.Core.Tests\PCN.Core.Tests.csproj') -c $Configuration
 }
 
-Write-Host "==> Publishing PCN.Tray ($Runtime, $Configuration) to $Output"
+Write-Host "==> Publishing PCN.Tray $Version ($Runtime, $Configuration) to $Output"
 if (Test-Path $Output) {
     # Only ever clear a folder that holds an earlier build, never some other folder by mistake.
     $earlier = Test-Path (Join-Path $Output 'PCN.Tray.exe')
@@ -67,7 +75,7 @@ if (Test-Path $Output) {
     Remove-Item $Output -Recurse -Force
 }
 Invoke-Dotnet publish (Join-Path $root 'PCN.Tray\PCN.Tray.csproj') `
-    -c $Configuration -r $Runtime --self-contained -o $Output
+    -c $Configuration -r $Runtime --self-contained -o $Output "-p:InformationalVersion=$Version"
 
 $exe = Join-Path $Output 'PCN.Tray.exe'
 if (-not (Test-Path $exe)) { throw "The build did not produce $exe." }

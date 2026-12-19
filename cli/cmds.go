@@ -223,7 +223,7 @@ func (a *App) devicesCmd() *cobra.Command {
 				if !hasRole(d.Roles, api.RoleAgent) {
 					continue
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%d/%d\t%.0f%%\t%s\t%s\t%s\n", d.Name, deviceStatus(d), len(d.Running), d.Limits.MaxJobs,
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%.0f%%\t%s\t%s\t%s\n", d.Name, deviceStatus(d), jobSlots(d),
 					d.Load.CPUPercent, memCell(d.Load.MemFree), yesNo(d.Isolated), orDash(strings.Join(d.Tags, ",")))
 			}
 			return tw.Flush()
@@ -470,4 +470,12 @@ func memCell(b api.Bytes) string {
 		return "-"
 	}
 	return b.Human()
+}
+
+// jobSlots is "1/2", or "1/auto" where the device takes as many jobs as it has room for.
+func jobSlots(d api.Device) string {
+	if d.Limits.AutoJobs {
+		return fmt.Sprintf("%d/auto", len(d.Running))
+	}
+	return fmt.Sprintf("%d/%d", len(d.Running), d.Limits.MaxJobs)
 }

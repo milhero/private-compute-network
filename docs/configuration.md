@@ -14,7 +14,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `hub` | from enrollment | hub address |
 | `name` | from enrollment | device name |
 | `tags` | none | free labels, e.g. `vps`; tags fixed by the hub at enrollment cannot be dropped |
-| `limits.max_jobs` | 1 | jobs at the same time |
+| `limits.max_jobs` | 0 | jobs at the same time; `0` is automatic: as many as there is room for, see [jobs side by side](architecture.md#jobs-side-by-side) |
 | `limits.cpus` | half the cores | CPUs all jobs together may use |
 | `limits.memory` | `4G` | memory all jobs together may use |
 | `limits.gpu` | false | the device offers its GPU; video jobs then use it |

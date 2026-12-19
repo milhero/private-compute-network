@@ -22,6 +22,11 @@ internal sealed class Win32PresenceSource : IPresenceSource
             ? new CpuTimes(idleTime, kernelTime, userTime)
             : null;
 
-        return new PresenceSample(fullscreen, idle, cpu);
+        var status = new NativeMethods.MemoryStatus { Length = (uint)Marshal.SizeOf<NativeMethods.MemoryStatus>() };
+        HostMemory? memory = NativeMethods.GlobalMemoryStatusEx(ref status)
+            ? new HostMemory((long)status.AvailablePhysical, (long)status.TotalPhysical)
+            : null;
+
+        return new PresenceSample(fullscreen, idle, cpu, memory);
     }
 }

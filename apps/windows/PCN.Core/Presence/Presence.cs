@@ -6,9 +6,12 @@ namespace PCN.Core.Presence;
 
 /// <summary>
 /// One look at the signed-in user's session, taken by the platform (Win32 in the tray app).
-/// <see cref="Cpu"/> is null where the platform cannot read the processor times.
+/// <see cref="Cpu"/> and <see cref="Memory"/> are null where the platform cannot read them.
 /// </summary>
-public readonly record struct PresenceSample(bool Fullscreen, TimeSpan Idle, CpuTimes? Cpu = null);
+public readonly record struct PresenceSample(bool Fullscreen, TimeSpan Idle, CpuTimes? Cpu = null, HostMemory? Memory = null);
+
+/// <summary>The PC's physical memory in bytes. The agent inside WSL sees only WSL's share of it.</summary>
+public readonly record struct HostMemory(long Free, long Total);
 
 /// <summary>
 /// Processor time since boot, summed over all cores, as GetSystemTimes reports it: kernel time
@@ -72,17 +75,18 @@ public static class PresenceMath
 
 /// <summary>
 /// The body of <c>POST /v1/local/presence</c>:
-/// <c>{"fullscreen": bool, "idle": "1m30s", "host_cpu_percent": 42.5}</c>. The machine's load is
-/// left out until two readings exist.
+/// <c>{"fullscreen": bool, "idle": "1m30s", "host_cpu_percent": 42.5,
+/// "host_mem_free": 17179869184, "host_mem_total": 34359738368}</c>. The machine's load is left out
+/// until two readings exist.
 /// </summary>
-public sealed record PresenceReport(bool Fullscreen, TimeSpan Idle, double? HostCpuPercent = null)
+public sealed record PresenceReport(bool Fullscreen, TimeSpan Idle, double? HostCpuPercent = null, HostMemory? Memory = null)
 {
     /// <summary>Idle time is sent in whole seconds; the agent needs no more than that.</summary>
     public static PresenceReport From(PresenceSample sample, CpuTimes? before = null)
     {
         var seconds = Math.Max(0, Math.Floor(sample.Idle.TotalSeconds));
         return new PresenceReport(sample.Fullscreen, TimeSpan.FromSeconds(seconds),
-            sample.Cpu is { } cpu ? PresenceMath.CpuPercent(before, cpu) : null);
+            sample.Cpu is { } cpu ? PresenceMath.CpuPercent(before, cpu) : null, sample.Memory);
     }
 
     public byte[] ToJsonUtf8()
@@ -94,6 +98,11 @@ public sealed record PresenceReport(bool Fullscreen, TimeSpan Idle, double? Host
             writer.WriteBoolean("fullscreen", Fullscreen);
             writer.WriteString("idle", GoDuration.Format(Idle));
             if (HostCpuPercent is { } cpu) writer.WriteNumber("host_cpu_percent", cpu);
+            if (Memory is { } memory)
+            {
+                writer.WriteNumber("host_mem_free", memory.Free);
+                writer.WriteNumber("host_mem_total", memory.Total);
+            }
             writer.WriteEndObject();
         }
         return stream.ToArray();

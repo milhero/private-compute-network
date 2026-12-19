@@ -203,16 +203,20 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     /// <summary>"4 of 16 cores".</summary>
     public string OfCores(int value, int cores) => Format(K.OfCores, value, cores);
 
-    /// <summary>"8 GB of 24 GB", inside WSL "8 GB of 24 GB for WSL".</summary>
+    /// <summary>
+    /// "8 GB of 24 GB", inside WSL "8 GB of 24 GB for WSL", with the PC's own memory where it is
+    /// known: the slider ends at WSL's share, not at what the PC has.
+    /// </summary>
     /// <remarks>
     /// The total is rounded up to whole gigabytes: WSL and the firmware keep back a few hundred
     /// megabytes, and the amount people set and know is the round one.
     /// </remarks>
-    public string OfMemory(long value, long total, bool wsl)
+    public string OfMemory(long value, long total, bool wsl, long host = 0)
     {
         const long gib = 1L << 30;
-        var whole = total >= 4 * gib ? (total + gib - 1) / gib * gib : total;
-        return Format(wsl ? K.OfMemoryWsl : K.OfMemory, Bytes(value), Bytes(whole));
+        long Whole(long bytes) => bytes >= 4 * gib ? (bytes + gib - 1) / gib * gib : bytes;
+        if (wsl && host > total) return Format(K.OfMemoryWslHost, Bytes(value), Bytes(Whole(total)), Bytes(Whole(host)));
+        return Format(wsl ? K.OfMemoryWsl : K.OfMemory, Bytes(value), Bytes(Whole(total)));
     }
 
     public string ModeName(WhileActive mode) => this["Mode_" + mode];

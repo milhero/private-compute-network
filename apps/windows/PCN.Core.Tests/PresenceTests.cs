@@ -142,6 +142,13 @@ public class PresenceTests
         Assert.DoesNotContain("host_cpu", Encoding.UTF8.GetString(backend.PresenceCalls[0].ToJsonUtf8()));
     }
 
+    [Fact]
+    public void ReportCarriesThePcsMemory()
+    {
+        var report = PresenceReport.From(new PresenceSample(false, TimeSpan.Zero, Memory: new HostMemory(16, 32)));
+        Assert.Equal("""{"fullscreen":false,"idle":"0s","host_mem_free":16,"host_mem_total":32}""", Encoding.UTF8.GetString(report.ToJsonUtf8()));
+    }
+
     private sealed class SequenceSource(params PresenceSample[] samples) : IPresenceSource
     {
         private int next;

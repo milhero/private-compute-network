@@ -140,7 +140,7 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | PUT | `/v1/devices/{name}/wake` | `Device` (forwarded) |
 | PUT | `/v1/devices/{name}/appearance` | `Device` (forwarded) |
 | POST | `/v1/jobs/{id}/cancel` | `Job` (forwarded) |
-| POST | `/v1/local/presence` | `204`; body `{"fullscreen": bool, "idle": "90s", "host_cpu_percent": 12.5}`, the desktop app's view of the signed-in session, valid for a minute (see [power.md](power.md)). `host_cpu_percent` is optional: the Windows app sends the load of all of Windows, which the agent inside WSL reports instead of its own while the report is fresh |
+| POST | `/v1/local/presence` | `204`; body `{"fullscreen": bool, "idle": "90s", "host_cpu_percent": 12.5}`, the desktop app's view of the signed-in session, valid for a minute (see [power.md](power.md)). `host_mem_free` and `host_mem_total` (bytes, optional) are the memory of all of Windows, which the hub reads as `load.host_mem_free` when it decides on another job. `host_cpu_percent` is optional: the Windows app sends the load of all of Windows, which the agent inside WSL reports instead of its own while the report is fresh |
 
 `LocalStatus`: `{"device": string, "agent_version": string, "hub": string, "hub_reachable": bool, "connected_since": time, "paused": PauseMode, "blocked": string, "blocked_reason": Reason, "power": "ac" | "battery" | "", "running": [Job], "cache_used": int, "cache_limit": int}`. `connected_since` is when the hub last became reachable and is missing while it is not.
 

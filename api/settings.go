@@ -22,10 +22,12 @@ type LocalLimits struct {
 type LocalHardware struct {
 	CPUs int `json:"cpus"`
 	// Memory is what the agent sees: inside WSL, the memory WSL was given.
-	Memory    Bytes `json:"memory"`
-	GPU       bool  `json:"gpu"`
-	DiskFree  Bytes `json:"disk_free"`
-	CacheUsed Bytes `json:"cache_used"`
+	Memory Bytes `json:"memory"`
+	// HostMemory is the memory of the whole PC when the agent sees only WSL's share; 0 when unknown.
+	HostMemory Bytes `json:"host_memory,omitempty"`
+	GPU        bool  `json:"gpu"`
+	DiskFree   Bytes `json:"disk_free"`
+	CacheUsed  Bytes `json:"cache_used"`
 }
 
 // LocalSettingsUpdate changes settings; a field left out stays as it is.

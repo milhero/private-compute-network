@@ -30,6 +30,9 @@ type Report struct {
 	// HostCPU is the CPU load of the whole machine, from an app that can see more than the agent
 	// (the Windows app, while the agent runs inside WSL).
 	HostCPU *float64 `json:"host_cpu_percent,omitempty"`
+	// HostMemFree and HostMemTotal are the memory of the whole machine, from the same app.
+	HostMemFree  api.Bytes `json:"host_mem_free,omitempty"`
+	HostMemTotal api.Bytes `json:"host_mem_total,omitempty"`
 }
 
 // Env reads the machine; tests replace it.
@@ -93,6 +96,17 @@ func (m *Monitor) HostCPU() (float64, bool) {
 		return 0, false
 	}
 	return *m.report.HostCPU, true
+}
+
+// HostMemory returns the memory of the whole machine from the desktop app's report while that report
+// is fresh.
+func (m *Monitor) HostMemory() (free, total api.Bytes, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.report.HostMemTotal <= 0 || m.reportAt.IsZero() || m.now().Sub(m.reportAt) >= ReportTTL {
+		return 0, 0, false
+	}
+	return m.report.HostMemFree, m.report.HostMemTotal, true
 }
 
 func (m *Monitor) now() time.Time {

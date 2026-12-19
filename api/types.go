@@ -180,10 +180,14 @@ type Job struct {
 
 // Limits caps what a device accepts at once.
 type Limits struct {
-	MaxJobs int     `json:"max_jobs" yaml:"max_jobs"`
-	CPUs    float64 `json:"cpus" yaml:"cpus"`
-	Memory  Bytes   `json:"memory" yaml:"memory"`
-	GPU     bool    `json:"gpu" yaml:"gpu"`
+	// MaxJobs is how many jobs run at the same time. In agent.yml 0 means automatic; the agent then
+	// reports the most its cores could hold and sets AutoJobs.
+	MaxJobs int `json:"max_jobs" yaml:"max_jobs"`
+	// AutoJobs tells the hub to add a job only while cores and memory are really free.
+	AutoJobs bool    `json:"auto_jobs,omitempty" yaml:"-"`
+	CPUs     float64 `json:"cpus" yaml:"cpus"`
+	Memory   Bytes   `json:"memory" yaml:"memory"`
+	GPU      bool    `json:"gpu" yaml:"gpu"`
 }
 
 // Load is a device's current utilisation.
@@ -191,8 +195,12 @@ type Load struct {
 	CPUPercent float64 `json:"cpu_percent"`
 	MemFree    Bytes   `json:"mem_free"`
 	MemTotal   Bytes   `json:"mem_total"`
-	DiskFree   Bytes   `json:"disk_free"`
-	CacheUsed  Bytes   `json:"cache_used"`
+	// HostMemFree and HostMemTotal are the memory of Windows around an agent in WSL, as the desktop
+	// app reports it; 0 when unknown.
+	HostMemFree  Bytes `json:"host_mem_free,omitempty"`
+	HostMemTotal Bytes `json:"host_mem_total,omitempty"`
+	DiskFree     Bytes `json:"disk_free"`
+	CacheUsed    Bytes `json:"cache_used"`
 	// Jobs maps each running job to what its containers use right now. Agents before this field
 	// send none.
 	Jobs map[string]JobUsage `json:"jobs,omitempty"`

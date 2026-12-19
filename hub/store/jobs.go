@@ -64,6 +64,9 @@ type JobRow struct {
 	// Baseline is the expected run time on the server, stored when the job was assigned; 0 when
 	// the job ran on the server or the server could not have run it.
 	Baseline time.Duration
+	// Expected is the memory the job will likely use, filled in by the scheduler and not stored;
+	// 0 means all it may use.
+	Expected api.Bytes
 }
 
 func newJobID() string {
@@ -296,7 +299,7 @@ func (s *Store) Assign(id, device string, forecast, baseline time.Duration, comp
 		if j.State != api.JobQueued {
 			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
 		}
-		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=?, baseline_run=?, comparison=? WHERE id=?`,
+		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=?, baseline_run=?, comparison=?, peak_memory=0 WHERE id=?`,
 			device, ms(s.Now()), forecast.Milliseconds(), baseline.Milliseconds(), compared, id)
 		return api.JobAssigned, err
 	})
@@ -547,6 +550,8 @@ type Run struct {
 	Timings  api.Timings
 	Forecast time.Duration
 	Finished time.Time
+	// PeakMemory is the most memory the run was seen using; 0 when nobody measured.
+	PeakMemory api.Bytes
 }
 
 // History returns the latest finished runs of a project's job, newest first. Cancelled runs and
@@ -557,7 +562,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 	if shards <= 1 {
 		shards = 0
 	}
-	rows, err := s.db.Query(`SELECT device, state, timings, forecast, finished FROM jobs
+	rows, err := s.db.Query(`SELECT device, state, timings, forecast, finished, peak_memory FROM jobs
 		WHERE project = ? AND name = ? AND local = 0 AND state IN ('succeeded','failed','timed_out') AND finished > 0
 		AND COALESCE(json_extract(spec, '$.shards'), 0) = ?
 		ORDER BY finished DESC LIMIT ?`, project, name, shards, limit)
@@ -570,7 +575,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 		var r Run
 		var state, timings string
 		var forecast, finished int64
-		if err := rows.Scan(&r.Device, &state, &timings, &forecast, &finished); err != nil {
+		if err := rows.Scan(&r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory); err != nil {
 			return nil, err
 		}
 		r.State = api.JobState(state)

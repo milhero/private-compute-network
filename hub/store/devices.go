@@ -264,7 +264,15 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 		now, MaxBoot.Milliseconds(), now,
 		len(hb.Running) > 0, now,
 		hb.InUse, hb.InUse, len(hb.Running) > 0, name)
-	return err
+	if err != nil {
+		return err
+	}
+	for id, u := range hb.Load.Jobs {
+		if _, err := s.db.Exec(`UPDATE jobs SET peak_memory = ? WHERE id = ? AND device = ? AND peak_memory < ?`, u.Memory, id, name, u.Memory); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MaxBoot is the longest start that still counts as a measured boot time; a device that shows up

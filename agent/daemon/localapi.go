@@ -173,6 +173,10 @@ func (a *Agent) localPresence(w http.ResponseWriter, r *http.Request) {
 		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_cpu_percent must be from 0 to 100")
 		return
 	}
+	if rep.HostMemFree < 0 || rep.HostMemFree > rep.HostMemTotal {
+		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_mem_free must be from 0 to host_mem_total")
+		return
+	}
 	a.SetPresenceReport(rep)
 	w.WriteHeader(http.StatusNoContent)
 }

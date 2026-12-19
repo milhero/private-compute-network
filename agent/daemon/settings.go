@@ -62,7 +62,11 @@ func validateSettings(u api.LocalSettingsUpdate, hw api.LocalHardware, modes []s
 // again after gpuRecheck.
 func (a *Agent) hardware() api.LocalHardware {
 	load := a.Load()
-	return api.LocalHardware{CPUs: goruntime.NumCPU(), Memory: load.MemTotal, GPU: a.hasGPU(), DiskFree: load.DiskFree, CacheUsed: api.Bytes(a.Cache.Usage())}
+	var host api.Bytes
+	if a.Presence != nil {
+		_, host, _ = a.Presence.HostMemory()
+	}
+	return api.LocalHardware{CPUs: goruntime.NumCPU(), Memory: load.MemTotal, HostMemory: host, GPU: a.hasGPU(), DiskFree: load.DiskFree, CacheUsed: api.Bytes(a.Cache.Usage())}
 }
 
 func (a *Agent) hasGPU() bool {

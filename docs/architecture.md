@@ -34,6 +34,24 @@ The hub never runs jobs itself.
 - The hub dials a dedicated WireGuard tunnel to the server. Through it the server reaches only the hub API port; nothing is routed into the home network. No port is opened at home.
 - All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles (`agent`, `client`, `observer`). Certificates renew automatically and can be revoked.
 
+## Jobs side by side
+
+With `limits.max_jobs: 0` a device takes as many jobs as it has room for. The hub decides that each
+time, from what the device reports every ten seconds. The first job needs only to fit the limits;
+another one starts beside it while
+
+- the cores the jobs ask for stay within the device's CPU limit (10 % more at most),
+- the processor is less than 85 % busy,
+- the memory the jobs will likely use stays within the memory limit, and
+- that memory is free right now, with 2 GB left over. For a PC with the agent in WSL the free memory
+  of Windows counts too, which the desktop app reports, so a browser with many tabs or a game's
+  launcher keeps its memory.
+
+What a job will likely use is the highest memory its last runs were seen using plus 30 %, once three
+runs were measured; until then it is what the job asks for. A job still may use all it asks for.
+A number above 0 in `limits.max_jobs` is a fixed limit, and the hub then plans with what the jobs
+ask for.
+
 ## Jobs
 
 A job is a toolbox image, a command, inputs and declared outputs. Projects describe their jobs in `.pcn.yml`:

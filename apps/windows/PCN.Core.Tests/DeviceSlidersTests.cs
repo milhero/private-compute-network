@@ -70,6 +70,14 @@ public class DeviceSlidersTests
     }
 
     [Fact]
+    public void MemoryInWslNamesWhatThePcHas()
+    {
+        Assert.Equal("21 GB von 24 GB für WSL (der PC hat 32 GB)", For("de-DE").OfMemory(21 * G, 24 * G - 1, wsl: true, host: 32 * G - 1));
+        Assert.Equal("21 GB of 24 GB for WSL (this PC has 32 GB)", For("en-US").OfMemory(21 * G, 24 * G, wsl: true, host: 32 * G));
+        Assert.Equal("8 GB of 24 GB", For("en-US").OfMemory(8 * G, 24 * G, wsl: false, host: 32 * G));
+    }
+
+    [Fact]
     public void ModesHaveNamesAndDetails()
     {
         var de = For("de-DE");

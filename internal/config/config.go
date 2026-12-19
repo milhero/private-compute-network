@@ -176,7 +176,7 @@ func AgentDefaults() Agent {
 		cpus = 1
 	}
 	return Agent{
-		Limits:        api.Limits{MaxJobs: 1, CPUs: cpus, Memory: 4 * api.GiB},
+		Limits:        api.Limits{CPUs: cpus, Memory: 4 * api.GiB},
 		CacheLimit:    20 * api.GiB,
 		MinDiskFree:   5 * api.GiB,
 		Runtime:       defaultRuntime(),
@@ -263,8 +263,8 @@ func (a Agent) Validate() error {
 	if u, err := url.Parse(a.Hub); err != nil || u.Scheme != "https" || u.Host == "" {
 		errs = append(errs, fmt.Errorf("hub must be an https URL, got %q", a.Hub))
 	}
-	if a.Limits.MaxJobs < 1 || a.Limits.CPUs <= 0 || a.Limits.Memory < 256*api.MiB {
-		errs = append(errs, errors.New("limits need max_jobs >= 1, cpus > 0 and memory >= 256M"))
+	if a.Limits.MaxJobs < 0 || a.Limits.CPUs <= 0 || a.Limits.Memory < 256*api.MiB {
+		errs = append(errs, errors.New("limits need max_jobs >= 0 (0 is automatic), cpus > 0 and memory >= 256M"))
 	}
 	if p, err := netip.ParsePrefix(a.NetworkPool); err != nil || !p.Addr().Is4() || p.Bits() > 24 || !p.Addr().IsPrivate() {
 		errs = append(errs, fmt.Errorf("network_pool must be a private IPv4 range of /24 or larger, got %q", a.NetworkPool))

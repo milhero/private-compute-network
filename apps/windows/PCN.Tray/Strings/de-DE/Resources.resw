@@ -853,6 +853,9 @@
   <data name="OfMemoryWsl" xml:space="preserve">
     <value>{0} von {1} für WSL</value>
   </data>
+  <data name="OfMemoryWslHost" xml:space="preserve">
+    <value>{0} von {1} für WSL (der PC hat {2})</value>
+  </data>
   <data name="CacheLimit" xml:space="preserve">
     <value>Zwischenspeicher höchstens</value>
   </data>

@@ -130,6 +130,7 @@ cd apps\windows
 
 | Parameter | Default |
 |---|---|
+| `-Version` | the commit, as `pcn --version` shows it; `dev` without a repository |
 | `-Runtime` | `win-x64` (or `win-arm64`) |
 | `-Configuration` | `Release` |
 | `-Output` | `apps\windows\publish\<runtime>` |

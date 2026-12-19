@@ -55,6 +55,8 @@ public sealed record LocalHardware
 {
     public int Cpus { get; init; }
     public long Memory { get; init; }
+    /// <summary>The memory of the whole PC when the agent sees only WSL's share; 0 when unknown.</summary>
+    public long HostMemory { get; init; }
     public bool Gpu { get; init; }
     public long DiskFree { get; init; }
     public long CacheUsed { get; init; }

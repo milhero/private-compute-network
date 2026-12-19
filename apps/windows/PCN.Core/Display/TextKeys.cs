@@ -306,6 +306,7 @@ public static class TextKeys
     public const string OfCores = "OfCores";
     public const string OfMemory = "OfMemory";
     public const string OfMemoryWsl = "OfMemoryWsl";
+    public const string OfMemoryWslHost = "OfMemoryWslHost";
     public const string CacheLimit = "CacheLimit";
     public const string CacheUsed = "CacheUsed";
     public const string CacheClear = "CacheClear";

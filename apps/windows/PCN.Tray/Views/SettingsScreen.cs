@@ -328,11 +328,11 @@ internal sealed class SettingsScreen : Screen
         cpuRow.Children.Add(cpus.At(1));
 
         var (memMin, memMax) = DeviceSliders.MemoryGiB(s);
-        var memRow = rows.Row(T[TextKeys.LimitMemory], T.OfMemory(DeviceSliders.Bytes(DeviceSliders.MemoryValue(s)), s.Hardware.Memory, wsl));
+        var memRow = rows.Row(T[TextKeys.LimitMemory], T.OfMemory(DeviceSliders.Bytes(DeviceSliders.MemoryValue(s)), s.Hardware.Memory, wsl, s.Hardware.HostMemory));
         var memory = rows.Slider(T[TextKeys.LimitMemory], memMin, memMax, DeviceSliders.MemoryValue(s),
-            v => memRow.SetDetail(T.OfMemory(DeviceSliders.Bytes(v), s.Hardware.Memory, wsl)),
+            v => memRow.SetDetail(T.OfMemory(DeviceSliders.Bytes(v), s.Hardware.Memory, wsl, s.Hardware.HostMemory)),
             v => Send(new LocalSettingsUpdate { Memory = DeviceSliders.Bytes(v) }, "limits.memory", memRow,
-                () => Reset(memRow, DeviceSliders.MemoryValue(local!), v2 => T.OfMemory(DeviceSliders.Bytes(v2), s.Hardware.Memory, wsl))));
+                () => Reset(memRow, DeviceSliders.MemoryValue(local!), v2 => T.OfMemory(DeviceSliders.Bytes(v2), s.Hardware.Memory, wsl, s.Hardware.HostMemory))));
         memRow.Children.Add(memory.At(1));
 
         Row? gpuRow = null;

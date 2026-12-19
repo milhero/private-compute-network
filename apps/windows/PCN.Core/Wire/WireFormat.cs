@@ -95,6 +95,7 @@ public static class WireFormat
             {
                 Cpus = hardware.Int("cpus"),
                 Memory = hardware.Size("memory"),
+                HostMemory = hardware.Size("host_memory"),
                 Gpu = hardware.Bool("gpu"),
                 DiskFree = hardware.Size("disk_free"),
                 CacheUsed = hardware.Size("cache_used"),
