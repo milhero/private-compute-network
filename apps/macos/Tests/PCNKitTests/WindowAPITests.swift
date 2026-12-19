@@ -265,3 +265,26 @@ struct StubAgent {
 
     var requests: [StubProtocol.Seen] { StubProtocol.requests(token: token) }
 }
+
+@Suite("The whole queue")
+struct WholeQueueTests {
+    private static func job(_ i: Int, _ state: String) -> String {
+        let id = String(format: "j%04d", i)
+        let created = String(format: "2026-12-18T10:%02d:%02dZ", i / 60 % 60, i % 60)
+        return #"{"id": "\#(id)", "state": "\#(state)", "spec": {"project": "p", "name": "n\#(i)"}, "created": "\#(created)"}"#
+    }
+
+    @Test func theWholeQueueIsReadNotOnlyTheNewestHundred() async throws {
+        let queued = (0..<150).map { Self.job($0, "queued") }
+        let agent = try StubAgent { seen in
+            let open = seen.url.query?.contains("state=") == true
+            let list = open ? queued : Array(queued.dropFirst(50)) + [Self.job(900, "succeeded")]
+            return StubProtocol.Reply(chunks: [("[" + list.joined(separator: ",") + "]").data])
+        }
+        let jobs = try await agent.backend.jobs()
+        #expect(jobs.filter { $0.state == .queued }.count == 150)
+        #expect(jobs.filter { $0.state == .succeeded }.count == 1)
+        #expect(Set(jobs.map(\.id)).count == 151)
+        #expect(agent.requests.contains { $0.url.query == "state=queued,assigned,running&limit=1000" })
+    }
+}

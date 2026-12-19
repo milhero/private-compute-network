@@ -29,9 +29,15 @@ public struct LocalAPIBackend: Backend {
         try decodeList(Device.self, from: try await send("GET", "/v1/devices"))
     }
 
+    /// The newest hundred jobs, and every job still waiting or running however many there are:
+    /// the queue page and its badge need the whole queue, not only its newest part.
     public func jobs() async throws -> [Job] {
-        let query = [URLQueryItem(name: "limit", value: "100")]
-        return try decodeList(Job.self, from: try await send("GET", "/v1/jobs", query: query))
+        let newest = try decodeList(Job.self, from: try await send("GET", "/v1/jobs", query: [URLQueryItem(name: "limit", value: "100")]))
+        let open = try decodeList(Job.self, from: try await send("GET", "/v1/jobs", query: [
+            URLQueryItem(name: "state", value: "queued,assigned,running"), URLQueryItem(name: "limit", value: "1000"),
+        ]))
+        let ids = Set(open.map(\.id))
+        return open + newest.filter { !ids.contains($0.id) }
     }
 
     public func setPause(device: String, mode: PauseMode) async throws -> Device? {
