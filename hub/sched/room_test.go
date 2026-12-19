@@ -27,7 +27,7 @@ func TestAnotherJobNeedsRoom(t *testing.T) {
 	asks := func(cpus float64, memory api.Bytes) store.JobRow {
 		return job(func(s *api.JobSpec) { s.Resources.CPUs, s.Resources.Memory = cpus, memory })
 	}
-	one := Usage{Jobs: 1, CPUs: 4, Memory: 8 * api.GiB, Expected: 8 * api.GiB, Growth: 5 * api.GiB}
+	one := Usage{Jobs: 1, CPUs: 4, ExpectedCPUs: 4, Memory: 8 * api.GiB, Expected: 8 * api.GiB, Growth: 5 * api.GiB}
 	for _, c := range []struct {
 		name string
 		job  store.JobRow
@@ -36,8 +36,8 @@ func TestAnotherJobNeedsRoom(t *testing.T) {
 		ok   bool
 	}{
 		{"beside one", asks(4, 8*api.GiB), autoDev(nil), one, true},
-		{"three of four cores on eleven", asks(4, 2*api.GiB), autoDev(nil), Usage{Jobs: 2, CPUs: 8, Expected: 8 * api.GiB}, true},
-		{"cores used up", asks(4, api.GiB), autoDev(nil), Usage{Jobs: 3, CPUs: 12}, false},
+		{"three of four cores on eleven", asks(4, 2*api.GiB), autoDev(nil), Usage{Jobs: 2, CPUs: 8, ExpectedCPUs: 8, Expected: 8 * api.GiB}, true},
+		{"cores used up", asks(4, api.GiB), autoDev(nil), Usage{Jobs: 3, CPUs: 12, ExpectedCPUs: 12}, false},
 		{"processor already full", asks(1, api.GiB), autoDev(func(d *api.Device) { d.Load.CPUPercent = 92 }), one, false},
 		{"first job ignores the load", asks(4, 8*api.GiB), autoDev(func(d *api.Device) { d.Load.CPUPercent, d.Load.MemFree = 95, api.GiB }), Usage{}, true},
 		{"over the memory limit", asks(1, 14*api.GiB), autoDev(nil), one, false},

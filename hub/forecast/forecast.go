@@ -62,10 +62,14 @@ type DeviceState struct {
 	Wake time.Duration
 	// Slowdown is the device's k, see LearnSlowdown.
 	Slowdown float64
+	// Influences are the values that were found to matter on this device.
+	Influences []api.Influence
 }
 
 // Input is everything one estimate needs.
 type Input struct {
+	// CPUs is the cores the job will likely keep busy; 0 means those it asks for.
+	CPUs          float64
 	Spec          api.JobSpec
 	SnapshotBytes int64
 	Devices       []DeviceState
@@ -100,6 +104,10 @@ func Estimate(in Input) api.Estimate {
 			run, low, high = scale(run, f), scale(low, f), scale(high, f)
 			basis.Args["busy_percent"] = fmt.Sprintf("%.0f", foreignLoad(d))
 		}
+		// A sleeping device will be in another state once it is up.
+		if f := Condition(d.Influences, d.Load.Values()); f != 1 && d.Wake == 0 {
+			run, low, high = scale(run, f), scale(low, f), scale(high, f)
+		}
 		bw := d.Bandwidth
 		if bw <= 0 {
 			bw = AssumedBandwidth
@@ -107,13 +115,17 @@ func Estimate(in Input) api.Estimate {
 		tin := time.Duration(float64(in.SnapshotBytes) / bw * float64(time.Second))
 		tout := time.Duration(outBytes / bw * float64(time.Second))
 		alone := run
+		cpus := in.CPUs
+		if cpus <= 0 {
+			cpus = in.Spec.Resources.CPUs
+		}
 		wait, slows := time.Duration(0), time.Duration(0)
 		// In the place of the job that ends first, and beside the rest of them.
-		laterRun, laterSlows := beside(alone, in.Spec.Resources.CPUs, withoutFirst(d.Active), d)
+		laterRun, laterSlows := beside(alone, cpus, withoutFirst(d.Active), d)
 		if d.Busy {
 			wait, run, slows = nextFree(d.Active), laterRun, laterSlows
 		} else if len(d.Active) > 0 {
-			run, slows = beside(alone, in.Spec.Resources.CPUs, d.Active, d)
+			run, slows = beside(alone, cpus, d.Active, d)
 			// There is room, but together they would take longer than one after the other.
 			if later := nextFree(d.Active) + laterRun + laterSlows; d.Slowdown > 0 && later < run+slows {
 				de.Busy = true
@@ -181,9 +193,19 @@ func RunTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 // runTime picks the best basis for the run time on d.
 func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[string]float64) (run, low, high time.Duration, c api.Confidence, basis *api.Reason) {
 	var own, converted []weighted
+	// A run that failed early says nothing about how long the job takes.
+	shortest := time.Duration(0)
+	for i, r := range history {
+		if i < HistoryRuns && r.State == api.JobSucceeded && (shortest == 0 || r.Timings.Run.D() < shortest) {
+			shortest = r.Timings.Run.D()
+		}
+	}
 	for i, r := range history {
 		if i >= HistoryRuns {
 			break
+		}
+		if r.State != api.JobSucceeded && r.Timings.Run.D() < shortest {
+			continue
 		}
 		t := r.Timings.Run.D()
 		if t < MinRun {
@@ -250,8 +272,10 @@ func quantile(xs []weighted, q float64) time.Duration {
 }
 
 // loadFactor slows run times on a device that is already busy with other work.
-func loadFactor(d DeviceState) float64 {
-	p := foreignLoad(d)
+func loadFactor(d DeviceState) float64 { return ForeignFactor(foreignLoad(d)) }
+
+// ForeignFactor is how much longer a job takes while other programs use p percent of the processor.
+func ForeignFactor(p float64) float64 {
 	if p <= 50 {
 		return 1
 	}
@@ -261,17 +285,7 @@ func loadFactor(d DeviceState) float64 {
 // foreignLoad is the processor load that does not come from pcn's own jobs, whose effect is worked
 // out from what they ask for.
 func foreignLoad(d DeviceState) float64 {
-	cores := float64(d.Load.Cores)
-	if cores <= 0 {
-		cores = d.Limits.CPUs
-	}
-	p := d.Load.CPUPercent
-	if cores > 0 {
-		for _, u := range d.Load.Jobs {
-			p -= 100 * u.CPUs / cores
-		}
-	}
-	return math.Max(0, p)
+	return d.Load.ForeignCPU(d.Limits.CPUs)
 }
 
 func scale(d time.Duration, f float64) time.Duration { return time.Duration(float64(d) * f) }

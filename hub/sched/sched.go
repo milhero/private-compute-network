@@ -29,6 +29,8 @@ type Usage struct {
 	Memory api.Bytes
 	// Expected is the memory the jobs will likely use, and Growth the part of it they do not use yet.
 	Expected, Growth api.Bytes
+	// ExpectedCPUs is the cores they will likely keep busy.
+	ExpectedCPUs float64
 }
 
 // Pick chooses a device for a job. It returns the device name, or ok=false with the reason the job
@@ -226,7 +228,7 @@ func (s *Scheduler) Pass() error {
 	if err != nil {
 		return err
 	}
-	expect := s.expecter()
+	expect := s.expecter(devices)
 	usage := map[string]Usage{}
 	active := map[string][]forecast.Active{}
 	var queued []store.JobRow
@@ -245,7 +247,8 @@ func (s *Scheduler) Pass() error {
 			s.apply(s.Store.Requeue(j.ID, "device "+j.Device+" stopped responding"))
 			continue
 		}
-		addUsage(usage, byName[j.Device], j, expect(j.Spec))
+		expect(&j)
+		addUsage(usage, byName[j.Device], j)
 		active[j.Device] = append(active[j.Device], activeJob(j, now))
 	}
 	wanted := map[string]bool{}
@@ -259,7 +262,7 @@ func (s *Scheduler) Pass() error {
 		if err != nil {
 			return err
 		}
-		j.Expected = expectedMemory(j.Spec, history)
+		j.Expected, j.ExpectedCPUs = expectedMemory(j.Spec, history), s.crowd(devices).cpus(j.Spec)
 		est := s.estimateWith(j, size, devices, usage, active, history)
 		for _, d := range est.Devices {
 			if d.Eligible {
@@ -282,8 +285,8 @@ func (s *Scheduler) Pass() error {
 		job, err := s.Store.Assign(j.ID, dec.device, dec.run, baseline, est.Devices)
 		s.apply(job, err)
 		if err == nil {
-			addUsage(usage, byName[dec.device], j, j.Expected)
-			active[dec.device] = append(active[dec.device], forecast.Active{Forecast: dec.run, CPUs: j.Spec.Resources.CPUs})
+			addUsage(usage, byName[dec.device], j)
+			active[dec.device] = append(active[dec.device], forecast.Active{Forecast: dec.run, CPUs: wantedCPUs(j)})
 		}
 	}
 	for name, reason := range toWake {
@@ -295,12 +298,17 @@ func (s *Scheduler) Pass() error {
 	return nil
 }
 
-func addUsage(usage map[string]Usage, d api.Device, j store.JobRow, expected api.Bytes) {
+func addUsage(usage map[string]Usage, d api.Device, j store.JobRow) {
+	expected := j.Expected
+	if expected <= 0 {
+		expected = declaredMemory(j.Spec)
+	}
 	u := usage[d.Name]
 	u.Jobs++
 	u.CPUs += j.Spec.Resources.CPUs
 	u.Memory += declaredMemory(j.Spec)
 	u.Expected += expected
+	u.ExpectedCPUs += wantedCPUs(j)
 	u.Growth += max(0, expected-d.Load.Jobs[j.ID].Memory)
 	usage[d.Name] = u
 }
@@ -463,17 +471,17 @@ func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.
 	if err != nil {
 		return api.Estimate{}, err
 	}
-	j.Expected = expectedMemory(j.Spec, history)
+	j.Expected, j.ExpectedCPUs = expectedMemory(j.Spec, history), s.crowd(devices).cpus(j.Spec)
 	return s.estimateWith(j, snapshotBytes, devices, usage, active, history), nil
 }
 
 // estimateWith builds the forecast for one job from the current state and its run history.
 func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active, history []store.Run) api.Estimate {
 	learned := s.crowd(devices)
-	in := forecast.Input{Spec: j.Spec, History: learned.solo(history), SnapshotBytes: snapshotBytes}
+	in := forecast.Input{Spec: j.Spec, CPUs: wantedCPUs(j), History: learned.solo(history), SnapshotBytes: snapshotBytes}
 	now := s.Store.Now()
 	for _, d := range devices {
-		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name), Slowdown: learned.slowdown[d.Name]}
+		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name), Slowdown: learned.slowdown[d.Name], Influences: learned.influences[d.Name]}
 		r := ineligible(j, d, usage[d.Name])
 		if wake, ok := wakeIn(d, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
 			// Judge a sleeping device by what it can do once up; its last load and block are stale.
@@ -509,14 +517,15 @@ func (s *Scheduler) Estimate(req api.EstimateRequest) (api.Estimate, error) {
 	if err != nil {
 		return api.Estimate{}, err
 	}
-	expect := s.expecter()
+	expect := s.expecter(devices)
 	usage := map[string]Usage{}
 	active := map[string][]forecast.Active{}
 	for _, j := range jobs {
 		if j.State == api.JobQueued {
 			continue
 		}
-		addUsage(usage, deviceOf(devices, j.Device), j, expect(j.Spec))
+		expect(&j)
+		addUsage(usage, deviceOf(devices, j.Device), j)
 		active[j.Device] = append(active[j.Device], activeJob(j, now))
 	}
 	return s.estimate(store.JobRow{Job: api.Job{Spec: req.Spec}}, int64(req.SnapshotBytes), devices, usage, active)
@@ -561,7 +570,7 @@ func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates
 	}
 	jobs, _ := s.Store.ActiveJobs()
 	now := s.Store.Now()
-	expect := s.expecter()
+	expect := s.expecter(devices)
 	return func(j store.JobRow) (*api.Reason, []api.DeviceEstimate) {
 		usage := map[string]Usage{}
 		active := map[string][]forecast.Active{}
@@ -569,12 +578,13 @@ func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates
 			if o.State == api.JobQueued || o.ID == j.ID {
 				continue
 			}
-			addUsage(usage, deviceOf(devices, o.Device), o, expect(o.Spec))
+			expect(&o)
+			addUsage(usage, deviceOf(devices, o.Device), o)
 			active[o.Device] = append(active[o.Device], activeJob(o, now))
 		}
 		var waiting *api.Reason
 		if j.State == api.JobQueued {
-			j.Expected = expect(j.Spec)
+			expect(&j)
 			_, waiting, _ = Pick(j, devices, usage)
 		}
 		var size int64

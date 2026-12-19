@@ -22,7 +22,9 @@ const (
 	// peakMargin what is added to the highest of them.
 	peakRuns   = 3
 	peakMargin = 1.3
-	minExpect  = 512 * api.MiB
+	// cpuMargin is added to the cores the busiest measured run used on average.
+	cpuMargin = 1.2
+	minExpect = 512 * api.MiB
 )
 
 // declaredMemory is the most a job and its services can use.
@@ -46,8 +48,17 @@ func expectedMemory(spec api.JobSpec, history []store.Run) api.Bytes {
 	return min(declared, max(minExpect, api.Bytes(float64(peak)*peakMargin)))
 }
 
-// expecter looks up the expected memory of jobs, each kind of job once.
-func (s *Scheduler) expecter() func(api.JobSpec) api.Bytes {
+// expecter returns a function that fills in what a job will likely use. It looks up each kind of job
+// once.
+func (s *Scheduler) expecter(devices []api.Device) func(*store.JobRow) {
+	learned := s.crowd(devices)
+	memory := s.memoryExpecter()
+	return func(j *store.JobRow) {
+		j.Expected, j.ExpectedCPUs = memory(j.Spec), learned.cpus(j.Spec)
+	}
+}
+
+func (s *Scheduler) memoryExpecter() func(api.JobSpec) api.Bytes {
 	known := map[string]api.Bytes{}
 	return func(spec api.JobSpec) api.Bytes {
 		key := fmt.Sprintf("%s\x00%s\x00%d\x00%d", spec.Project, spec.Name, spec.Shards, declaredMemory(spec))
@@ -63,13 +74,21 @@ func (s *Scheduler) expecter() func(api.JobSpec) api.Bytes {
 	}
 }
 
+// wantedCPUs is the cores a job will likely keep busy, or those it asks for while nobody knows.
+func wantedCPUs(j store.JobRow) float64 {
+	if j.ExpectedCPUs > 0 {
+		return j.ExpectedCPUs
+	}
+	return j.Spec.Resources.CPUs
+}
+
 // noRoom reports whether a job would not fit beside those a device with automatic max_jobs already
 // runs.
 func noRoom(job store.JobRow, d api.Device, u Usage) bool {
 	if u.Jobs == 0 {
 		return false
 	}
-	if d.Limits.CPUs > 0 && u.CPUs+job.Spec.Resources.CPUs > d.Limits.CPUs*autoCPUShare {
+	if d.Limits.CPUs > 0 && u.ExpectedCPUs+wantedCPUs(job) > d.Limits.CPUs*autoCPUShare {
 		return true
 	}
 	if d.Load.CPUPercent >= fullCPU {

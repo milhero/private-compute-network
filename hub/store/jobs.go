@@ -67,6 +67,8 @@ type JobRow struct {
 	// Expected is the memory the job will likely use, filled in by the scheduler and not stored;
 	// 0 means all it may use.
 	Expected api.Bytes
+	// ExpectedCPUs is the same for cores.
+	ExpectedCPUs float64
 }
 
 func newJobID() string {
@@ -299,8 +301,8 @@ func (s *Store) Assign(id, device string, forecast, baseline time.Duration, comp
 		if j.State != api.JobQueued {
 			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
 		}
-		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=?, baseline_run=?, comparison=?, peak_memory=0 WHERE id=?`,
-			device, ms(s.Now()), forecast.Milliseconds(), baseline.Milliseconds(), compared, id)
+		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=?, baseline_run=?, comparison=?, peak_memory=0, measured=? WHERE id=?`,
+			device, ms(s.Now()), forecast.Milliseconds(), baseline.Milliseconds(), compared, startMeasured(tx, device), id)
 		return api.JobAssigned, err
 	})
 }
@@ -566,6 +568,8 @@ type DeviceRun struct {
 	// Run is how long the job's command took. Start and End are when, by the hub's clock.
 	Run        time.Duration
 	Start, End time.Time
+	// Measured is nil for runs from before devices reported it.
+	Measured *api.JobMeasured
 }
 
 // RecentRuns returns the latest runs on all devices, newest first, with the time their own command
@@ -573,7 +577,7 @@ type DeviceRun struct {
 // nothing about how long the job takes.
 func (s *Store) RecentRuns(limit int) (runs []DeviceRun, failed map[string]bool, err error) {
 	rows, err := s.db.Query(`SELECT id, device, project, name, state, timings, started, finished,
-		COALESCE(json_extract(spec, '$.shards'), 0), COALESCE(json_extract(spec, '$.resources.cpus'), 0) FROM jobs
+		COALESCE(json_extract(spec, '$.shards'), 0), COALESCE(json_extract(spec, '$.resources.cpus'), 0), measured FROM jobs
 		WHERE local = 0 AND finished > 0 AND device != '' ORDER BY finished DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, nil, err
@@ -582,9 +586,9 @@ func (s *Store) RecentRuns(limit int) (runs []DeviceRun, failed map[string]bool,
 	failed = map[string]bool{}
 	for rows.Next() {
 		var r DeviceRun
-		var state, timings string
+		var state, timings, measured string
 		var started, finished int64
-		if err := rows.Scan(&r.ID, &r.Device, &r.Project, &r.Name, &state, &timings, &started, &finished, &r.Shards, &r.CPUs); err != nil {
+		if err := rows.Scan(&r.ID, &r.Device, &r.Project, &r.Name, &state, &timings, &started, &finished, &r.Shards, &r.CPUs, &measured); err != nil {
 			return nil, nil, err
 		}
 		var t api.Timings
@@ -592,7 +596,7 @@ func (s *Store) RecentRuns(limit int) (runs []DeviceRun, failed map[string]bool,
 		if t.Run <= 0 {
 			continue
 		}
-		r.Run = t.Run.D()
+		r.Run, r.Measured = t.Run.D(), parseMeasured(measured)
 		r.End = fromMS(finished).Add(-t.Collect.D())
 		r.Start = r.End.Add(-r.Run)
 		// Never earlier than the hub knows it started, whatever the device's clock measured.

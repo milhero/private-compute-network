@@ -172,10 +172,13 @@ type Job struct {
 	// job, so a finished job keeps the figures its device was chosen on. Empty before that, for
 	// local runs, and for jobs assigned by older hubs.
 	Comparison []DeviceEstimate `json:"comparison,omitempty"`
-	Timings    *Timings         `json:"timings,omitempty"`
-	Created    time.Time        `json:"created"`
-	Started    time.Time        `json:"started,omitzero"`
-	Finished   time.Time        `json:"finished,omitzero"`
+	// Measured is what the run used and what its device was like. Like Estimates only a single job
+	// that is read carries it.
+	Measured *JobMeasured `json:"measured,omitempty"`
+	Timings  *Timings     `json:"timings,omitempty"`
+	Created  time.Time    `json:"created"`
+	Started  time.Time    `json:"started,omitzero"`
+	Finished time.Time    `json:"finished,omitzero"`
 }
 
 // Limits caps what a device accepts at once.
@@ -206,6 +209,8 @@ type Load struct {
 	// Jobs maps each running job to what its containers use right now. Agents before this field
 	// send none.
 	Jobs map[string]JobUsage `json:"jobs,omitempty"`
+	// Sensors holds whatever else the device can measure, see the Sensor names.
+	Sensors map[string]float64 `json:"sensors,omitempty"`
 }
 
 // JobUsage is what one job's containers use right now.
@@ -216,6 +221,12 @@ type JobUsage struct {
 	// CPULimit and MemoryLimit are what the job may use at most, its services included.
 	CPULimit    float64 `json:"cpu_limit,omitempty"`
 	MemoryLimit Bytes   `json:"memory_limit,omitempty"`
+	Processes   int     `json:"processes,omitempty"`
+	// What the job moved since it started, where the container engine counts it.
+	NetIn     Bytes `json:"net_in,omitempty"`
+	NetOut    Bytes `json:"net_out,omitempty"`
+	DiskRead  Bytes `json:"disk_read,omitempty"`
+	DiskWrite Bytes `json:"disk_write,omitempty"`
 }
 
 // Device is a registered machine.

@@ -149,6 +149,8 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	if !v.State.Terminal() {
 		v = withOutlook(v, s.Store, s.Sched.Outlook())
 	}
+	// What was measured is a bonus; without it the job still shows.
+	v.Measured, _ = s.Store.Measured(v.ID)
 	writeJSON(w, http.StatusOK, v)
 }
 

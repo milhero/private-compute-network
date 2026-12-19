@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /v1/stats", s.auth(watch, s.stats))
 	mux.Handle("GET /v1/load", s.auth(watch, s.load))
+	mux.Handle("GET /v1/devices/{name}/measurements", s.auth(watch, s.measurements))
 	mux.Handle("PUT /v1/devices/{name}/appearance", s.auth(watch, s.setAppearance))
 	mux.Handle("GET /v1/surface", s.auth(watch, s.getSurface))
 	mux.Handle("POST /v1/surface/check", s.auth(watch, s.checkSurface))
@@ -140,6 +141,9 @@ func (s *Server) Maintain(ctx context.Context, snapshotKeep, resultKeep, logKeep
 		}
 		if err := s.Store.PruneLogs(time.Now().Add(-logKeep)); err != nil {
 			s.Log.Error("log prune", "err", err)
+		}
+		if err := s.Store.PruneMeasurements(); err != nil {
+			s.Log.Error("measurement prune", "err", err)
 		}
 		select {
 		case <-ctx.Done():

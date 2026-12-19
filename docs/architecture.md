@@ -64,8 +64,28 @@ With that it compares, for each device, when the new job would be done, and adds
 jobs already running there would be done because of it. So a second job goes to the PC when the PC is
 still quickest with two, to another device when that one gets both done sooner, and waits for the PC
 when running together would take longer than one after the other. `pcn estimate` and the job details
-show the numbers. Past run times count as if each run had been alone, so a crowded evening does not
+show the numbers. What a job asks for is often more than it uses: once three of its runs were
+measured, the hub plans with the cores and memory they really used. Past run times count as if each run had been alone, so a crowded evening does not
 make a device look slow.
+
+### What devices measure
+
+Every ten seconds a device sends all it can read: processor load, busiest core, clock, temperature,
+time lost to other virtual machines, how much of the time work waited for processor, memory or disk,
+swap, disk and network traffic, and load, memory, temperature, power and clock of an NVIDIA card. A
+value a device cannot read is missing, never zero. Inside WSL and on a rented server the processor's
+temperature is not visible, and macOS gives it only to programs of the administrator; there the
+limit macOS puts on the processor's speed stands in for it.
+
+The hub keeps minutes for 14 days and hours for two years, and for each job what it used and the
+state its device was in. `pcn sensors <device>` shows them, `pcn job` what one job used.
+
+Storing a value does not make it count. The hub compares the state a job found when it was assigned
+with how much longer or shorter than usual the job then took. A value counts only when the two go
+together so clearly that chance would do the same in less than one of a hundred tries over all values
+together. That takes at least 12 measured runs on a device. Then the value stretches or shrinks that
+device's forecasts by what was learned, never beyond 0.75 to 1.6 times, and at most three values
+count at once. A run that failed sooner than any successful one took is left out of the forecasts.
 
 ## Jobs
 

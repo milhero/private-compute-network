@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/milhero/private-compute-network/api"
 )
@@ -18,6 +19,9 @@ type LoadProbe struct {
 	mu        sync.Mutex
 	idle, tot uint64
 	hasPrev   bool
+
+	sensorMu sync.Mutex
+	sensors  sensorState
 }
 
 // Read returns the current load. CPU is averaged since the previous call.
@@ -64,5 +68,8 @@ func (p *LoadProbe) Read() api.Load {
 	if err := syscall.Statfs(p.Dir, &st); err == nil {
 		l.DiskFree = api.Bytes(st.Bavail * uint64(st.Bsize))
 	}
+	p.sensorMu.Lock()
+	defer p.sensorMu.Unlock()
+	l.Sensors = p.sensors.read(time.Now())
 	return l
 }

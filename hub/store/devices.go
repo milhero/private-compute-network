@@ -272,7 +272,7 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 			return err
 		}
 	}
-	return nil
+	return s.measure(name, hb.Load)
 }
 
 // MaxBoot is the longest start that still counts as a measured boot time; a device that shows up

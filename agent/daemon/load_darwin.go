@@ -23,6 +23,9 @@ type LoadProbe struct {
 
 	mu     sync.Mutex
 	logged map[string]bool
+
+	sensorMu sync.Mutex
+	sensors  sensorState
 }
 
 // Read returns the current load. A tool that fails leaves its field at 0.
@@ -44,6 +47,9 @@ func (p *LoadProbe) Read() api.Load {
 	if free, ok := fsutil.DiskFree(p.Dir); ok {
 		l.DiskFree = api.Bytes(free)
 	}
+	p.sensorMu.Lock()
+	defer p.sensorMu.Unlock()
+	l.Sensors = p.sensors.read(time.Now(), p.run)
 	return l
 }
 

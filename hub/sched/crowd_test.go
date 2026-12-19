@@ -26,8 +26,8 @@ func TestLearnCrowdFromOverlaps(t *testing.T) {
 		r("b1", "b", 120, 10), r("b2", "b", 140, 10), r("b3", "b", 160, 10),
 	}
 	c := learnCrowd(runs, nil, []api.Device{{Name: "pc", Limits: api.Limits{CPUs: 10}}})
-	if c.cores["a1"] != 0 || math.Abs(c.cores["a4"]-5) > 0.01 {
-		t.Fatalf("company: %+v", c.cores)
+	if c.stretched["a1"] != 1 || math.Abs(c.stretched["a4"]-1.2) > 0.04 {
+		t.Fatalf("stretched: %+v", c.stretched)
 	}
 	if k := c.slowdown["pc"]; math.Abs(k-0.4) > 0.06 {
 		t.Fatalf("learned %.2f, want 0.4", k)

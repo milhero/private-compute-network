@@ -148,6 +148,13 @@ func (a *App) jobCmd() *cobra.Command {
 					}
 				}
 			}
+			for i, l := range measuredLines(j.Measured) {
+				label := "used"
+				if i > 0 {
+					label = ""
+				}
+				fmt.Fprintf(tw, "%s\t%s\n", label, l)
+			}
 			if j.Error != "" {
 				fmt.Fprintf(tw, "error\t%s\n", j.Error)
 			}

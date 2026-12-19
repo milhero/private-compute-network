@@ -194,6 +194,42 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.LoadHistory{Minutes: minutes, Devices: s.Load.Points(minutes, s.Store.Now())})
 }
 
+// measurements returns what a device measured over the last hours, and what the hub learned from it.
+// Up to two days come by the minute, more by the hour.
+func (s *Server) measurements(w http.ResponseWriter, r *http.Request) {
+	name, hours := r.PathValue("name"), 24
+	if v := r.URL.Query().Get("hours"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 24*365*2 {
+			writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "hours must be from 1 to 17520")
+			return
+		}
+		hours = n
+	}
+	d, err := s.Store.Device(name)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	span := time.Minute
+	if hours > 48 {
+		span = time.Hour
+	}
+	out := api.DeviceMeasurements{Device: name}
+	if d.Online {
+		out.Now = d.Load.Values()
+	}
+	if out.Points, err = s.Store.Measurements(name, span, s.Store.Now().Add(-time.Duration(hours)*time.Hour)); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if out.Slowdown, out.Influences, out.Runs, err = s.Sched.Learned(name); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // setAppearance changes the color the apps show for a device.
 func (s *Server) setAppearance(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")

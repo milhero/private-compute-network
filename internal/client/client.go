@@ -231,6 +231,11 @@ func (c *Client) Devices(ctx context.Context) (d []api.Device, err error) {
 	return d, c.call(ctx, http.MethodGet, "/v1/devices", nil, &d)
 }
 
+// Measurements returns what a device measured over the last hours.
+func (c *Client) Measurements(ctx context.Context, device string, hours int) (m api.DeviceMeasurements, err error) {
+	return m, c.call(ctx, http.MethodGet, "/v1/devices/"+url.PathEscape(device)+"/measurements?hours="+strconv.Itoa(hours), nil, &m)
+}
+
 // JobQuery filters the job list.
 type JobQuery struct {
 	States  []api.JobState

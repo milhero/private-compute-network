@@ -21,7 +21,7 @@ func (d *Docker) Usage(ctx context.Context) (map[string]api.JobUsage, error) {
 	if err != nil || ps == "" {
 		return nil, err
 	}
-	args := []string{"stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"}
+	args := []string{"stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.PIDs}}\t{{.NetIO}}\t{{.BlockIO}}"}
 	for _, line := range strings.Split(ps, "\n") {
 		if id, _, ok := strings.Cut(line, "\t"); ok {
 			args = append(args, id)
@@ -34,7 +34,8 @@ func (d *Docker) Usage(ctx context.Context) (map[string]api.JobUsage, error) {
 	return dockerUsage(ps, stats), nil
 }
 
-// dockerUsage joins `docker ps` lines (ID, job) with `docker stats` lines (ID, CPU %, memory).
+// dockerUsage joins `docker ps` lines (ID, job) with `docker stats` lines (ID, CPU %, memory, processes,
+// network, disk).
 func dockerUsage(ps, stats string) map[string]api.JobUsage {
 	jobOf := map[string]string{}
 	for _, line := range strings.Split(ps, "\n") {
@@ -57,9 +58,22 @@ func dockerUsage(ps, stats string) map[string]api.JobUsage {
 		u := usage[job]
 		u.CPUs += cpu / 100
 		u.Memory += dockerSize(strings.TrimSpace(mem))
+		if len(f) >= 6 {
+			n, _ := strconv.Atoi(strings.TrimSpace(f[3]))
+			u.Processes += n
+			in, out := dockerPair(f[4])
+			read, write := dockerPair(f[5])
+			u.NetIn, u.NetOut, u.DiskRead, u.DiskWrite = u.NetIn+in, u.NetOut+out, u.DiskRead+read, u.DiskWrite+write
+		}
 		usage[job] = u
 	}
 	return usage
+}
+
+// dockerPair reads two sizes as Docker prints them, e.g. "1.2MB / 3kB".
+func dockerPair(s string) (a, b api.Bytes) {
+	x, y, _ := strings.Cut(s, "/")
+	return dockerSize(strings.TrimSpace(x)), dockerSize(strings.TrimSpace(y))
 }
 
 // dockerSize reads sizes as Docker prints them, e.g. "1.5GiB" or "900kB". Unknown text is 0.
