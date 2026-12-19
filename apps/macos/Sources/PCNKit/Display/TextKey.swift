@@ -241,6 +241,7 @@ public enum TextKey: String, Sendable, CaseIterable {
     case ofCores = "OfCores"
     case ofMemory = "OfMemory"
     case ofMemoryWsl = "OfMemoryWsl"
+    case ofMemoryWslHost = "OfMemoryWslHost"
     case oneMore = "OneMore"
     case online = "Online"
     case `open` = "Open"
