@@ -14,7 +14,9 @@ history and your projects; a settings window; and a compact view in the menu bar
   - **Overview**: running and next jobs, the week's figures with time saved, a
     chart of computing time, a timeline of the last hours and the latest results.
   - **Jobs**: what runs, what waits and why, with estimates per device. Each job
-    opens its live log beside the list and can be cancelled.
+    opens its live log beside the list and can be cancelled. "Details", closed at
+    first, shows what a running job uses and how long it would take on each
+    device; for a finished job it is above the log.
   - **History**: finished jobs with filters for time, project, device and outcome,
     loaded page by page, each with its log.
   - **Projects**: per project the runs, the share that passed, run times per

@@ -24,7 +24,7 @@ With flags, the settings change instead:
   pcn wake pc --auto on        let the hub wake the device when queued work finishes sooner there
   pcn wake pc --idle-off 20m   how long a woken device may sit idle before it is shut down
   pcn wake pc --off            stop waking this device`,
-		Args: cobra.ExactArgs(1),
+		Args: upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
 			if err != nil {
@@ -53,11 +53,19 @@ With flags, the settings change instead:
 				d := api.Duration(idleOff)
 				w.IdleOff = &d
 			}
-			var d api.Device
+			d, picked, err := a.pickDevice(cmd, c, args, "Wake which device?", wakeStatus)
+			if err != nil {
+				return err
+			}
+			if picked && w == (api.WakeSettings{}) {
+				if w, err = a.wakeAction(cmd, d); err != nil {
+					return err
+				}
+			}
 			if w == (api.WakeSettings{}) {
-				d, err = c.Wake(cmd.Context(), args[0])
+				d, err = c.Wake(cmd.Context(), d.Name)
 			} else {
-				d, err = c.SetWake(cmd.Context(), args[0], w)
+				d, err = c.SetWake(cmd.Context(), d.Name, w)
 			}
 			if err != nil {
 				return err

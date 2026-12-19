@@ -25,6 +25,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/fsutil"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/prompt"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
@@ -76,10 +77,32 @@ sends it to the hub and queues the job. With --wait the log streams here, declar
 written back into the project and pcn exits with the job's exit code.
 
 If the hub cannot be reached, a --wait run happens on this machine instead.`,
-		Args: cobra.ExactArgs(1),
+		Args: upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.Job = args[0]
-			_, err := a.run(cmd.Context(), o)
+			var picked bool
+			var err error
+			if o.Job, picked, err = a.pickProjectJob(cmd, args, "Run which job?"); err != nil {
+				return err
+			}
+			if picked && !o.Wait && !o.JSON {
+				how, err := a.Prompt.Choose(cmd.Context(), "How?", []prompt.Option{
+					{Value: "wait", Label: "Run it and follow the log", Detail: "outputs come back into the project"},
+					{Value: "queue", Label: "Only queue it", Detail: "see it later with pcn top or pcn jobs"},
+					{Value: "estimate", Label: "Only show where it would run", Detail: "and how long that takes"},
+				})
+				if err != nil {
+					return err
+				}
+				if how == "estimate" {
+					est, err := a.estimate(cmd.Context(), a.Dir, o.Job, o.Offload)
+					if err == nil {
+						printEstimate(a.Out, est)
+					}
+					return err
+				}
+				o.Wait = how == "wait"
+			}
+			_, err = a.run(cmd.Context(), o)
 			return err
 		},
 	}

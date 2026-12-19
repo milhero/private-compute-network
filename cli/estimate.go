@@ -18,9 +18,13 @@ func (a *App) estimateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "estimate <job>",
 		Short: "Show where a job of this project would finish first, without running it",
-		Args:  cobra.ExactArgs(1),
+		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			est, err := a.estimate(cmd.Context(), a.Dir, args[0], offload)
+			job, _, err := a.pickProjectJob(cmd, args, "Estimate which job?")
+			if err != nil {
+				return err
+			}
+			est, err := a.estimate(cmd.Context(), a.Dir, job, offload)
 			if err != nil {
 				return err
 			}

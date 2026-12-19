@@ -17,6 +17,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/paths"
+	"github.com/milhero/private-compute-network/internal/prompt"
 	"github.com/milhero/private-compute-network/internal/version"
 )
 
@@ -52,6 +53,8 @@ type App struct {
 	HubGrace time.Duration
 	// NewRuntime gives the container runtime for local runs.
 	NewRuntime func(cfg config.Agent, tempDir string) (runtime.Runtime, error)
+	// Prompt asks for what a command lacks; nil when nobody can answer (scripts, pipes).
+	Prompt prompt.Prompter
 }
 
 func defaultApp() (*App, error) {
@@ -67,6 +70,7 @@ func defaultApp() (*App, error) {
 		Out: os.Stdout, Err: os.Stderr, In: os.Stdin, Dir: dir, Paths: p,
 		HubGrace:   60 * time.Second,
 		NewRuntime: runtime.New,
+		Prompt:     prompt.Terminal(os.Stdin, os.Stderr),
 	}, nil
 }
 
@@ -106,7 +110,10 @@ func (a *App) root() *cobra.Command {
 		a.enrollCmd(), a.runCmd(), a.estimateCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
 		a.pauseCmd(), a.wakeCmd(), a.verifyCmd(), a.surfaceCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
 	)
-	return root
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return fmt.Errorf("%w; see %s --help", err, cmd.CommandPath())
+	})
+	return a.group(root, "What do you want to do?")
 }
 
 // Execute runs the command line and returns the process exit code.
@@ -124,7 +131,14 @@ func (a *App) Execute(ctx context.Context, args []string) int {
 		}
 		return ee.code
 	}
+	if errors.Is(err, prompt.ErrCanceled) {
+		return ExitCanceled
+	}
 	fmt.Fprintln(a.Err, "pcn:", err)
+	var nothing nothingError
+	if errors.As(err, &nothing) && a.Prompt != nil {
+		return 0
+	}
 	return ExitPCNError
 }
 

@@ -127,6 +127,7 @@ type topModel struct {
 	confirm string // job ID waiting for y to cancel
 	logsFor string
 	logs    string
+	details bool // show what the selected job uses and how long it takes elsewhere
 	now     func() time.Time
 }
 
@@ -180,7 +181,12 @@ func (m topModel) key(k string) (tea.Model, tea.Cmd) {
 	case "q", "ctrl+c":
 		return m, tea.Quit
 	case "esc":
-		m.logsFor, m.logs = "", ""
+		m.logsFor, m.logs, m.details = "", "", false
+	case "d":
+		m.details = !m.details
+		if m.details {
+			m.focus = focusJobs
+		}
 	case "tab":
 		m.focus = 1 - m.focus
 	case "up", "k":
@@ -315,6 +321,10 @@ func (m topModel) render() string {
 	if m.logsFor != "" {
 		room -= 17
 	}
+	details := m.detailLines()
+	if len(details) > 0 {
+		room -= len(details) + 2
+	}
 	used := 0
 	for i, j := range m.data.Jobs {
 		// An open job gets a second line: when it would be done on each device.
@@ -334,6 +344,13 @@ func (m topModel) render() string {
 		used += need
 	}
 
+	if len(details) > 0 {
+		b.WriteString("\n" + stHead.Render("DETAILS "+m.data.Jobs[m.sel[focusJobs]].ID) + stDim.Render("  (d closes)") + "\n")
+		for _, l := range details {
+			b.WriteString("  " + l + "\n")
+		}
+	}
+
 	if m.logsFor != "" {
 		b.WriteString("\n" + stHead.Render("LOG "+m.logsFor) + stDim.Render("  (esc closes)") + "\n")
 		for _, l := range strings.Split(strings.TrimRight(m.logs, "\n"), "\n") {
@@ -348,8 +365,31 @@ func (m topModel) render() string {
 	case m.status != "":
 		b.WriteString(stText.Render(m.status) + "\n")
 	}
-	b.WriteString(stDim.Render("tab devices/jobs  ↑↓ select  p pause after job  P pause now  r resume  w wake  c cancel  enter log  q quit"))
+	b.WriteString(stDim.Render("tab devices/jobs  ↑↓ select  p pause after job  P pause now  r resume  w wake  c cancel  d details  enter log  q quit"))
 	return b.String()
+}
+
+// detailLines are the details of the selected job while they are open.
+func (m topModel) detailLines() []string {
+	if !m.details || len(m.data.Jobs) == 0 {
+		return nil
+	}
+	j := m.data.Jobs[m.sel[focusJobs]]
+	var out []string
+	if use := usageText(j, m.data.Devices); use != "" {
+		out = append(out, stDim.Render("uses now    ")+stText.Render(use))
+	}
+	for _, l := range comparison(j) {
+		st := stDim
+		if l.Device == j.Device {
+			st = stText
+		}
+		out = append(out, st.Render(fmt.Sprintf("%-12s%-18s", l.Device, l.Time))+stDim.Render(clip(l.Note, max(m.width-34, 20))))
+	}
+	if len(out) == 0 {
+		out = append(out, stDim.Render("nothing known about this job"))
+	}
+	return out
 }
 
 func (m topModel) header(now time.Time) string {

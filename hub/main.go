@@ -27,6 +27,7 @@ import (
 	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/hub/surface"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/prompt"
 	"github.com/milhero/private-compute-network/internal/version"
 )
 
@@ -100,8 +101,9 @@ func openStore(c Config) (*store.Store, error) {
 }
 
 func main() {
+	ask := prompt.Terminal(os.Stdin, os.Stderr)
 	var configPath string
-	root := &cobra.Command{Use: "pcn-hub", Short: "Queue, scheduler and certificate authority of a pcn network", SilenceUsage: true, Version: version.Version}
+	root := &cobra.Command{Use: "pcn-hub", Short: "Queue, scheduler and certificate authority of a pcn network", SilenceUsage: true, SilenceErrors: true, Version: version.Version}
 	root.PersistentFlags().StringVar(&configPath, "config", "/etc/pcn/hub.yml", "config file")
 
 	var initHosts []string
@@ -114,6 +116,13 @@ func main() {
 			dir := filepath.Dir(configPath)
 			if _, err := os.Stat(filepath.Join(dir, "ca", "ca.key")); err == nil {
 				return errors.New("a CA already exists in " + dir + "; refusing to overwrite it")
+			}
+			if len(initHosts) == 0 && ask != nil {
+				s, err := ask.Ask(cmd.Context(), prompt.Question{Label: "Host names and addresses", Hint: "how devices reach the hub, comma separated, e.g. 10.86.0.1,hub.home"})
+				if err != nil {
+					return err
+				}
+				initHosts = strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 			}
 			if len(initHosts) == 0 {
 				return errors.New("--hosts is required (names and addresses clients use to reach the hub)")
@@ -166,6 +175,11 @@ func main() {
 			if err != nil {
 				return err
 			}
+			req := codeRequest{Name: codeName, Roles: codeRoles, Projects: codeProjects, Tags: codeTags}
+			if err := req.complete(cmd, ask); err != nil {
+				return err
+			}
+			codeName, codeRoles, codeProjects, codeTags = req.Name, req.Roles, req.Projects, req.Tags
 			if !server.ValidDeviceName(codeName) {
 				return errors.New("--name must be lowercase letters, digits and dashes")
 			}
@@ -220,7 +234,7 @@ func main() {
 	revokeCmd := &cobra.Command{
 		Use:   "revoke <device>",
 		Short: "Revoke a device and all its certificates",
-		Args:  cobra.ExactArgs(1),
+		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadConfig(configPath)
 			if err != nil {
@@ -231,11 +245,28 @@ func main() {
 				return err
 			}
 			defer st.Close()
-			if err := st.Revoke(args[0]); err != nil {
+			devs, err := st.Devices()
+			if err != nil {
 				return err
 			}
-			_ = st.Audit("hub-admin", "revoke", args[0], "")
-			fmt.Println("revoked", args[0])
+			name, err := pickEnrolled(cmd, ask, args, devs, "Revoke which device?")
+			if err != nil {
+				return err
+			}
+			if len(args) == 0 {
+				v, err := ask.Choose(cmd.Context(), "Revoke "+name+"? It has to enroll again to come back.", []prompt.Option{{Value: "yes", Label: "Revoke it"}, {Value: "no", Label: "Leave it"}})
+				if err != nil {
+					return err
+				}
+				if v != "yes" {
+					return prompt.ErrCanceled
+				}
+			}
+			if err := st.Revoke(name); err != nil {
+				return err
+			}
+			_ = st.Audit("hub-admin", "revoke", name, "")
+			fmt.Println("revoked", name)
 			return nil
 		},
 	}
@@ -269,7 +300,7 @@ func main() {
 	grantCmd := &cobra.Command{
 		Use:   "grant <device> <role>",
 		Short: "Give an enrolled device another role; it arrives with the device's next renewal",
-		Args:  cobra.ExactArgs(2),
+		Args:  upTo(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadConfig(configPath)
 			if err != nil {
@@ -280,11 +311,22 @@ func main() {
 				return err
 			}
 			defer st.Close()
-			name, role := args[0], api.Role(args[1])
+			devs, err := st.Devices()
+			if err != nil {
+				return err
+			}
+			name, err := pickEnrolled(cmd, ask, args, devs, "Give which device another role?")
+			if err != nil {
+				return err
+			}
 			have, err := st.DeviceRoles(name)
 			if errors.Is(err, store.ErrNotFound) {
 				return fmt.Errorf("no enrolled device %q", name)
 			}
+			if err != nil {
+				return err
+			}
+			role, err := pickRole(cmd, ask, args, have)
 			if err != nil {
 				return err
 			}
@@ -305,7 +347,26 @@ func main() {
 	}
 
 	root.AddCommand(initCmd, serveCmd, codeCmd, grantCmd, revokeCmd, devicesCmd)
-	if err := root.Execute(); err != nil {
+	root.RunE = func(cmd *cobra.Command, args []string) error {
+		if ask == nil {
+			return cmd.Help()
+		}
+		name, err := hubMenu(root, ask)
+		if err != nil {
+			return err
+		}
+		sub, _, err := root.Find([]string{name})
+		if err != nil {
+			return err
+		}
+		sub.SetContext(cmd.Context())
+		return sub.RunE(sub, nil)
+	}
+	if err := root.ExecuteContext(context.Background()); err != nil {
+		if errors.Is(err, prompt.ErrCanceled) {
+			os.Exit(130)
+		}
+		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
 }

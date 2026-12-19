@@ -27,6 +27,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/prompt"
 	"github.com/milhero/private-compute-network/internal/version"
 )
 
@@ -44,7 +45,10 @@ func main() {
 		checkCmd(),
 		&cobra.Command{Use: "version", Short: "Print the version", Run: func(cmd *cobra.Command, args []string) { fmt.Println(version.Version) }},
 	)
-	if err := root.Execute(); err != nil {
+	if err := root.ExecuteContext(context.Background()); err != nil {
+		if errors.Is(err, prompt.ErrCanceled) {
+			os.Exit(130)
+		}
 		fmt.Fprintln(os.Stderr, "pcn-agent:", err)
 		os.Exit(1)
 	}
@@ -63,10 +67,16 @@ func enrollCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id := config.Identity{Dir: p.Config, Role: "agent", Hub: hub, Name: name}
+			id := config.Identity{Dir: p.Config, Role: "agent"}
 			if id.Exists() {
 				return fmt.Errorf("already enrolled (%s exists); remove it first to enroll again", id.CertPath())
 			}
+			e := prompt.Enrollment{Hub: hub, Name: name, Code: code, CA: ca}
+			if err := e.Complete(cmd.Context(), prompt.Terminal(os.Stdin, os.Stderr), "pcn-agent enroll"); err != nil {
+				return err
+			}
+			hub, name, code, ca = e.Hub, e.Name, e.Code, e.CA
+			id.Hub, id.Name = hub, name
 			keyPEM, csrPEM, err := pki.NewKeyAndCSR(name)
 			if err != nil {
 				return err
@@ -122,9 +132,6 @@ func enrollCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&probes, "probe-target", nil, "host:port on the home network that jobs must not reach (checked regularly)")
 	cmd.Flags().StringVar(&pool, "pool", "", "address range for job networks; must match the --pool given to the installer")
 	cmd.Flags().BoolVar(&surfaceProbes, "surface-probes", false, "let the hub check open ports of public addresses from here, for the attack surface report (only for a device outside the home network)")
-	for _, f := range []string{"hub", "name", "code", "ca"} {
-		cmd.MarkFlagRequired(f)
-	}
 	return cmd
 }
 

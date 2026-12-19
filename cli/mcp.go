@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/prompt"
 	"github.com/milhero/private-compute-network/internal/version"
 )
 
@@ -78,11 +80,39 @@ func (a *App) mcpCmd() *cobra.Command {
 		Short: "Serve the pcn tools to coding agents over MCP (stdio)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// A coding agent talks to it through a pipe. At a terminal it would wait in silence for
+			// input nobody types, so it says what it is for instead.
+			if a.Prompt != nil || prompt.IsTerminal(a.In) {
+				return a.explainMCP(cmd)
+			}
 			return a.mcpServer().Run(cmd.Context(), &mcp.StdioTransport{})
 		},
 	}
 	cmd.AddCommand(a.mcpInstallCmd())
 	return cmd
+}
+
+const mcpExplained = `pcn mcp is not meant to be started by hand: a coding agent such as Claude Code starts it in the
+background and talks to it, so nothing appears here.
+`
+
+func (a *App) explainMCP(cmd *cobra.Command) error {
+	fmt.Fprint(a.Err, mcpExplained)
+	if a.Prompt == nil {
+		return errors.New("run pcn mcp install to register it with Claude Code")
+	}
+	fmt.Fprintln(a.Err)
+	v, err := a.Prompt.Choose(cmd.Context(), "What do you want to do?", []prompt.Option{
+		{Value: "install", Label: "Register it with Claude Code", Detail: "pcn mcp install; safe to repeat"},
+		{Value: "top", Label: "Watch devices and jobs instead", Detail: "pcn top"},
+		{Value: "leave", Label: "Nothing, back to the command line"},
+	})
+	if err != nil || v == "leave" {
+		return err
+	}
+	root := a.root()
+	root.SetArgs(map[string][]string{"install": {"mcp", "install"}, "top": {"top"}}[v])
+	return root.ExecuteContext(cmd.Context())
 }
 
 type noArgs struct{}

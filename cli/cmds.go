@@ -17,6 +17,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/prompt"
 )
 
 func (a *App) enrollCmd() *cobra.Command {
@@ -25,10 +26,16 @@ func (a *App) enrollCmd() *cobra.Command {
 		Use:   "enroll",
 		Short: "Join the hub with a one-time code from 'pcn-hub code'",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id := config.Identity{Dir: a.Paths.Config, Role: "client", Hub: hub, Name: name}
+			id := config.Identity{Dir: a.Paths.Config, Role: "client"}
 			if id.Exists() {
 				return fmt.Errorf("already enrolled (%s exists)", id.CertPath())
 			}
+			e := prompt.Enrollment{Hub: hub, Name: name, Code: code, CA: ca}
+			if err := e.Complete(cmd.Context(), a.Prompt, "pcn enroll"); err != nil {
+				return err
+			}
+			hub, name, code, ca = e.Hub, e.Name, e.Code, e.CA
+			id.Hub, id.Name = hub, name
 			keyPEM, csrPEM, err := pki.NewKeyAndCSR(name)
 			if err != nil {
 				return err
@@ -53,9 +60,6 @@ func (a *App) enrollCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "device name")
 	cmd.Flags().StringVar(&code, "code", "", "one-time code")
 	cmd.Flags().StringVar(&ca, "ca", "", "hub CA fingerprint (sha256:...)")
-	for _, f := range []string{"hub", "name", "code", "ca"} {
-		cmd.MarkFlagRequired(f)
-	}
 	return cmd
 }
 
@@ -104,14 +108,18 @@ func (a *App) jobCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "job <id>",
-		Short: "Show one job",
-		Args:  cobra.ExactArgs(1),
+		Short: "Show one job: what it uses, how long it took, and how long elsewhere",
+		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
 			if err != nil {
 				return err
 			}
-			j, err := c.Job(cmd.Context(), args[0])
+			picked, _, err := a.pickJob(cmd, c, args, "Which job?", false)
+			if err != nil {
+				return err
+			}
+			j, err := c.Job(cmd.Context(), picked.ID)
 			if err != nil {
 				return err
 			}
@@ -132,8 +140,25 @@ func (a *App) jobCmd() *cobra.Command {
 				fmt.Fprintf(tw, "run time\t%s (fetch %s, prepare %s, collect %s)\n", short(j.Timings.Run.D()),
 					short(j.Timings.Fetch.D()), short(j.Timings.Prepare.D()), short(j.Timings.Collect.D()))
 			}
+			if !j.State.Terminal() && j.Device != "" {
+				// What it uses is a bonus; without the device list the job still shows.
+				if devices, err := c.Devices(cmd.Context()); err == nil {
+					if use := usageText(j, devices); use != "" {
+						fmt.Fprintf(tw, "uses now\t%s\n", use)
+					}
+				}
+			}
 			if j.Error != "" {
 				fmt.Fprintf(tw, "error\t%s\n", j.Error)
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			if lines := comparison(j); len(lines) > 0 {
+				fmt.Fprintln(a.Out, "\nrun time by device")
+				for _, l := range lines {
+					fmt.Fprintln(tw, strings.TrimRight("  "+l.Device+"\t"+l.Time+"\t"+l.Note, "\t"))
+				}
 			}
 			return tw.Flush()
 		},
@@ -147,13 +172,18 @@ func (a *App) logsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs <id>",
 		Short: "Print a job's log",
-		Args:  cobra.ExactArgs(1),
+		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
 			if err != nil {
 				return err
 			}
-			rc, err := c.Logs(cmd.Context(), args[0], 0, follow)
+			j, picked, err := a.pickJob(cmd, c, args, "Which job's log?", false)
+			if err != nil {
+				return err
+			}
+			// Someone who picks a job that still runs wants to watch it.
+			rc, err := c.Logs(cmd.Context(), j.ID, 0, follow || picked && !j.State.Terminal())
 			if err != nil {
 				return err
 			}
@@ -207,13 +237,26 @@ func (a *App) cancelCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Cancel a job",
-		Args:  cobra.ExactArgs(1),
+		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
 			if err != nil {
 				return err
 			}
-			j, err := c.Cancel(cmd.Context(), args[0])
+			j, picked, err := a.pickJob(cmd, c, args, "Cancel which job?", true)
+			if err != nil {
+				return err
+			}
+			if picked {
+				yes, err := a.confirm(cmd.Context(), "Cancel "+j.Spec.Project+"/"+j.Spec.Label()+" ("+j.ID+")?", "Cancel it", "Let it run")
+				if err != nil {
+					return err
+				}
+				if !yes {
+					return prompt.ErrCanceled
+				}
+			}
+			j, err = c.Cancel(cmd.Context(), j.ID)
 			if err != nil {
 				return err
 			}
@@ -228,9 +271,13 @@ func (a *App) pauseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pause <device>",
 		Short: "Stop a device from taking jobs (now, after the current job, or resume)",
-		Args:  cobra.ExactArgs(1),
+		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			target, picked, err := a.pickDevice(cmd, c, args, "Pause or resume which device?", deviceStatus)
 			if err != nil {
 				return err
 			}
@@ -241,7 +288,18 @@ func (a *App) pauseCmd() *cobra.Command {
 			case afterJob:
 				mode = api.PauseAfterJob
 			}
-			d, err := c.Pause(cmd.Context(), args[0], mode)
+			if picked && !resume && !afterJob {
+				m, err := a.Prompt.Choose(cmd.Context(), "What about "+target.Name+"?", []prompt.Option{
+					{Value: string(api.PauseAfterJob), Label: "Pause after its job", Detail: "running jobs finish first"},
+					{Value: string(api.PauseNow), Label: "Pause now", Detail: "running jobs go back to the queue"},
+					{Value: string(api.PauseOff), Label: "Resume", Detail: "takes jobs again"},
+				})
+				if err != nil {
+					return err
+				}
+				mode = api.PauseMode(m)
+			}
+			d, err := c.Pause(cmd.Context(), target.Name, mode)
 			if err != nil {
 				return err
 			}
@@ -258,19 +316,29 @@ func (a *App) secretCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "secret", Short: "Manage job secrets"}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "set <project> <name>",
-		Short: "Store a secret on the hub; the value is read from stdin",
+		Short: "Store a secret on the hub; the value is typed hidden or read from stdin",
 		Example: `  printf %s "$NPM_TOKEN" | pcn secret set web-shop NPM_TOKEN
   pcn secret set website DEPLOY_KEY < key.pem`,
-		Args: cobra.ExactArgs(2),
+		Args: upTo(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if f, ok := a.In.(*os.File); ok {
-				if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-					return errors.New("pipe the value in, so it does not end up in your shell history or on screen")
-				}
-			}
-			b, err := io.ReadAll(io.LimitReader(a.In, 64<<10+1))
+			project, name, err := a.pickSecret(cmd, args)
 			if err != nil {
 				return err
+			}
+			var b []byte
+			switch {
+			case a.Prompt != nil:
+				v, err := a.Prompt.Ask(cmd.Context(), prompt.Question{Label: "Value", Hint: "type or paste it, it stays hidden", Secret: true})
+				if err != nil {
+					return err
+				}
+				b = []byte(v)
+			case prompt.IsTerminal(a.In):
+				return errors.New("pipe the value in, so it does not end up in your shell history or on screen")
+			default:
+				if b, err = io.ReadAll(io.LimitReader(a.In, 64<<10+1)); err != nil {
+					return err
+				}
 			}
 			if len(b) > 64<<10 {
 				return errors.New("secret larger than 64 KB")
@@ -279,14 +347,14 @@ func (a *App) secretCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := c.PutSecret(cmd.Context(), args[0], args[1], string(b)); err != nil {
+			if err := c.PutSecret(cmd.Context(), project, name, string(b)); err != nil {
 				return err
 			}
-			fmt.Fprintf(a.Out, "stored %s for %s (%d bytes)\n", args[1], args[0], len(b))
+			fmt.Fprintf(a.Out, "stored %s for %s (%d bytes)\n", name, project, len(b))
 			return nil
 		},
 	})
-	return cmd
+	return a.group(cmd, "Secrets")
 }
 
 func (a *App) toolboxCmd() *cobra.Command {
@@ -294,8 +362,12 @@ func (a *App) toolboxCmd() *cobra.Command {
 	cmd.AddCommand(&cobra.Command{
 		Use:   "publish <name> <version> <arch> <file>",
 		Short: "Upload a toolbox image archive (docker save | zstd) and make it current",
-		Args:  cobra.ExactArgs(4),
+		Args:  upTo(4),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := a.pickToolbox(cmd, args)
+			if err != nil {
+				return err
+			}
 			c, err := a.client()
 			if err != nil {
 				return err
@@ -331,7 +403,7 @@ func (a *App) toolboxCmd() *cobra.Command {
 			return tw.Flush()
 		},
 	})
-	return cmd
+	return a.group(cmd, "Toolboxes")
 }
 
 func (a *App) doctorCmd() *cobra.Command {

@@ -19,8 +19,8 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 |---|---|---|---|
 | GET | `/v1/health` | any | `Health` |
 | GET | `/v1/devices` | any | `[]Device` |
-| GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | any | `[]Job` (newest first); a queued job carries `waiting`, the reason it has no device yet, with `waiting_reason` as a code, and every job that has not finished carries `estimates`, one `DeviceEstimate` per device as in `/v1/estimate`, best first. `since` and `until` (RFC 3339) keep jobs created in `[since, until)`; `before` names the last job of the previous page and continues after it, `400` when no such job exists |
-| GET | `/v1/jobs/{id}` | any | `Job`, with `waiting` and `estimates` as above |
+| GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | any | `[]Job` (newest first); a queued job carries `waiting`, the reason it has no device yet, with `waiting_reason` as a code, and every job that has not finished carries `estimates`, one `DeviceEstimate` per device as in `/v1/estimate`, best first. `since` and `until` (RFC 3339) keep jobs created in `[since, until)`; `before` names the last job of the previous page and continues after it, `400` when no such job exists. A job that has had a device also carries `comparison`, the estimates of that moment for every device, also once it finished |
+| GET | `/v1/jobs/{id}` | any | `Job`, with `waiting`, `estimates` and `comparison` as above |
 | GET | `/v1/jobs/{id}/logs?offset=&follow=1` | client, operator, own jobs | `text/plain`, streamed while the job runs when `follow=1` |
 | GET | `/v1/jobs/{id}/attestation` | client, submit for its jobs | `Attestation`, the hub's signature over the job's result ([signing.md](signing.md)) |
 | GET | `/v1/blobs/{sha256}` | client; agent for its leases; submit for its jobs | raw bytes |
@@ -58,6 +58,16 @@ paused, and the job's `pinned` and `avoid_tags`. `saved.time` is negative when j
 A job counts no saved time when no device with the tag has a run time from
 earlier runs to go by, its own or converted by benchmark, since a default for the kind of job
 would only be a guess. `saved` is missing when no device has the tag.
+
+### What a job uses
+
+A device's `load.jobs` says per running job, by its ID, what its containers use right now:
+`{"cpus": 2.8, "memory": 3328599654, "cpu_limit": 6, "memory_limit": 8589934592}`, in cores and bytes,
+services included. It comes with the heartbeat; agents before this field send none.
+
+A job's `comparison` holds one `DeviceEstimate` per device as the hub saw it when it assigned the
+job. `run` is the time the command itself would take there, also for a device that was left out, as
+long as earlier runs give one; `basis_code` `no_history` marks a default that says nothing.
 
 ### Reason codes
 

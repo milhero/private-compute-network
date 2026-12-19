@@ -18,6 +18,9 @@ instructions that say when to use pcn, what the exit codes mean, and what a mini
 like, so the agent can offer one in a project that has none. Read-only tools are marked as such;
 `pcn_cancel` is marked destructive.
 
+The agent starts `pcn mcp` by itself and talks to it through a pipe. Typed at a terminal, the command
+says so and offers `pcn mcp install` instead of waiting in silence.
+
 Tools: `pcn_devices`, `pcn_estimate`, `pcn_run`, `pcn_jobs`, `pcn_job`, `pcn_logs`, `pcn_cancel`.
 
 ## Block for a project's CLAUDE.md (optional)

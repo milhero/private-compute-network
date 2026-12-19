@@ -32,7 +32,9 @@ Settings > General it can quit instead.
   waits and how soon it would be done on each device:
   `pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps`. Hovering over
   that line says why the devices after "not on" cannot take it. Every job opens
-  its log and can be cancelled.
+  its log and can be cancelled. *Details*, closed at first, shows what a running
+  job uses and how long it would take on each device; for a finished job it is
+  above the log.
 - **History**: the timeline of any day and every run, newest first, filtered
   by project, device, state and time span. The table loads 50 runs at a time
   as you scroll. A row opens the log.
