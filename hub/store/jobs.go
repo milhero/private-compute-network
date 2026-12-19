@@ -555,6 +555,8 @@ type Run struct {
 	Finished time.Time
 	// PeakMemory is the most memory the run was seen using; 0 when nobody measured.
 	PeakMemory api.Bytes
+	// CPUs is what the job asked for then.
+	CPUs float64
 	// Solo is the run time without other jobs beside it, worked out by the scheduler and not stored;
 	// 0 means as measured.
 	Solo time.Duration
@@ -564,7 +566,8 @@ type Run struct {
 type DeviceRun struct {
 	ID, Device, Project, Name string
 	Shards                    int
-	CPUs                      float64
+	// CPUs is the cores it kept busy as far as known, Allowed the cores it asked for.
+	CPUs, Allowed float64
 	// Run is how long the job's command took. Start and End are when, by the hub's clock.
 	Run        time.Duration
 	Start, End time.Time
@@ -596,7 +599,7 @@ func (s *Store) RecentRuns(limit int) (runs []DeviceRun, failed map[string]bool,
 		if t.Run <= 0 {
 			continue
 		}
-		r.Run, r.Measured = t.Run.D(), parseMeasured(measured)
+		r.Run, r.Allowed, r.Measured = t.Run.D(), r.CPUs, parseMeasured(measured)
 		r.End = fromMS(finished).Add(-t.Collect.D())
 		r.Start = r.End.Add(-r.Run)
 		// Never earlier than the hub knows it started, whatever the device's clock measured.
@@ -619,7 +622,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 	if shards <= 1 {
 		shards = 0
 	}
-	rows, err := s.db.Query(`SELECT id, device, state, timings, forecast, finished, peak_memory FROM jobs
+	rows, err := s.db.Query(`SELECT id, device, state, timings, forecast, finished, peak_memory, COALESCE(json_extract(spec, '$.resources.cpus'), 0) FROM jobs
 		WHERE project = ? AND name = ? AND local = 0 AND state IN ('succeeded','failed','timed_out') AND finished > 0
 		AND COALESCE(json_extract(spec, '$.shards'), 0) = ?
 		ORDER BY finished DESC LIMIT ?`, project, name, shards, limit)
@@ -632,7 +635,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 		var r Run
 		var state, timings string
 		var forecast, finished int64
-		if err := rows.Scan(&r.ID, &r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory); err != nil {
+		if err := rows.Scan(&r.ID, &r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory, &r.CPUs); err != nil {
 			return nil, err
 		}
 		r.State = api.JobState(state)

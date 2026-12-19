@@ -34,16 +34,18 @@ type crowd struct {
 	runs map[string]int
 }
 
-func kindOf(project, name string, shards int) string {
+// kindOf names a kind of job. With other cores allowed it uses others and takes another time, so it
+// counts as another kind.
+func kindOf(project, name string, shards int, cpus float64) string {
 	if shards <= 1 {
 		shards = 0
 	}
-	return fmt.Sprintf("%s\x00%s\x00%d", project, name, shards)
+	return fmt.Sprintf("%s\x00%s\x00%d\x00%g", project, name, shards, cpus)
 }
 
 // cpus is the cores a job will likely keep busy, never more than it asks for; 0 when nobody knows.
 func (c crowd) cpus(spec api.JobSpec) float64 {
-	u := c.used[kindOf(spec.Project, spec.Name, spec.Shards)]
+	u := c.used[kindOf(spec.Project, spec.Name, spec.Shards, spec.Resources.CPUs)]
 	if u > 0 && spec.Resources.CPUs > 0 && len(spec.Services) == 0 {
 		u = min(u, spec.Resources.CPUs)
 	}
@@ -63,7 +65,7 @@ func learnCrowd(runs []store.DeviceRun, failed map[string]bool, devices []api.De
 		if r.Measured == nil || r.Measured.Job[api.JobCPUs].N == 0 || failed[r.ID] {
 			continue
 		}
-		kind := kindOf(r.Project, r.Name, r.Shards)
+		kind := kindOf(r.Project, r.Name, r.Shards, r.Allowed)
 		measured[kind]++
 		c.used[kind] = max(c.used[kind], r.Measured.Job[api.JobCPUs].Mean*cpuMargin)
 	}
@@ -75,7 +77,7 @@ func learnCrowd(runs []store.DeviceRun, failed map[string]bool, devices []api.De
 	byDevice := map[string][]store.DeviceRun{}
 	for _, r := range runs {
 		// Older runs of the same kind count with what later ones were seen using.
-		if u := c.used[kindOf(r.Project, r.Name, r.Shards)]; u > 0 {
+		if u := c.used[kindOf(r.Project, r.Name, r.Shards, r.Allowed)]; u > 0 {
 			r.CPUs = u
 		}
 		byDevice[r.Device] = append(byDevice[r.Device], r)
@@ -99,7 +101,8 @@ func (c crowd) learnDevice(name string, cores float64, rs []store.DeviceRun, fai
 			foreign[i] = forecast.ForeignFactor(r.Measured.Start[api.SensorForeignCPU])
 		}
 		if !failed[r.ID] && r.Run >= forecast.MinRun {
-			groups[kindOf(r.Project, r.Name, r.Shards)] = append(groups[kindOf(r.Project, r.Name, r.Shards)], i)
+			kind := kindOf(r.Project, r.Name, r.Shards, r.Allowed)
+			groups[kind] = append(groups[kind], i)
 		}
 	}
 	var samples [][]forecast.Sample

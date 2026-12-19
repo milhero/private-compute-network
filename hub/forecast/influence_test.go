@@ -83,3 +83,21 @@ func TestEarlyFailureIsNoRunTime(t *testing.T) {
 		t.Fatalf("nothing else to go by: %s", pc.Run.D())
 	}
 }
+
+func TestOtherCoresAreAnotherJob(t *testing.T) {
+	old := run("pc", 1000e9)
+	old.CPUs = 4
+	now := run("pc", 400e9)
+	now.CPUs = 9
+	s := fourCores()
+	s.Resources.CPUs = 9
+	at := func(h ...store.Run) float64 {
+		return find(Estimate(Input{Spec: s, Devices: []DeviceState{dev("pc", 0)}, History: h}), "pc").Run.D().Seconds()
+	}
+	if got := at(old); math.Abs(got-667) > 1 {
+		t.Errorf("only runs with four cores: %.0f s", got)
+	}
+	if got := at(now, old, old, old); got != 400 {
+		t.Errorf("one run with nine: %.0f s", got)
+	}
+}

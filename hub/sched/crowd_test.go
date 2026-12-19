@@ -40,3 +40,26 @@ func TestLearnCrowdFromOverlaps(t *testing.T) {
 		t.Fatalf("new device %.2f", k)
 	}
 }
+
+func TestPlansWithTheCoresAJobReallyUses(t *testing.T) {
+	var runs []store.DeviceRun
+	for i := range 3 {
+		m := api.Measures{}
+		m.Add(map[string]float64{api.JobCPUs: 2 + float64(i)/2})
+		at := time.Date(2026, 12, 19, i, 0, 0, 0, time.UTC)
+		runs = append(runs, store.DeviceRun{ID: string(rune('a' + i)), Device: "pc", Project: "p", Name: "n", CPUs: 8, Allowed: 8,
+			Run: time.Minute, Start: at, End: at.Add(time.Minute), Measured: &api.JobMeasured{Job: m}})
+	}
+	devices := []api.Device{{Name: "pc", Limits: api.Limits{CPUs: 10}}}
+	asks := api.JobSpec{Project: "p", Name: "n", Resources: api.Resources{CPUs: 8}}
+	if u := learnCrowd(runs, nil, devices).cpus(asks); math.Abs(u-3.6) > 0.01 {
+		t.Errorf("uses 3 at most plus a margin: %.2f", u)
+	}
+	if u := learnCrowd(runs[:2], nil, devices).cpus(asks); u != 0 {
+		t.Errorf("two runs are too few: %.2f", u)
+	}
+	asks.Resources.CPUs = 10
+	if u := learnCrowd(runs, nil, devices).cpus(asks); u != 0 {
+		t.Errorf("may use more now than it was seen using: %.2f", u)
+	}
+}

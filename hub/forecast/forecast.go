@@ -215,6 +215,12 @@ func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 			t = r.Solo
 		}
 		w := math.Pow(Decay, float64(i))
+		if asks := spec.Resources.CPUs; r.CPUs > 0 && asks > 0 && r.CPUs != asks {
+			// The job may use other cores now than it did then. Few jobs gain the whole difference, so
+			// half of it counts, and one run with today's cores outweighs several of these.
+			t = scale(t, math.Sqrt(r.CPUs/asks))
+			w *= otherCores
+		}
 		if r.Device == d.Name {
 			own = append(own, weighted{float64(t), w})
 			continue
@@ -250,6 +256,9 @@ func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 	}
 	return run, run * 3 / 10, run * 3, api.ConfidenceLow, api.NewReason(api.ReasonCodeNoHistory, "kind", string(spec.Kind))
 }
+
+// otherCores is the weight of a run that was allowed another number of cores than the job is now.
+const otherCores = 0.1
 
 type weighted struct{ v, w float64 }
 
