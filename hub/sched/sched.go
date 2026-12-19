@@ -268,7 +268,7 @@ func (s *Scheduler) Pass() error {
 		if d, ok := byName[dec.device]; ok && !slices.Contains(d.Tags, s.BaselineTag) {
 			baseline, _ = baselineRun(j, devices, history, s.BaselineTag)
 		}
-		job, err := s.Store.Assign(j.ID, dec.device, dec.run, baseline)
+		job, err := s.Store.Assign(j.ID, dec.device, dec.run, baseline, est.Devices)
 		s.apply(job, err)
 		if err == nil {
 			addUsage(usage, dec.device, j.Spec)

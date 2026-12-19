@@ -31,7 +31,10 @@ type Mount struct {
 
 // RunSpec describes the main job container.
 type RunSpec struct {
-	JobID   string
+	JobID string
+	// Project and Job only make the container's name readable.
+	Project string
+	Job     string
 	Image   string
 	Command []string
 	WorkDir string
@@ -54,7 +57,10 @@ type RunSpec struct {
 
 // ServiceSpec describes a helper container next to the job.
 type ServiceSpec struct {
-	JobID   string
+	JobID string
+	// Project and Job only make the container's name readable; Name is the service's.
+	Project string
+	Job     string
 	Name    string
 	Image   string
 	Command []string
@@ -65,6 +71,14 @@ type ServiceSpec struct {
 	Network string
 	DNS     []string
 	NoIPv6  bool
+}
+
+func (s RunSpec) container() string {
+	return ContainerName(JobRef{ID: s.JobID, Project: s.Project, Name: s.Job}, "")
+}
+
+func (s ServiceSpec) container() string {
+	return ContainerName(JobRef{ID: s.JobID, Project: s.Project, Name: s.Job}, "svc-"+s.Name)
 }
 
 // Network is a private per-job network.
@@ -86,7 +100,7 @@ type Runtime interface {
 	// LoadImage imports an uncompressed image archive.
 	LoadImage(ctx context.Context, r io.Reader) error
 	// CreateNetwork creates the job's network; internal networks have no route outside.
-	CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error)
+	CreateNetwork(ctx context.Context, job JobRef, internal bool) (Network, error)
 	// StartService starts a helper container and returns its ID.
 	StartService(ctx context.Context, s ServiceSpec) (string, error)
 	// Exec runs a command in a running container and returns its exit code.

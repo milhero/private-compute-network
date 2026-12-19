@@ -27,7 +27,7 @@ func baselineEnv(t *testing.T, server func(*api.Heartbeat)) *store.Store {
 	st.ApplyHeartbeat("vps", hb)
 	for range 3 {
 		j, _ := st.CreateJob(api.SubmitRequest{Spec: spec(nil)}, "vps")
-		a, err := st.Assign(j.ID, "vps", 0, 0)
+		a, err := st.Assign(j.ID, "vps", 0, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -99,6 +99,12 @@ const schemaV13 = `
 ALTER TABLE devices ADD COLUMN color TEXT NOT NULL DEFAULT '';
 `
 
+// schemaV14 keeps what the scheduler expected of every device when it assigned a job (JSON, empty
+// for none).
+const schemaV14 = `
+ALTER TABLE jobs ADD COLUMN comparison TEXT NOT NULL DEFAULT '';
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -152,7 +158,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

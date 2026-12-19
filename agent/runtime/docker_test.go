@@ -77,7 +77,7 @@ func TestCreateNetworkSkipsOverlaps(t *testing.T) {
 		}
 		return nil
 	}
-	n, err := d.CreateNetwork(context.Background(), "j-1", true)
+	n, err := d.CreateNetwork(context.Background(), JobRef{ID: "j-1"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

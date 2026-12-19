@@ -89,7 +89,7 @@ func (a *Apple) LoadImage(ctx context.Context, r io.Reader) error {
 
 // CreateNetwork picks a free /24 (and /64) from the pools, starting at a position derived from the
 // job ID. An internal network is host-only; the pf anchor still keeps it away from the Mac itself.
-func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error) {
+func (a *Apple) CreateNetwork(ctx context.Context, job JobRef, internal bool) (Network, error) {
 	if !a.Pool.Addr().Is4() || a.Pool.Bits() > 24 {
 		return Network{}, fmt.Errorf("network pool %s must be IPv4 and at least /24", a.Pool)
 	}
@@ -98,29 +98,29 @@ func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) 
 	}
 	count := 1 << (24 - a.Pool.Bits())
 	h := fnv.New32a()
-	h.Write([]byte(jobID))
+	h.Write([]byte(job.ID))
 	start := int(h.Sum32()) % count
-	name := "pcn-" + jobID
+	name := "pcn-" + job.ID
 	var lastErr error
 	for i := 0; i < count && i < 64; i++ {
 		n := (start + i) % count
 		subnet := nthSubnet(a.Pool, n)
 		args := []string{"network", "create", "--subnet", subnet.String(), "--subnet-v6", nthSubnet6(a.Pool6, n).String()}
-		args = append(args, labels(jobID)...)
+		args = append(args, labels(job.ID)...)
 		if internal {
 			args = append(args, "--internal")
 		}
 		args = append(args, name)
 		err := a.CLI(ctx, nil, nil, args...)
 		if err == nil {
-			err = a.openGate(ctx, jobID, name)
+			err = a.openGate(ctx, job, name)
 			if err == nil {
 				err = a.waitFirewall(ctx, subnet)
 			}
 			if err != nil {
 				cleanup := context.WithoutCancel(ctx)
 				if a.gated() {
-					a.CLI(cleanup, nil, nil, "delete", "--force", gateName(jobID))
+					a.CLI(cleanup, nil, nil, "delete", "--force", ContainerName(job, "gate"))
 				}
 				a.CLI(cleanup, nil, nil, "network", "delete", name)
 				return Network{}, err
@@ -138,11 +138,9 @@ func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) 
 
 func (a *Apple) gated() bool { return a.GateImage != "" && a.FirewallState != "" }
 
-func gateName(jobID string) string { return "pcn-" + jobID + "-gate" }
-
 // openGate starts the gate container on network. It only waits; it carries the job's labels, so
 // removing the job removes it too.
-func (a *Apple) openGate(ctx context.Context, jobID, network string) error {
+func (a *Apple) openGate(ctx context.Context, job JobRef, network string) error {
 	if !a.gated() {
 		return nil
 	}
@@ -151,8 +149,8 @@ func (a *Apple) openGate(ctx context.Context, jobID, network string) error {
 			return fmt.Errorf("pull gate image: %w", err)
 		}
 	}
-	args := []string{"run", "--detach", "--name", gateName(jobID), "--network", network, "--cpus", "1", "--memory", appleMemory(appleMinMemory)}
-	args = append(args, labels(jobID)...)
+	args := []string{"run", "--detach", "--name", ContainerName(job, "gate"), "--network", network, "--cpus", "1", "--memory", appleMemory(appleMinMemory)}
+	args = append(args, labels(job.ID)...)
 	args = append(args, a.GateImage, "sleep", "2147483647")
 	if err := a.CLI(ctx, nil, nil, args...); err != nil {
 		return fmt.Errorf("start gate container: %w", err)
@@ -226,7 +224,7 @@ func appleCPUs(c float64) string {
 
 // AppleServiceArgs builds the arguments for a helper service.
 func AppleServiceArgs(s ServiceSpec) []string {
-	args := []string{"run", "--detach", "--name", "pcn-" + s.JobID + "-svc-" + s.Name,
+	args := []string{"run", "--detach", "--name", s.container(),
 		"--network", s.Network + ",alias=" + s.Name, "--cap-drop", "NET_RAW", "--cpus", appleCPUs(max(s.CPUs, 1))}
 	args = append(args, labels(s.JobID)...)
 	if s.Memory > 0 {
@@ -252,7 +250,7 @@ func (a *Apple) StartService(ctx context.Context, s ServiceSpec) (string, error)
 	if _, err := a.out(ctx, AppleServiceArgs(s)...); err != nil {
 		return "", err
 	}
-	return "pcn-" + s.JobID + "-svc-" + s.Name, nil
+	return s.container(), nil
 }
 
 func (a *Apple) Exec(ctx context.Context, id string, cmd []string) (int, error) {
@@ -270,7 +268,7 @@ func (a *Apple) Exec(ctx context.Context, id string, cmd []string) (int, error) 
 // AppleRunArgs builds the arguments for the main container. The virtual machine always gets explicit
 // CPU and memory limits, because the tool's defaults would otherwise apply.
 func AppleRunArgs(s RunSpec) []string {
-	args := []string{"run", "--name", "pcn-" + s.JobID + "-main", "--network", s.Network,
+	args := []string{"run", "--name", s.container(), "--network", s.Network,
 		"--cap-drop", "ALL", "--init"}
 	args = append(args, labels(s.JobID)...)
 	if s.User != "" {
@@ -323,7 +321,7 @@ func (a *Apple) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error) 
 	if s.GPU {
 		return -1, errors.New("GPU jobs are not supported with Apple container")
 	}
-	name := "pcn-" + s.JobID + "-main"
+	name := s.container()
 	done := make(chan error, 1)
 	go func() { done <- a.CLI(context.WithoutCancel(ctx), nil, Combined{out}, AppleRunArgs(s)...) }()
 	select {
@@ -354,7 +352,7 @@ func (a *Apple) managed(ctx context.Context, jobID string) (containers, networks
 	ownContainer := func(name string) bool { return strings.HasPrefix(name, "pcn-") }
 	ownNetwork := ownContainer
 	if jobID != "" {
-		ownContainer = func(name string) bool { return strings.HasPrefix(name, "pcn-"+jobID+"-") }
+		ownContainer = func(name string) bool { return ofJob(name, jobID) }
 		ownNetwork = func(name string) bool { return name == "pcn-"+jobID }
 	}
 	ids, err := a.out(ctx, "list", "--all", "--quiet")

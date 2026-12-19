@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sync"
 	"time"
+
+	"github.com/milhero/private-compute-network/api"
 )
 
 // Fake is an in-memory runtime for tests. RunFunc decides what the main container does.
@@ -26,7 +29,16 @@ type Fake struct {
 	ExecFunc func(id string, cmd []string) int
 	// Throttled maps job IDs to their CPU limit while throttled.
 	Throttled map[string]float64
-	next      int
+	// Usages is what Usage reports.
+	Usages map[string]api.JobUsage
+	next   int
+}
+
+// Usage implements Meter.
+func (f *Fake) Usage(ctx context.Context) (map[string]api.JobUsage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.Usages), nil
 }
 
 // Throttle implements Throttler.
@@ -111,13 +123,13 @@ func ImageArchive(names ...string) []byte {
 	return buf.Bytes()
 }
 
-func (f *Fake) CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error) {
+func (f *Fake) CreateNetwork(ctx context.Context, job JobRef, internal bool) (Network, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.next++
-	n := Network{Name: "pcn-" + jobID, Subnet: fmt.Sprintf("10.213.%d.0/24", f.next)}
+	n := Network{Name: "pcn-" + job.ID, Subnet: fmt.Sprintf("10.213.%d.0/24", f.next)}
 	f.Networks = append(f.Networks, n)
-	f.Objects[jobID] = append(f.Objects[jobID], n.Name)
+	f.Objects[job.ID] = append(f.Objects[job.ID], n.Name)
 	return n, nil
 }
 
@@ -125,7 +137,7 @@ func (f *Fake) StartService(ctx context.Context, s ServiceSpec) (string, error) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Services = append(f.Services, s)
-	id := "pcn-" + s.JobID + "-svc-" + s.Name
+	id := s.container()
 	f.Objects[s.JobID] = append(f.Objects[s.JobID], id)
 	return id, nil
 }
@@ -140,7 +152,7 @@ func (f *Fake) Exec(ctx context.Context, id string, cmd []string) (int, error) {
 func (f *Fake) Run(ctx context.Context, s RunSpec, out io.Writer) (int, error) {
 	f.mu.Lock()
 	f.Runs = append(f.Runs, s)
-	f.Objects[s.JobID] = append(f.Objects[s.JobID], "pcn-"+s.JobID+"-main")
+	f.Objects[s.JobID] = append(f.Objects[s.JobID], s.container())
 	fn := f.RunFunc
 	f.mu.Unlock()
 	if fn == nil {

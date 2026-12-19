@@ -65,7 +65,7 @@ func TestRedeemExpired(t *testing.T) {
 func TestFinishStaleLease(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
-	a, err := s.Assign(j.ID, "pc", 0, 0)
+	a, err := s.Assign(j.ID, "pc", 0, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestFinishStaleLease(t *testing.T) {
 	if _, err := s.Requeue(j.ID, "heartbeat lost"); err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.Assign(j.ID, "pc", 0, 0)
+	b, err := s.Assign(j.ID, "pc", 0, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestRequeueLostAfterThree(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
 	for i := 0; i < MaxAttempts; i++ {
-		a, err := s.Assign(j.ID, "pc", 0, 0)
+		a, err := s.Assign(j.ID, "pc", 0, 0, nil)
 		if err != nil {
 			t.Fatalf("attempt %d assign: %v", i, err)
 		}
@@ -127,7 +127,7 @@ func TestUnassignDoesNotCountAttempt(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
 	for i := 0; i < 5; i++ {
-		if _, err := s.Assign(j.ID, "pc", 0, 0); err != nil {
+		if _, err := s.Assign(j.ID, "pc", 0, 0, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Unassign(j.ID); err != nil {
@@ -142,7 +142,7 @@ func TestUnassignDoesNotCountAttempt(t *testing.T) {
 func TestCancelRunningEndsOnRequeue(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
-	a, _ := s.Assign(j.ID, "pc", 0, 0)
+	a, _ := s.Assign(j.ID, "pc", 0, 0, nil)
 	s.Start(j.ID, "pc", a.LeaseGen)
 	if _, err := s.Cancel(j.ID); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestCancelRunningEndsOnRequeue(t *testing.T) {
 func TestLeaseHandedOutOnce(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
-	a, _ := s.Assign(j.ID, "pc", 0, 0)
+	a, _ := s.Assign(j.ID, "pc", 0, 0, nil)
 	l, err := s.NextLease("pc")
 	if err != nil || l.ID != j.ID {
 		t.Fatalf("lease %v %v", l.ID, err)
@@ -173,7 +173,7 @@ func TestLeaseHandedOutOnce(t *testing.T) {
 	}
 	// Once the agent never picked it up, the job goes back to the queue and may be leased again.
 	s.Unassign(j.ID)
-	a2, _ := s.Assign(j.ID, "pc", 0, 0)
+	a2, _ := s.Assign(j.ID, "pc", 0, 0, nil)
 	if l, err := s.NextLease("pc"); err != nil || l.LeaseGen != a2.LeaseGen || a2.LeaseGen == a.LeaseGen {
 		t.Fatalf("reassigned job not leased: %v", err)
 	}
@@ -183,13 +183,13 @@ func TestCancelAssignedJob(t *testing.T) {
 	s, _ := openTest(t)
 	// Not handed out yet: it ends at once.
 	j := submit(t, s)
-	s.Assign(j.ID, "pc", 0, 0)
+	s.Assign(j.ID, "pc", 0, 0, nil)
 	if c, _ := s.Cancel(j.ID); c.State != api.JobCancelled {
 		t.Fatalf("state %s", c.State)
 	}
 	// Handed out but never started: it ends when the hub takes it back instead of being queued.
 	j = submit(t, s)
-	a, _ := s.Assign(j.ID, "pc", 0, 0)
+	a, _ := s.Assign(j.ID, "pc", 0, 0, nil)
 	s.MarkLeased(j.ID, a.LeaseGen)
 	if c, _ := s.Cancel(j.ID); c.State != api.JobAssigned {
 		t.Fatalf("state %s", c.State)
@@ -202,7 +202,7 @@ func TestCancelAssignedJob(t *testing.T) {
 func TestAppendLogIdempotent(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
-	a, _ := s.Assign(j.ID, "pc", 0, 0)
+	a, _ := s.Assign(j.ID, "pc", 0, 0, nil)
 	for _, c := range []struct {
 		seq  int64
 		data string
@@ -230,12 +230,12 @@ func TestAppendLogIdempotent(t *testing.T) {
 func TestLogOfSecondAttemptIsKept(t *testing.T) {
 	s, _ := openTest(t)
 	j := submit(t, s)
-	a, _ := s.Assign(j.ID, "pc", 0, 0)
+	a, _ := s.Assign(j.ID, "pc", 0, 0, nil)
 	s.Start(j.ID, "pc", a.LeaseGen)
 	s.AppendLog(j.ID, "pc", a.LeaseGen, 1, []byte("first "))
 	s.AppendLog(j.ID, "pc", a.LeaseGen, 2, []byte("attempt\n"))
 	s.Requeue(j.ID, "gone")
-	b, _ := s.Assign(j.ID, "mac", 0, 0)
+	b, _ := s.Assign(j.ID, "mac", 0, 0, nil)
 	s.Start(j.ID, "mac", b.LeaseGen)
 	if err := s.AppendLog(j.ID, "mac", b.LeaseGen, 1, []byte("second")); err != nil {
 		t.Fatal(err)
@@ -292,7 +292,7 @@ func TestDevicesOnlineAndRunning(t *testing.T) {
 	s.RegisterDevice("pc", []api.Role{api.RoleAgent})
 	s.ApplyHeartbeat("pc", api.Heartbeat{OS: "linux", Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 2}})
 	j := submit(t, s)
-	s.Assign(j.ID, "pc", 0, 0)
+	s.Assign(j.ID, "pc", 0, 0, nil)
 	d, err := s.Device("pc")
 	if err != nil || !d.Online || !d.Isolated || len(d.Running) != 1 || d.Limits.MaxJobs != 2 {
 		t.Fatalf("device %+v %v", d, err)
@@ -462,5 +462,25 @@ func TestColorsInJoinOrder(t *testing.T) {
 	}
 	if err := s.SetColor("ghost", "teal"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown device: %v", err)
+	}
+}
+
+func TestComparisonStaysWithTheJob(t *testing.T) {
+	s, _ := openTest(t)
+	j, err := s.CreateJob(api.SubmitRequest{Spec: api.JobSpec{Project: "p", Name: "n"}}, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []api.DeviceEstimate{{Device: "pc", Eligible: true, Run: api.Duration(time.Minute)}, {Device: "vps", Reason: "avoided by the project"}}
+	a, err := s.Assign(j.ID, "pc", time.Minute, 0, want)
+	if err != nil || len(a.Comparison) != 2 || a.Comparison[0].Run.D() != time.Minute || a.Comparison[1].Reason != want[1].Reason {
+		t.Fatalf("assigned: %v %+v", err, a.Comparison)
+	}
+	// Back in the queue the old figures say nothing about the next device.
+	if q, err := s.Unassign(j.ID); err != nil || q.Comparison != nil {
+		t.Fatalf("queued again: %v %+v", err, q.Comparison)
+	}
+	if a, err := s.Assign(j.ID, "pc", 0, 0, nil); err != nil || a.Comparison != nil {
+		t.Fatalf("assigned without figures: %v %+v", err, a.Comparison)
 	}
 }

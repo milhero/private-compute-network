@@ -158,3 +158,30 @@ func TestBasisCodes(t *testing.T) {
 		t.Fatalf("reason: %q %+v", e.Reason, e.ReasonCode)
 	}
 }
+
+// A device that cannot take the job still says how long it would have taken there, for the
+// comparison in the apps; without runs to go by it says nothing rather than a default.
+func TestLeftOutDevicesKeepTheirRunTime(t *testing.T) {
+	left := func(name string, score float64) DeviceState {
+		d := dev(name, score)
+		d.Reason = api.NewReason(api.ReasonCodeOffline)
+		// Its last load is stale and must not stretch the figure.
+		d.Load.CPUPercent = 100
+		return d
+	}
+	h := []store.Run{run("pc", 4*time.Minute), run("mac", 6*time.Minute)}
+	e := Estimate(Input{Spec: spec(), Devices: []DeviceState{dev("pc", 200), left("mac", 0), left("vps", 100)}, History: h})
+	if mac := find(e, "mac"); mac.Eligible || mac.Run.D() != 6*time.Minute || mac.Finish != 0 || mac.Reason != "offline" {
+		t.Fatalf("mac %+v", mac)
+	}
+	if vps := find(e, "vps"); vps.Run.D() != 8*time.Minute || vps.BasisCode.Code != api.ReasonCodeRunsElsewhere {
+		t.Fatalf("vps %+v", vps)
+	}
+	if e.Best != "pc" {
+		t.Fatalf("best %q", e.Best)
+	}
+	e = Estimate(Input{Spec: spec(), Devices: []DeviceState{left("mac", 0)}})
+	if mac := find(e, "mac"); mac.Run != 0 || mac.Basis != "" {
+		t.Fatalf("without history: %+v", mac)
+	}
+}

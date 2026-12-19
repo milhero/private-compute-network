@@ -592,6 +592,19 @@ func TestOpenJobsCarryEstimates(t *testing.T) {
 		t.Fatalf("start: %d", st)
 	}
 	check(api.JobRunning)
+	// What the scheduler weighed at assignment stays with the job, finished or not.
+	compared := func(j api.Job) {
+		t.Helper()
+		if len(j.Comparison) != 2 || j.Comparison[0].Device != "box" || !j.Comparison[0].Eligible {
+			t.Fatalf("%s: comparison %+v", j.State, j.Comparison)
+		}
+		if small := j.Comparison[1]; small.Device != "small" || small.Reason != "too few CPUs" || small.ReasonCode == nil {
+			t.Fatalf("%s: left-out device %+v", j.State, small)
+		}
+	}
+	var running api.Job
+	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &running)
+	compared(running)
 
 	one := 0
 	do(t, box, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/finish", api.FinishReport{LeaseGen: lease.LeaseGen, State: api.JobSucceeded, ExitCode: &one}, nil)
@@ -600,4 +613,5 @@ func TestOpenJobsCarryEstimates(t *testing.T) {
 	if done.State != api.JobSucceeded || done.Estimates != nil {
 		t.Fatalf("finished job: %+v", done)
 	}
+	compared(done)
 }

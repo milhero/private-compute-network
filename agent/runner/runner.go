@@ -178,7 +178,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	if err := r.ensureToolbox(ctx, j, status); err != nil {
 		return fail(err)
 	}
-	netw, err := r.RT.CreateNetwork(ctx, job.ID, spec.Network == api.NetworkNone)
+	netw, err := r.RT.CreateNetwork(ctx, runtime.JobRef{ID: job.ID, Project: spec.Project, Name: spec.Label()}, spec.Network == api.NetworkNone)
 	if err != nil {
 		return fail(fmt.Errorf("create network: %w", err))
 	}
@@ -259,6 +259,8 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	status("running on %s (attempt %d)", r.RT.Name(), job.Attempt)
 	code, runErr := r.RT.Run(runCtx, runtime.RunSpec{
 		JobID:   job.ID,
+		Project: spec.Project,
+		Job:     spec.Label(),
 		Image:   j.Lease.Toolbox.Image(),
 		Command: []string{"bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", spec.Run},
 		WorkDir: WorkDir,
@@ -419,6 +421,28 @@ func (r *Runner) ensureToolbox(ctx context.Context, j Job, status func(string, .
 	return nil
 }
 
+// defaultServiceMemory and defaultServiceCPUs apply to a service that asks for nothing.
+const (
+	defaultServiceMemory = api.GiB
+	defaultServiceCPUs   = 1
+)
+
+// JobLimits is what a job may use at most: its own limits and those of its services.
+func JobLimits(spec api.JobSpec) (cpus float64, memory api.Bytes) {
+	cpus, memory = spec.Resources.CPUs, spec.Resources.Memory
+	for _, svc := range spec.Services {
+		c, m := svc.CPUs, svc.Memory
+		if c <= 0 {
+			c = defaultServiceCPUs
+		}
+		if m <= 0 {
+			m = defaultServiceMemory
+		}
+		cpus, memory = cpus+c, memory+m
+	}
+	return cpus, memory
+}
+
 func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.JobSpec, network string, status func(string, ...any)) error {
 	names := make([]string, 0, len(spec.Services))
 	for n := range spec.Services {
@@ -449,9 +473,9 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 		}
 		mem := int64(svc.Memory)
 		if mem <= 0 {
-			mem = int64(api.GiB)
+			mem = int64(defaultServiceMemory)
 		}
-		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Name: name, Image: svc.Image, Command: svc.Command,
+		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Project: spec.Project, Job: spec.Label(), Name: name, Image: svc.Image, Command: svc.Command,
 			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Network: network, DNS: r.DNS})
 		if err != nil {
 			return fmt.Errorf("service %s: %w", name, err)

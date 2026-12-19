@@ -122,22 +122,22 @@ func (d *Docker) LoadImage(ctx context.Context, r io.Reader) error {
 }
 
 // CreateNetwork picks a free /24 from the pool, starting at a position derived from the job ID.
-func (d *Docker) CreateNetwork(ctx context.Context, jobID string, internal bool) (Network, error) {
+func (d *Docker) CreateNetwork(ctx context.Context, job JobRef, internal bool) (Network, error) {
 	if !d.Pool.Addr().Is4() || d.Pool.Bits() > 24 {
 		return Network{}, fmt.Errorf("network pool %s must be IPv4 and at least /24", d.Pool)
 	}
 	count := 1 << (24 - d.Pool.Bits())
 	h := fnv.New32a()
-	h.Write([]byte(jobID))
+	h.Write([]byte(job.ID))
 	start := int(h.Sum32()) % count
-	name := "pcn-" + jobID
+	name := "pcn-" + job.ID
 	var lastErr error
 	for i := 0; i < count; i++ {
 		n := (start + i) % count
 		subnet := nthSubnet(d.Pool, n)
 		args := []string{"network", "create", "--driver", "bridge", "--ipv6=false", "--subnet", subnet.String(),
 			"--opt", "com.docker.network.bridge.name=" + BridgePrefix + strconv.Itoa(n)}
-		args = append(args, labels(jobID)...)
+		args = append(args, labels(job.ID)...)
 		if internal {
 			args = append(args, "--internal")
 		}
@@ -166,7 +166,7 @@ func nthSubnet(pool netip.Prefix, n int) netip.Prefix {
 func ServiceArgs(s ServiceSpec) []string {
 	// Database images start as root to prepare their data directory and then drop to their own
 	// user; these capabilities are all that needs. Everything else, NET_RAW included, is dropped.
-	args := []string{"run", "--detach", "--name", "pcn-" + s.JobID + "-svc-" + s.Name, "--network", s.Network,
+	args := []string{"run", "--detach", "--name", s.container(), "--network", s.Network,
 		"--network-alias", s.Name, "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
 		"--cap-add", "CHOWN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
 		"--pids-limit", "4096", "--restart", "no"}
@@ -230,7 +230,7 @@ func (d *Docker) Exec(ctx context.Context, id string, cmd []string) (int, error)
 // RunArgs builds the docker run arguments for the main container. It never adds privileged mode,
 // host networking or host paths other than the given mounts.
 func RunArgs(s RunSpec) []string {
-	args := []string{"run", "--detach", "--name", "pcn-" + s.JobID + "-main", "--network", s.Network,
+	args := []string{"run", "--detach", "--name", s.container(), "--network", s.Network,
 		"--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--restart", "no", "--init"}
 	args = append(args, labels(s.JobID)...)
 	if s.User != "" {

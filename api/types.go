@@ -166,11 +166,16 @@ type Job struct {
 	// read; it is not stored, and job events do not carry it.
 	Estimates []DeviceEstimate `json:"estimates,omitempty"`
 	// Forecast is the run time expected when the job was assigned.
-	Forecast Duration  `json:"forecast,omitempty"`
-	Timings  *Timings  `json:"timings,omitempty"`
-	Created  time.Time `json:"created"`
-	Started  time.Time `json:"started,omitzero"`
-	Finished time.Time `json:"finished,omitzero"`
+	Forecast Duration `json:"forecast,omitempty"`
+	// Comparison is what the scheduler expected of every device when it assigned the job: the run
+	// time where there was a basis for one, and why a device was left out. It is stored with the
+	// job, so a finished job keeps the figures its device was chosen on. Empty before that, for
+	// local runs, and for jobs assigned by older hubs.
+	Comparison []DeviceEstimate `json:"comparison,omitempty"`
+	Timings    *Timings         `json:"timings,omitempty"`
+	Created    time.Time        `json:"created"`
+	Started    time.Time        `json:"started,omitzero"`
+	Finished   time.Time        `json:"finished,omitzero"`
 }
 
 // Limits caps what a device accepts at once.
@@ -188,6 +193,19 @@ type Load struct {
 	MemTotal   Bytes   `json:"mem_total"`
 	DiskFree   Bytes   `json:"disk_free"`
 	CacheUsed  Bytes   `json:"cache_used"`
+	// Jobs maps each running job to what its containers use right now. Agents before this field
+	// send none.
+	Jobs map[string]JobUsage `json:"jobs,omitempty"`
+}
+
+// JobUsage is what one job's containers use right now.
+type JobUsage struct {
+	// CPUs is in cores: 2.5 means two and a half cores are busy.
+	CPUs   float64 `json:"cpus"`
+	Memory Bytes   `json:"memory"`
+	// CPULimit and MemoryLimit are what the job may use at most, its services included.
+	CPULimit    float64 `json:"cpu_limit,omitempty"`
+	MemoryLimit Bytes   `json:"memory_limit,omitempty"`
 }
 
 // Device is a registered machine.

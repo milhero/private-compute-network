@@ -81,6 +81,11 @@ func Estimate(in Input) api.Estimate {
 		de := api.DeviceEstimate{Device: d.Name}
 		if d.Reason != nil {
 			de.Reason, de.ReasonCode = d.Reason.Text(), d.Reason
+			// What it would have taken there, for comparison, when runs say so. The load of a
+			// device that is left out does not count: it may be off or asleep.
+			if run, _, _, conf, basis := runTime(in.Spec, d, in.History, scores); basis.Code != api.ReasonCodeNoHistory {
+				de.Run, de.Confidence, de.Basis, de.BasisCode = api.Duration(run), conf, basis.Text(), basis
+			}
 			est.Devices = append(est.Devices, de)
 			continue
 		}

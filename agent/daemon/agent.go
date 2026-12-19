@@ -20,6 +20,7 @@ import (
 	"github.com/milhero/private-compute-network/agent/cache"
 	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/agent/runner"
+	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
@@ -91,6 +92,8 @@ type Agent struct {
 	wake     chan struct{}
 	tasks    sync.WaitGroup
 	hbErrLog time.Time
+	// usageErr keeps the note that job usage cannot be read to one line per start.
+	usageErr sync.Once
 }
 
 type task struct {
@@ -299,8 +302,9 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.checkDisk()
 	a.mu.Lock()
 	running := make(map[string]int64, len(a.running))
+	specs := make(map[string]api.JobSpec, len(a.running))
 	for id, t := range a.running {
-		running[id] = t.gen
+		running[id], specs[id] = t.gen, t.job.Spec
 	}
 	blocked := a.blockReason()
 	inUse := a.inUse
@@ -314,6 +318,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		}
 	}
 	load.CacheUsed = api.Bytes(a.Cache.Usage())
+	load.Jobs = a.jobUsage(ctx, specs)
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
 		Isolated: a.Runner.Isolated(), Blocked: blocked.Text(), BlockedReason: blocked, Limits: limits, Load: load,
@@ -358,6 +363,34 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		a.renewOnRequest(ctx)
 	}
 	a.signal()
+}
+
+// usageTimeout bounds how long a slow container engine may hold up a heartbeat.
+const usageTimeout = 5 * time.Second
+
+// jobUsage asks the engine what each running job uses. An engine that cannot say, or fails, only
+// leaves the figures out of the heartbeat.
+func (a *Agent) jobUsage(ctx context.Context, running map[string]api.JobSpec) map[string]api.JobUsage {
+	m, ok := a.Runner.RT.(runtime.Meter)
+	if !ok || len(running) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
+	defer cancel()
+	usage, err := m.Usage(ctx)
+	if err != nil {
+		a.usageErr.Do(func() { a.Log.Warn("cannot read what jobs use", "err", err) })
+		return nil
+	}
+	out := map[string]api.JobUsage{}
+	for id, spec := range running {
+		// Anything else the engine reports is a leftover or the isolation probe.
+		if u, ok := usage[id]; ok {
+			u.CPULimit, u.MemoryLimit = runner.JobLimits(spec)
+			out[id] = u
+		}
+	}
+	return out
 }
 
 // renewAskedEvery limits renewals the hub asks for, in case a renewal does not end the asking.

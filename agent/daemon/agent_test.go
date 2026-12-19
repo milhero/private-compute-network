@@ -399,3 +399,20 @@ func TestAgentRenewsWhenHubAsks(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// Heartbeats say what the jobs of this agent use, with their limits, and nothing about containers
+// of other jobs.
+func TestJobUsage(t *testing.T) {
+	fake := runtime.NewFake()
+	fake.Usages = map[string]api.JobUsage{"j-mine": {CPUs: 2.5, Memory: api.GiB}, "probe-1": {CPUs: 1}}
+	a := &Agent{Runner: &runner.Runner{RT: fake}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	spec := api.JobSpec{Resources: api.Resources{CPUs: 4, Memory: 6 * api.GiB}, Services: map[string]api.Service{"db": {Memory: 2 * api.GiB}}}
+	got := a.jobUsage(t.Context(), map[string]api.JobSpec{"j-mine": spec, "j-starting": {}})
+	want := api.JobUsage{CPUs: 2.5, Memory: api.GiB, CPULimit: 5, MemoryLimit: 8 * api.GiB}
+	if len(got) != 1 || got["j-mine"] != want {
+		t.Fatalf("got %+v", got)
+	}
+	if got := a.jobUsage(t.Context(), nil); got != nil {
+		t.Fatalf("idle agent asked the engine: %+v", got)
+	}
+}

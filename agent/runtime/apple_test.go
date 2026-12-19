@@ -67,7 +67,7 @@ func TestAppleNetworkUsesBothPools(t *testing.T) {
 		}
 		return nil
 	}
-	n, err := a.CreateNetwork(context.Background(), "j-1", false)
+	n, err := a.CreateNetwork(context.Background(), JobRef{ID: "j-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestAppleNetworkUsesBothPools(t *testing.T) {
 	}
 	if _, err := (&Apple{Pool: a.Pool, Pool6: a.Pool6, CLI: func(context.Context, io.Reader, io.Writer, ...string) error {
 		return &CLIError{Args: []string{"network"}, Code: 1, Stderr: "permission denied"}
-	}}).CreateNetwork(context.Background(), "j", false); err == nil || !strings.Contains(err.Error(), "permission") {
+	}}).CreateNetwork(context.Background(), JobRef{ID: "j"}, false); err == nil || !strings.Contains(err.Error(), "permission") {
 		t.Fatalf("other errors must not be retried: %v", err)
 	}
 }
@@ -181,7 +181,7 @@ func TestAppleNetworkWaitsForFirewall(t *testing.T) {
 		return nil
 	}
 	// No rule yet: the network is removed again and the job does not start.
-	if _, err := a.CreateNetwork(context.Background(), "j-1", false); err == nil || !strings.Contains(err.Error(), "firewall") {
+	if _, err := a.CreateNetwork(context.Background(), JobRef{ID: "j-1"}, false); err == nil || !strings.Contains(err.Error(), "firewall") {
 		t.Fatalf("started without firewall rules: %v", err)
 	}
 	if last := calls[len(calls)-1]; last[0] != "network" || last[1] != "delete" {
@@ -191,7 +191,7 @@ func TestAppleNetworkWaitsForFirewall(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		os.WriteFile(state, []byte("bridge101 10.214.5.0/24\n"), 0o644)
 	}()
-	if n, err := a.CreateNetwork(context.Background(), "j-2", false); err != nil || n.Subnet != "10.214.5.0/24" {
+	if n, err := a.CreateNetwork(context.Background(), JobRef{ID: "j-2"}, false); err != nil || n.Subnet != "10.214.5.0/24" {
 		t.Fatalf("%v %+v", err, n)
 	}
 }
@@ -215,7 +215,7 @@ func TestAppleNetworkStartsGateBeforeFirewall(t *testing.T) {
 		}
 		return nil
 	}
-	n, err := a.CreateNetwork(context.Background(), "j-1", true)
+	n, err := a.CreateNetwork(context.Background(), JobRef{ID: "j-1"}, true)
 	if err != nil || n.Subnet != "10.214.5.0/24" {
 		t.Fatalf("%v %+v", err, n)
 	}
@@ -235,7 +235,7 @@ func TestAppleNetworkStartsGateBeforeFirewall(t *testing.T) {
 	// A gate that cannot start leaves no network behind and starts no job.
 	os.Remove(state)
 	calls, failGate = nil, true
-	if _, err := a.CreateNetwork(context.Background(), "j-2", false); err == nil {
+	if _, err := a.CreateNetwork(context.Background(), JobRef{ID: "j-2"}, false); err == nil {
 		t.Fatal("network used without a gate")
 	}
 	if last := calls[len(calls)-1]; last[0] != "network" || last[1] != "delete" {

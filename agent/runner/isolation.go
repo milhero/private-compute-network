@@ -65,7 +65,7 @@ func (r *Runner) CheckIsolation(ctx context.Context, c IsolationCheck) (bool, st
 		defer cancel()
 		_ = r.RT.RemoveJob(cctx, id)
 	}()
-	netw, err := r.RT.CreateNetwork(ctx, id, false)
+	netw, err := r.RT.CreateNetwork(ctx, runtime.JobRef{ID: id}, false)
 	if err != nil {
 		return false, "", err
 	}
