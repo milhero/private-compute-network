@@ -52,6 +52,21 @@ runs were measured; until then it is what the job asks for. A job still may use 
 A number above 0 in `limits.max_jobs` is a fixed limit, and the hub then plans with what the jobs
 ask for.
 
+### Beside another job, or elsewhere?
+
+Jobs beside each other share cores, caches and memory bus, so each takes longer than alone. The hub
+learns for every device how much: it looks at the last 400 runs, works out which ran at the same time
+and how many cores the others asked for, and finds the factor that best explains why the same job
+took different times. Until a device has such runs the hub assumes that a fully used device makes
+a job take 1.8 times as long.
+
+With that it compares, for each device, when the new job would be done, and adds how much later the
+jobs already running there would be done because of it. So a second job goes to the PC when the PC is
+still quickest with two, to another device when that one gets both done sooner, and waits for the PC
+when running together would take longer than one after the other. `pcn estimate` and the job details
+show the numbers. Past run times count as if each run had been alone, so a crowded evening does not
+make a device look slow.
+
 ## Jobs
 
 A job is a toolbox image, a command, inputs and declared outputs. Projects describe their jobs in `.pcn.yml`:

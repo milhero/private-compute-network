@@ -311,6 +311,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	limits := effectiveLimits(a.Cfg.Limits)
 	a.mu.Unlock()
 	load := a.Load()
+	load.Cores = goruntime.NumCPU()
 	if a.Presence != nil {
 		// Memory stays the agent's own reading: jobs run inside its VM.
 		if cpu, ok := a.Presence.HostCPU(); ok {

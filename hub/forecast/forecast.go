@@ -44,6 +44,8 @@ var defaultRun = map[api.Kind]time.Duration{
 type Active struct {
 	Forecast time.Duration
 	Elapsed  time.Duration
+	// CPUs is what the job asks for.
+	CPUs float64
 }
 
 // DeviceState is one device as the forecast sees it.
@@ -58,6 +60,8 @@ type DeviceState struct {
 	Bandwidth float64
 	// Wake is set for a sleeping device the hub may wake: how long until it can start work.
 	Wake time.Duration
+	// Slowdown is the device's k, see LearnSlowdown.
+	Slowdown float64
 }
 
 // Input is everything one estimate needs.
@@ -92,9 +96,9 @@ func Estimate(in Input) api.Estimate {
 		de.Eligible = true
 		de.Busy = d.Busy
 		run, low, high, conf, basis := runTime(in.Spec, d, in.History, scores)
-		if f := loadFactor(d.Load); f > 1 {
+		if f := loadFactor(d); f > 1 {
 			run, low, high = scale(run, f), scale(low, f), scale(high, f)
-			basis.Args["busy_percent"] = fmt.Sprintf("%.0f", d.Load.CPUPercent)
+			basis.Args["busy_percent"] = fmt.Sprintf("%.0f", foreignLoad(d))
 		}
 		bw := d.Bandwidth
 		if bw <= 0 {
@@ -102,10 +106,25 @@ func Estimate(in Input) api.Estimate {
 		}
 		tin := time.Duration(float64(in.SnapshotBytes) / bw * float64(time.Second))
 		tout := time.Duration(outBytes / bw * float64(time.Second))
-		wait := time.Duration(0)
+		alone := run
+		wait, slows := time.Duration(0), time.Duration(0)
+		// In the place of the job that ends first, and beside the rest of them.
+		laterRun, laterSlows := beside(alone, in.Spec.Resources.CPUs, withoutFirst(d.Active), d)
 		if d.Busy {
-			wait = nextFree(d.Active)
+			wait, run, slows = nextFree(d.Active), laterRun, laterSlows
+		} else if len(d.Active) > 0 {
+			run, slows = beside(alone, in.Spec.Resources.CPUs, d.Active, d)
+			// There is room, but together they would take longer than one after the other.
+			if later := nextFree(d.Active) + laterRun + laterSlows; d.Slowdown > 0 && later < run+slows {
+				de.Busy = true
+				wait, run, slows = nextFree(d.Active), laterRun, laterSlows
+			}
 		}
+		if alone > 0 && run != alone {
+			f := float64(run) / float64(alone)
+			low, high = scale(low, f), scale(high, f)
+		}
+		de.Slows = api.Duration(slows)
 		fixed := wait + tin + tout + d.Wake
 		de.Wait, de.TransferIn, de.TransferOut, de.Wake = api.Duration(wait), api.Duration(tin), api.Duration(tout), api.Duration(d.Wake)
 		de.Run, de.Confidence, de.Basis, de.BasisCode = api.Duration(run), conf, basis.Text(), basis
@@ -129,7 +148,7 @@ func better(a, b api.DeviceEstimate, devices []DeviceState) bool {
 	if !a.Eligible {
 		return a.Device < b.Device
 	}
-	fa, fb := float64(a.Finish), float64(b.Finish)
+	fa, fb := float64(a.Cost()), float64(b.Cost())
 	if math.Abs(fa-fb) <= Close*math.Max(fa, fb) {
 		va, vb := isVPS(a.Device, devices), isVPS(b.Device, devices)
 		if va != vb {
@@ -169,6 +188,9 @@ func runTime(spec api.JobSpec, d DeviceState, history []store.Run, scores map[st
 		t := r.Timings.Run.D()
 		if t < MinRun {
 			continue
+		}
+		if r.Solo > 0 {
+			t = r.Solo
 		}
 		w := math.Pow(Decay, float64(i))
 		if r.Device == d.Name {
@@ -228,29 +250,40 @@ func quantile(xs []weighted, q float64) time.Duration {
 }
 
 // loadFactor slows run times on a device that is already busy with other work.
-func loadFactor(l api.Load) float64 {
-	if l.CPUPercent <= 50 {
+func loadFactor(d DeviceState) float64 {
+	p := foreignLoad(d)
+	if p <= 50 {
 		return 1
 	}
-	return math.Min(1.5, 1+(l.CPUPercent-50)/100)
+	return math.Min(1.5, 1+(p-50)/100)
+}
+
+// foreignLoad is the processor load that does not come from pcn's own jobs, whose effect is worked
+// out from what they ask for.
+func foreignLoad(d DeviceState) float64 {
+	cores := float64(d.Load.Cores)
+	if cores <= 0 {
+		cores = d.Limits.CPUs
+	}
+	p := d.Load.CPUPercent
+	if cores > 0 {
+		for _, u := range d.Load.Jobs {
+			p -= 100 * u.CPUs / cores
+		}
+	}
+	return math.Max(0, p)
 }
 
 func scale(d time.Duration, f float64) time.Duration { return time.Duration(float64(d) * f) }
 
-// nextFree estimates when the first running job ends. A job that overran its forecast is assumed to
-// need a quarter of its elapsed time more, so an overrun never looks like an imminent free slot.
+// nextFree estimates when the first running job ends.
 func nextFree(active []Active) time.Duration {
 	if len(active) == 0 {
 		return 0
 	}
 	best := time.Duration(math.MaxInt64)
 	for _, a := range active {
-		rest := a.Forecast - a.Elapsed
-		if floor := a.Elapsed / 4; rest < floor {
-			rest = floor
-		}
-		rest = max(rest, 30*time.Second)
-		best = min(best, rest)
+		best = min(best, remaining(a))
 	}
 	return best
 }

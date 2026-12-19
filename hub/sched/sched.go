@@ -168,6 +168,9 @@ type Scheduler struct {
 
 	bwMu    sync.Mutex
 	bwCache map[string]bwEntry
+
+	crowdMu   sync.Mutex
+	crowdKept crowd
 }
 
 // New creates a scheduler.
@@ -243,7 +246,7 @@ func (s *Scheduler) Pass() error {
 			continue
 		}
 		addUsage(usage, byName[j.Device], j, expect(j.Spec))
-		active[j.Device] = append(active[j.Device], forecast.Active{Forecast: j.Forecast.D(), Elapsed: now.Sub(j.Assigned)})
+		active[j.Device] = append(active[j.Device], activeJob(j, now))
 	}
 	wanted := map[string]bool{}
 	toWake := map[string]string{}
@@ -274,13 +277,13 @@ func (s *Scheduler) Pass() error {
 		}
 		var baseline time.Duration
 		if d, ok := byName[dec.device]; ok && !slices.Contains(d.Tags, s.BaselineTag) {
-			baseline, _ = baselineRun(j, devices, history, s.BaselineTag)
+			baseline, _ = baselineRun(j, devices, s.crowd(devices).solo(history), s.BaselineTag)
 		}
 		job, err := s.Store.Assign(j.ID, dec.device, dec.run, baseline, est.Devices)
 		s.apply(job, err)
 		if err == nil {
 			addUsage(usage, byName[dec.device], j, j.Expected)
-			active[dec.device] = append(active[dec.device], forecast.Active{Forecast: dec.run})
+			active[dec.device] = append(active[dec.device], forecast.Active{Forecast: dec.run, CPUs: j.Spec.Resources.CPUs})
 		}
 	}
 	for name, reason := range toWake {
@@ -359,7 +362,7 @@ func decide(est api.Estimate, waited time.Duration) decision {
 	if best != nil && best.Wake > 0 {
 		gain := time.Duration(1<<62 - 1)
 		if awake != nil {
-			gain = awake.Finish.D() - best.Finish.D()
+			gain = awake.Cost() - best.Cost()
 		}
 		if gain >= max(best.Wake.D(), WakeMinGain) && (free == nil || waited < HoldMax) {
 			return decision{wake: best.Device}
@@ -369,7 +372,7 @@ func decide(est api.Estimate, waited time.Duration) decision {
 	if free == nil {
 		return decision{}
 	}
-	if best != free && waited < HoldMax && float64(best.Finish) < HoldShare*float64(free.Finish) {
+	if best != free && waited < HoldMax && float64(best.Cost()) < HoldShare*float64(free.Cost()) {
 		return decision{}
 	}
 	return decision{device: free.Device, run: free.Run.D()}
@@ -466,10 +469,11 @@ func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.
 
 // estimateWith builds the forecast for one job from the current state and its run history.
 func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active, history []store.Run) api.Estimate {
-	in := forecast.Input{Spec: j.Spec, History: history, SnapshotBytes: snapshotBytes}
+	learned := s.crowd(devices)
+	in := forecast.Input{Spec: j.Spec, History: learned.solo(history), SnapshotBytes: snapshotBytes}
 	now := s.Store.Now()
 	for _, d := range devices {
-		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name)}
+		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name), Slowdown: learned.slowdown[d.Name]}
 		r := ineligible(j, d, usage[d.Name])
 		if wake, ok := wakeIn(d, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
 			// Judge a sleeping device by what it can do once up; its last load and block are stale.
@@ -513,7 +517,7 @@ func (s *Scheduler) Estimate(req api.EstimateRequest) (api.Estimate, error) {
 			continue
 		}
 		addUsage(usage, deviceOf(devices, j.Device), j, expect(j.Spec))
-		active[j.Device] = append(active[j.Device], forecast.Active{Forecast: j.Forecast.D(), Elapsed: now.Sub(j.Assigned)})
+		active[j.Device] = append(active[j.Device], activeJob(j, now))
 	}
 	return s.estimate(store.JobRow{Job: api.Job{Spec: req.Spec}}, int64(req.SnapshotBytes), devices, usage, active)
 }
@@ -566,7 +570,7 @@ func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates
 				continue
 			}
 			addUsage(usage, deviceOf(devices, o.Device), o, expect(o.Spec))
-			active[o.Device] = append(active[o.Device], forecast.Active{Forecast: o.Forecast.D(), Elapsed: now.Sub(o.Assigned)})
+			active[o.Device] = append(active[o.Device], activeJob(o, now))
 		}
 		var waiting *api.Reason
 		if j.State == api.JobQueued {

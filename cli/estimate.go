@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -95,6 +96,9 @@ func printEstimate(w io.Writer, e api.Estimate) {
 		note := d.Basis
 		if d.Busy {
 			note = "busy, waits about " + short(d.Wait.D()) + "; " + note
+		}
+		if d.Slows >= api.Duration(time.Second) {
+			note += ", slows what runs there by " + short(d.Slows.D())
 		}
 		if d.Wake > 0 {
 			note = "asleep, wakes in about " + short(d.Wake.D()) + "; " + note

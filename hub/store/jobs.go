@@ -545,6 +545,7 @@ func (s *Store) PruneLogs(before time.Time) error {
 
 // Run is one finished attempt of a job, as forecast history.
 type Run struct {
+	ID       string
 	Device   string
 	State    api.JobState
 	Timings  api.Timings
@@ -552,6 +553,58 @@ type Run struct {
 	Finished time.Time
 	// PeakMemory is the most memory the run was seen using; 0 when nobody measured.
 	PeakMemory api.Bytes
+	// Solo is the run time without other jobs beside it, worked out by the scheduler and not stored;
+	// 0 means as measured.
+	Solo time.Duration
+}
+
+// DeviceRun is one finished run, to learn how much jobs on a device slow each other down.
+type DeviceRun struct {
+	ID, Device, Project, Name string
+	Shards                    int
+	CPUs                      float64
+	// Run is how long the job's command took. Start and End are when, by the hub's clock.
+	Run        time.Duration
+	Start, End time.Time
+}
+
+// RecentRuns returns the latest runs on all devices, newest first, with the time their own command
+// ran. The runs in failed did not succeed: they took processor time from others but say
+// nothing about how long the job takes.
+func (s *Store) RecentRuns(limit int) (runs []DeviceRun, failed map[string]bool, err error) {
+	rows, err := s.db.Query(`SELECT id, device, project, name, state, timings, started, finished,
+		COALESCE(json_extract(spec, '$.shards'), 0), COALESCE(json_extract(spec, '$.resources.cpus'), 0) FROM jobs
+		WHERE local = 0 AND finished > 0 AND device != '' ORDER BY finished DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	failed = map[string]bool{}
+	for rows.Next() {
+		var r DeviceRun
+		var state, timings string
+		var started, finished int64
+		if err := rows.Scan(&r.ID, &r.Device, &r.Project, &r.Name, &state, &timings, &started, &finished, &r.Shards, &r.CPUs); err != nil {
+			return nil, nil, err
+		}
+		var t api.Timings
+		_ = json.Unmarshal([]byte(timings), &t)
+		if t.Run <= 0 {
+			continue
+		}
+		r.Run = t.Run.D()
+		r.End = fromMS(finished).Add(-t.Collect.D())
+		r.Start = r.End.Add(-r.Run)
+		// Never earlier than the hub knows it started, whatever the device's clock measured.
+		if at := fromMS(started); started > 0 && r.Start.Before(at) {
+			r.Start = at
+		}
+		if state != string(api.JobSucceeded) {
+			failed[r.ID] = true
+		}
+		runs = append(runs, r)
+	}
+	return runs, failed, rows.Err()
 }
 
 // History returns the latest finished runs of a project's job, newest first. Cancelled runs and
@@ -562,7 +615,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 	if shards <= 1 {
 		shards = 0
 	}
-	rows, err := s.db.Query(`SELECT device, state, timings, forecast, finished, peak_memory FROM jobs
+	rows, err := s.db.Query(`SELECT id, device, state, timings, forecast, finished, peak_memory FROM jobs
 		WHERE project = ? AND name = ? AND local = 0 AND state IN ('succeeded','failed','timed_out') AND finished > 0
 		AND COALESCE(json_extract(spec, '$.shards'), 0) = ?
 		ORDER BY finished DESC LIMIT ?`, project, name, shards, limit)
@@ -575,7 +628,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 		var r Run
 		var state, timings string
 		var forecast, finished int64
-		if err := rows.Scan(&r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory); err != nil {
+		if err := rows.Scan(&r.ID, &r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory); err != nil {
 			return nil, err
 		}
 		r.State = api.JobState(state)

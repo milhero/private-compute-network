@@ -193,8 +193,10 @@ type Limits struct {
 // Load is a device's current utilisation.
 type Load struct {
 	CPUPercent float64 `json:"cpu_percent"`
-	MemFree    Bytes   `json:"mem_free"`
-	MemTotal   Bytes   `json:"mem_total"`
+	// Cores is what CPUPercent is a share of; 0 from older agents.
+	Cores    int   `json:"cores,omitempty"`
+	MemFree  Bytes `json:"mem_free"`
+	MemTotal Bytes `json:"mem_total"`
 	// HostMemFree and HostMemTotal are the memory of Windows around an agent in WSL, as the desktop
 	// app reports it; 0 when unknown.
 	HostMemFree  Bytes `json:"host_mem_free,omitempty"`
