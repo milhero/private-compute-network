@@ -28,9 +28,11 @@ final class LoginItem {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            // The switch simply shows the real state again; macOS explains approvals itself.
+            // The switch shows the real state again, and Login Items opens below.
         }
         refresh()
-        if needsApproval { SMAppService.openSystemSettingsLoginItems() }
+        // A refused change usually means an approval is missing or an old entry for this app,
+        // left by a copy that was moved or deleted, holds its place; both are fixed there.
+        if needsApproval || isEnabled != enabled { SMAppService.openSystemSettingsLoginItems() }
     }
 }

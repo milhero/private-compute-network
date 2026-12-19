@@ -4614,13 +4614,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS hat die Änderung nicht zugelassen."
+            "value": "macOS hat die Änderung nicht zugelassen. Steht unter Anmeldeobjekte noch ein alter Eintrag ohne Symbol, entferne ihn dort und schalte erneut ein."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS did not allow the change."
+            "value": "macOS did not allow the change. If Login Items still lists an old entry without an icon, remove it there and switch this on again."
           }
         }
       }
