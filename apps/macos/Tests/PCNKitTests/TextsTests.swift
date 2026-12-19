@@ -76,6 +76,17 @@ struct TextsTests {
         #expect(en.deviceStatus(device, jobs: [job], now: now) == "build · web")
     }
 
+    /// The window hands over every job of the network; each device names its own.
+    @Test func aComputingDeviceNamesItsOwnJobAmongAll() {
+        let now = date("2026-12-18T12:00:00Z")
+        let device = Device(name: "pc", online: true, running: ["b"])
+        let jobs = [
+            Job(id: "a", spec: Job.Spec(project: "web", name: "build"), state: .running),
+            Job(id: "b", spec: Job.Spec(project: "docs", name: "unit"), state: .running),
+        ]
+        #expect(en.deviceStatus(device, jobs: jobs, now: now) == "unit · docs")
+    }
+
     @Test func jobNamesAndStates() {
         let job = Job(id: "j-1", spec: Job.Spec(project: "web", name: "e2e", shards: 4, shard: 2), state: .timedOut)
         #expect(Texts.jobTitle(job) == "e2e 2/4")

@@ -117,7 +117,9 @@ public struct Texts: Sendable {
     public func deviceStatus(_ device: Device, jobs: [Job], now: Date) -> String {
         switch DeviceActivity(device) {
         case .computing:
-            guard let job = jobs.first else { return self[.deviceComputing] }
+            // `jobs` may be every job of the network: the device's own are the ones it runs.
+            guard let job = device.running.lazy.compactMap({ id in jobs.first { $0.id == id } }).first
+            else { return self[.deviceComputing] }
             return withMore(Self.jobName(job), device.running.count - 1)
         case .paused:
             return self[.devicePaused]
