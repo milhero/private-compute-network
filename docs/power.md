@@ -74,3 +74,9 @@ WSL2 from `tasklist.exe`), whether an Explorer shell runs (someone is signed in 
 what the desktop app reports through `POST /v1/local/presence`. Nothing of it leaves the machine
 except the reason for a block ("gaming", "GPU busy (85 %)", "train.py running") and whether
 someone is signed in.
+
+The desktop apps send that report every 20 seconds while the agent answers: whether a full-screen
+program is in front and how long the last keyboard or mouse input is ago. The Mac app reads both
+from the window server (the size and owner of the front app's windows, never their titles or
+contents, so it needs no screen recording permission). The Windows app also sends the PC's CPU
+load, which the agent in WSL2 cannot see; the Mac agent measures its own.

@@ -53,16 +53,20 @@ private struct SettingsView: View {
     @Environment(JobNotifier.self) private var notifier
     @Environment(LoginItem.self) private var loginItem
     @Environment(\.texts) private var texts
-    @AppStorage(Preferences.notifyOnFinish) private var notify = true
-    @AppStorage(Preferences.wakeTarget) private var wakeTarget = ""
+    @Environment(SettingsStore.self) private var store
 
     var body: some View {
+        @Bindable var store = store
         VStack(alignment: .leading, spacing: 10) {
-            SettingRow(title: texts[.notifications], detail: notificationDetail) {
-                Toggle(texts[.notifications], isOn: $notify)
+            SettingRow(title: texts[.notifyOnFail], detail: notificationDetail) {
+                Toggle(texts[.notifyOnFail], isOn: $store.settings.notifyOnFail)
                     .disabled(!notifier.isAvailable)
             }
-            .onChange(of: notify) { _, on in
+            SettingRow(title: texts[.notifyOnFinish], detail: nil) {
+                Toggle(texts[.notifyOnFinish], isOn: $store.settings.notifyOnFinish)
+                    .disabled(!notifier.isAvailable)
+            }
+            .onChange(of: wantsNotices) { _, on in
                 if on { notifier.requestPermission() }
             }
 
@@ -73,7 +77,7 @@ private struct SettingsView: View {
 
             if model.wakeCandidates.count > 1 {
                 SettingRow(title: texts[.deviceToWake], detail: nil) {
-                    Picker(texts[.deviceToWake], selection: $wakeTarget) {
+                    Picker(texts[.deviceToWake], selection: wakeTarget) {
                         ForEach(model.wakeCandidates) { device in
                             Text(device.name).tag(device.name)
                         }
@@ -94,15 +98,23 @@ private struct SettingsView: View {
         .padding(.vertical, 6)
         .onAppear {
             loginItem.refresh()
-            // Show the device that is actually used when nothing was chosen yet.
-            if wakeTarget.isEmpty, let target = model.wakeTarget(preferred: nil) { wakeTarget = target.name }
         }
+    }
+
+    private var wantsNotices: Bool { store.settings.notifyOnFail || store.settings.notifyOnFinish }
+
+    /// The picker shows the device that is actually used while nothing was chosen.
+    private var wakeTarget: Binding<String> {
+        Binding(
+            get: { model.wakeTarget(preferred: store.settings.wakeTarget)?.name ?? "" },
+            set: { store.settings.wakeTarget = $0.isEmpty ? nil : $0 }
+        )
     }
 
     private var notificationDetail: String? {
         if !notifier.isAvailable { return texts[.macLoginOnlyInApp] }
-        if notifier.isDenied && notify { return texts[.notificationsOff] }
-        return texts[.notificationsDetail]
+        if notifier.isDenied && wantsNotices { return texts[.notificationsOff] }
+        return nil
     }
 
     private var loginDetail: String? {

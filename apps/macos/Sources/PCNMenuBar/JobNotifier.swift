@@ -3,17 +3,17 @@ import Observation
 import PCNKit
 import UserNotifications
 
-/// Posts a notification when a job finishes or fails, if the user wants that.
+/// Posts a notification when a job fails or succeeds, as the user chose in the settings.
 /// Notifications need an app bundle, so this does nothing under `swift run`.
 @MainActor
 @Observable
 final class JobNotifier: NSObject {
     let isAvailable = AppLaunch.isBundledApp
     private(set) var isDenied = false
-    /// The words for the notifications, in the app's language.
-    var texts = AppTexts.system
+    private let settings: SettingsStore
 
-    override init() {
+    init(settings: SettingsStore) {
+        self.settings = settings
         super.init()
         guard isAvailable else { return }
         UNUserNotificationCenter.current().delegate = self
@@ -30,7 +30,7 @@ final class JobNotifier: NSObject {
     }
 
     func post(_ job: Job) {
-        guard isAvailable, UserDefaults.standard.bool(forKey: Preferences.notifyOnFinish) else { return }
+        guard isAvailable, settings.settings.notifies(job.state) else { return }
         let content = self.content(for: job)
         Task {
             let center = UNUserNotificationCenter.current()
@@ -50,7 +50,7 @@ final class JobNotifier: NSObject {
 
     private func content(for job: Job) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        let note = texts.notification(for: job, now: .now)
+        let note = settings.texts.notification(for: job, now: .now)
         content.title = note.title
         content.body = note.body
 

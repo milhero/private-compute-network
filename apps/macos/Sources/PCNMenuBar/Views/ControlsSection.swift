@@ -5,7 +5,7 @@ import SwiftUI
 struct ControlsSection: View {
     @Environment(NetworkModel.self) private var model
     @Environment(\.texts) private var texts
-    @AppStorage(Preferences.pauseMode) private var preferredMode = PauseMode.afterJob
+    @Environment(SettingsStore.self) private var store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -65,16 +65,16 @@ struct ControlsSection: View {
     private var isPaused: Binding<Bool> {
         Binding(
             get: { currentMode.isPaused },
-            set: { on in Task { await model.setPause(on ? preferredMode : .off) } }
+            set: { on in Task { await model.setPause(on ? store.settings.pauseMode : .off) } }
         )
     }
 
     /// Shows the active mode while paused, else the mode the switch will use.
     private var mode: Binding<PauseMode> {
         Binding(
-            get: { currentMode.isPaused ? currentMode : preferredMode },
+            get: { currentMode.isPaused ? currentMode : store.settings.pauseMode },
             set: { new in
-                preferredMode = new
+                store.settings.pauseMode = new
                 if currentMode.isPaused { Task { await model.setPause(new) } }
             }
         )
@@ -93,10 +93,10 @@ struct ControlsSection: View {
 private struct WakeRow: View {
     @Environment(NetworkModel.self) private var model
     @Environment(\.texts) private var texts
-    @AppStorage(Preferences.wakeTarget) private var preferredTarget = ""
+    @Environment(SettingsStore.self) private var store
 
     var body: some View {
-        let target = model.wakeTarget(preferred: preferredTarget)
+        let target = model.wakeTarget(preferred: store.settings.wakeTarget)
         Button {
             guard let target else { return }
             Task { await model.wake(target.name) }
