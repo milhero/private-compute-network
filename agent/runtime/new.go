@@ -23,6 +23,7 @@ func New(cfg config.Agent, tempDir string) (Runtime, error) {
 		}
 		a := NewApple(pool, pool6, tempDir)
 		a.FirewallState = cfg.FirewallState
+		a.GateImage = cfg.ProbeImage
 		return a, nil
 	}
 	return nil, fmt.Errorf("unknown runtime %q", cfg.Runtime)

@@ -31,6 +31,10 @@ type Apple struct {
 	// cover. A network is used only once its subnet appears there; empty skips the wait.
 	FirewallState string
 	FirewallWait  time.Duration
+	// GateImage runs a small container that joins each job network first. The tool makes a
+	// network's bridge on the Mac only when a virtual machine joins it, and the daemon can only
+	// cover a bridge that exists, so the job itself starts after the gate. Pinned by digest.
+	GateImage string
 }
 
 // NewApple returns an adapter using the container binary on PATH.
@@ -109,8 +113,16 @@ func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) 
 		args = append(args, name)
 		err := a.CLI(ctx, nil, nil, args...)
 		if err == nil {
-			if err := a.waitFirewall(ctx, subnet); err != nil {
-				a.CLI(context.WithoutCancel(ctx), nil, nil, "network", "delete", name)
+			err = a.openGate(ctx, jobID, name)
+			if err == nil {
+				err = a.waitFirewall(ctx, subnet)
+			}
+			if err != nil {
+				cleanup := context.WithoutCancel(ctx)
+				if a.gated() {
+					a.CLI(cleanup, nil, nil, "delete", "--force", gateName(jobID))
+				}
+				a.CLI(cleanup, nil, nil, "network", "delete", name)
 				return Network{}, err
 			}
 			return Network{Name: name, Subnet: subnet.String()}, nil
@@ -122,6 +134,30 @@ func (a *Apple) CreateNetwork(ctx context.Context, jobID string, internal bool) 
 		}
 	}
 	return Network{}, fmt.Errorf("no free subnet in %s: %w", a.Pool, lastErr)
+}
+
+func (a *Apple) gated() bool { return a.GateImage != "" && a.FirewallState != "" }
+
+func gateName(jobID string) string { return "pcn-" + jobID + "-gate" }
+
+// openGate starts the gate container on network. It only waits; it carries the job's labels, so
+// removing the job removes it too.
+func (a *Apple) openGate(ctx context.Context, jobID, network string) error {
+	if !a.gated() {
+		return nil
+	}
+	if !a.HasImage(ctx, a.GateImage) {
+		if err := a.PullImage(ctx, a.GateImage); err != nil {
+			return fmt.Errorf("pull gate image: %w", err)
+		}
+	}
+	args := []string{"run", "--detach", "--name", gateName(jobID), "--network", network, "--cpus", "1", "--memory", "256M"}
+	args = append(args, labels(jobID)...)
+	args = append(args, a.GateImage, "sleep", "2147483647")
+	if err := a.CLI(ctx, nil, nil, args...); err != nil {
+		return fmt.Errorf("start gate container: %w", err)
+	}
+	return nil
 }
 
 // waitFirewall blocks until the isolation daemon reports rules for subnet.

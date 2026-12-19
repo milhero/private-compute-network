@@ -186,3 +186,50 @@ func TestAppleNetworkWaitsForFirewall(t *testing.T) {
 		t.Fatalf("%v %+v", err, n)
 	}
 }
+
+// Apple's container tool makes a network's bridge on the Mac only when the first virtual machine
+// joins it, and the isolation daemon can only cover a bridge that exists. A small gate container
+// joins first; the job starts once the firewall lists the subnet.
+func TestAppleNetworkStartsGateBeforeFirewall(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	var calls [][]string
+	a := &Apple{Pool: netip.MustParsePrefix("10.214.5.0/24"), Pool6: netip.MustParsePrefix("fd00:7063:6e00::/48"),
+		FirewallState: state, FirewallWait: 600 * time.Millisecond, GateImage: "busybox@sha256:abc"}
+	failGate := false
+	a.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		calls = append(calls, args)
+		if args[0] == "run" {
+			if failGate {
+				return &CLIError{Args: args, Code: 1, Stderr: "no space"}
+			}
+			os.WriteFile(state, []byte("bridge100 10.214.5.0/24\n"), 0o644)
+		}
+		return nil
+	}
+	n, err := a.CreateNetwork(context.Background(), "j-1", true)
+	if err != nil || n.Subnet != "10.214.5.0/24" {
+		t.Fatalf("%v %+v", err, n)
+	}
+	create := slices.IndexFunc(calls, func(c []string) bool { return c[0] == "network" && c[1] == "create" })
+	gate := slices.IndexFunc(calls, func(c []string) bool { return c[0] == "run" })
+	if create < 0 || gate < create {
+		t.Fatalf("gate must join the new network: %v", calls)
+	}
+	g := strings.Join(calls[gate], " ")
+	for _, want := range []string{"--detach", "--name pcn-j-1-gate", "--network pcn-j-1", LabelManaged + "=true",
+		LabelJob + "=j-1", "busybox@sha256:abc sleep"} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("gate %q lacks %q", g, want)
+		}
+	}
+
+	// A gate that cannot start leaves no network behind and starts no job.
+	os.Remove(state)
+	calls, failGate = nil, true
+	if _, err := a.CreateNetwork(context.Background(), "j-2", false); err == nil {
+		t.Fatal("network used without a gate")
+	}
+	if last := calls[len(calls)-1]; last[0] != "network" || last[1] != "delete" {
+		t.Fatalf("network left behind: %v", calls)
+	}
+}
