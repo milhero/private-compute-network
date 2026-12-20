@@ -408,6 +408,38 @@ func TestOffload(t *testing.T) {
 	}
 }
 
+func TestOffloadCountsOnASleepingDevice(t *testing.T) {
+	spec := api.JobSpec{AvoidTags: []string{api.TagVPS}}
+	server := api.Device{Name: "vps", Roles: []api.Role{api.RoleAgent}, Tags: []string{api.TagVPS}, Online: true}
+	asleep := api.Device{Name: "pc", Roles: []api.Role{api.RoleAgent}, Wake: &api.Wake{Auto: true, BootTime: api.Duration(2 * time.Minute)}}
+	byHand := asleep
+	byHand.Wake = &api.Wake{}
+	stale := asleep
+	stale.Blocked = "gaming"
+	paused := asleep
+	paused.Paused = api.PauseAfterJob
+	up := api.Device{Name: "mac", Roles: []api.Role{api.RoleAgent}, Online: true}
+
+	for _, c := range []struct {
+		name    string
+		devices []api.Device
+		ok      bool
+		wait    time.Duration
+	}{
+		{"only the server", []api.Device{server}, false, 0},
+		{"one that is up", []api.Device{server, up}, true, 2 * time.Minute},
+		{"one the hub may wake", []api.Device{server, asleep}, true, 6 * time.Minute},
+		{"up and asleep: the hub may still wake the quicker one", []api.Device{up, asleep}, true, 6 * time.Minute},
+		{"asleep, only woken by hand", []api.Device{byHand}, false, 0},
+		{"asleep, switched off during a game", []api.Device{stale}, true, 6 * time.Minute},
+		{"asleep and paused", []api.Device{paused}, false, 0},
+	} {
+		if wait, ok := offloadWait(c.devices, spec); ok != c.ok || wait != c.wait {
+			t.Errorf("%s: %v %v, want %v %v", c.name, wait, ok, c.wait, c.ok)
+		}
+	}
+}
+
 func waitOnline(t *testing.T, h *testhub.Hub, name string) {
 	t.Helper()
 	for i := 0; i < 100; i++ {

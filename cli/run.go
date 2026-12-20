@@ -35,10 +35,14 @@ var errHubLost = errors.New("hub unreachable")
 // errNotStarted means no device started the job within the queue timeout.
 var errNotStarted = errors.New("job not started")
 
-// couldTake is a quick look at whether a device can take a job soon; the hub decides for real.
+// couldTake is a quick look at whether a device can take a job soon; the hub decides for real. A
+// device that is off counts when the hub may wake it; why it took no work before that is past.
 func couldTake(d api.Device, spec api.JobSpec) bool {
+	asleep := !d.Online && d.Wake != nil && d.Wake.Auto
 	switch {
-	case !slices.Contains(d.Roles, api.RoleAgent), !d.Online, d.Paused != api.PauseOff, d.Blocked != "":
+	case !slices.Contains(d.Roles, api.RoleAgent), d.Paused != api.PauseOff:
+		return false
+	case !asleep && (!d.Online || d.Blocked != ""):
 		return false
 	case slices.ContainsFunc(d.Tags, func(t string) bool { return slices.Contains(spec.AvoidTags, t) }):
 		return false
@@ -48,6 +52,28 @@ func couldTake(d api.Device, spec api.JobSpec) bool {
 		return false
 	}
 	return true
+}
+
+// offloadQueue is how long --offload waits for a device to start the job.
+const offloadQueue = 2 * time.Minute
+
+// offloadWait says whether any device could take an offloaded job and how long to wait for one to
+// start it: longer when the hub may have to wake the device first.
+func offloadWait(devices []api.Device, spec api.JobSpec) (time.Duration, bool) {
+	ok, boot := false, time.Duration(0)
+	for _, d := range devices {
+		if !couldTake(d, spec) {
+			continue
+		}
+		ok = true
+		if !d.Online {
+			boot = max(boot, 2*d.Wake.BootTime.D())
+		}
+	}
+	if !ok {
+		return 0, false
+	}
+	return offloadQueue + boot, true
 }
 
 type runOptions struct {
@@ -111,7 +137,7 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().BoolVar(&o.Local, "local", false, "run on this machine without the hub")
 	cmd.Flags().StringVar(&o.Device, "device", "", "run on this device only")
 	cmd.Flags().BoolVar(&o.Offload, "offload", false, "only run it on a device other than the server (tag vps); exit 125 if none can take it now (implies --no-fallback)")
-	cmd.Flags().DurationVar(&o.QueueTimeout, "queue-timeout", 0, "give up with exit 125 if no device started the job within this time (default 2m with --offload)")
+	cmd.Flags().DurationVar(&o.QueueTimeout, "queue-timeout", 0, "give up with exit 125 if no device started the job within this time (default with --offload: 2m, more when a device has to be woken)")
 	cmd.Flags().StringArrayVar(&o.Attach, "attach", nil, "send a file from outside the project along, as NAME=PATH; the job finds it at .pcn/attach/NAME (repeatable)")
 	cmd.Flags().IntVar(&o.Shards, "shards", 0, "split the job into this many parts (overrides shards in .pcn.yml; 1 runs it whole)")
 	cmd.Flags().IntVar(&o.Shard, "shard", 0, "run only this part of a split job, e.g. to repeat a failed one")
@@ -176,9 +202,6 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	}
 	if o.Offload {
 		o.NoFallback = true
-		if o.QueueTimeout == 0 {
-			o.QueueTimeout = 2 * time.Minute
-		}
 		for i := range specs {
 			specs[i].AvoidTags = []string{api.TagVPS}
 		}
@@ -186,8 +209,12 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		if err != nil {
 			return nil, &exitError{code: ExitPCNError, err: fmt.Errorf("hub unreachable: %v", err)}
 		}
-		if !slices.ContainsFunc(devices, func(d api.Device) bool { return couldTake(d, specs[0]) }) {
+		wait, ok := offloadWait(devices, specs[0])
+		if !ok {
 			return nil, &exitError{code: ExitPCNError, err: errors.New("no device other than the server can take the job right now")}
+		}
+		if o.QueueTimeout == 0 {
+			o.QueueTimeout = wait
 		}
 	}
 	var jobs []api.Job

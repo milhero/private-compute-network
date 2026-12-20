@@ -126,7 +126,8 @@ replace the old ones as a whole, see [signing.md](signing.md)) and exits with:
 Scripts that have their own fallback use `pcn run <job> --wait --no-fallback` and treat 125 as
 "run it the old way". `--offload` goes one step further for scripts on the server: the job may only run
 on another device, and pcn exits with 125 right away when none can take it, or after `--queue-timeout`
-(default 2 minutes) when none started it. Without `--no-fallback`, `--wait` runs the job on this machine when the hub
+(default 2 minutes, plus twice the boot time when the hub may have to wake a device) when none started
+it. A sleeping device counts only with automatic waking on. Without `--no-fallback`, `--wait` runs the job on this machine when the hub
 cannot be reached and reports it to the hub later.
 
 `--json` prints the finished job as JSON on stdout; the log then goes to stderr.
