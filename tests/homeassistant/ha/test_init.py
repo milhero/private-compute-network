@@ -12,7 +12,7 @@ from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntry
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import async_capture_events
@@ -162,6 +162,16 @@ async def test_entities_controls_and_events(
     )
     assert hub.requests[-1][:3] == ("PUT", "/v1/devices/pc/wake", {"auto": True})
     assert state(hass, "switch.pcn_pc_wake_automatically") == STATE_ON
+    pause = {"entity_id": "switch.pcn_pc_wake_automatically", "duration": {"hours": 3}}
+    await hass.services.async_call("pcn", "pause_waking", pause, blocking=True)
+    assert hub.requests[-1][:3] == ("PUT", "/v1/devices/pc/wake", {"pause_for": "10800s"})
+    assert state(hass, "switch.pcn_pc_wake_automatically") == STATE_ON
+    attributes = hass.states.get("switch.pcn_pc_wake_automatically").attributes
+    assert attributes["paused_until"] == "2026-12-22T09:00:00+00:00"
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "pcn", "pause_waking", {**pause, "entity_id": "switch.pcn_pc_pause"}, blocking=True
+        )
     await hass.services.async_call(
         "button", "press", {"entity_id": "button.pcn_pc_wake"}, blocking=True
     )

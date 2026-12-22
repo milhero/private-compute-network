@@ -107,7 +107,7 @@ so a German one has `sensor.pcn_pc_zustand` for `sensor.pcn_pc_state`; the entit
 | `switch.pcn_pc_pause` | on: finish the current job, then take no new one (`after-job`); off: take work again. Also on after "Pause now" |
 | `button.pcn_pc_pause_now` | pause at once; the hub hands running jobs to other devices |
 | `button.pcn_pc_wake` | send Wake-on-LAN through the hub. Only for devices with a MAC address on the hub |
-| `switch.pcn_pc_wake_automatically` | let the hub wake the device when queued work finishes clearly sooner there. Attributes: woken by hub, boot time, idle time before shutdown, last wake. Only for wakeable devices |
+| `switch.pcn_pc_wake_automatically` | let the hub wake the device when queued work finishes clearly sooner there. Attributes: woken by hub, boot time, idle time before shutdown, last wake, `paused_until` while a pause lasts. Only for wakeable devices |
 | `sensor.pcn_hub_queued_jobs` | jobs waiting |
 | `sensor.pcn_hub_running_jobs` | jobs assigned or running |
 | `sensor.pcn_hub_online_devices` | agents online; attributes list them |
@@ -115,6 +115,18 @@ so a German one has `sensor.pcn_pc_zustand` for `sensor.pcn_pc_state`; the entit
 | `sensor.pcn_hub_unexpected_open_ports` | open ports from the last attack surface check that hub.yml does not expect ([surface.md](surface.md)); unknown before the first check. Attributes: checked, next check, checking, per target the open and unexpected ports per address and any error, enrolled devices, changes since the check before |
 | `binary_sensor.pcn_hub_attack_surface` | on (problem) while a port is open that should not be, or a place could not be checked |
 | `button.pcn_hub_check_open_ports` | start an attack surface check now; it takes a few minutes |
+
+The action `pcn.pause_waking` keeps the hub from waking a device on its own for a while; the switch
+stays on, and waking by hand works meanwhile. A duration of zero ends the pause. The hub keeps the
+time, so it also holds while Home Assistant restarts, and one set with `pcn wake pc --pause` shows here.
+
+```yaml
+action: pcn.pause_waking
+target:
+  entity_id: switch.pcn_pc_wake_automatically
+data:
+  duration: {hours: 3}
+```
 
 While the hub is unreachable every entity except `binary_sensor.pcn_hub_reachable` is unavailable.
 A device that the hub no longer lists turns unavailable and can be deleted on its device page. New

@@ -126,6 +126,21 @@
     },
     "no_surface_targets": {
       "message": "The hub has no places to check: set surface targets in hub.yml."
+    },
+    "not_wake_switch": {
+      "message": "Pick the switch for waking automatically."
+    }
+  },
+  "services": {
+    "pause_waking": {
+      "name": "Pause waking",
+      "description": "Keeps the hub from waking a device on its own for a while. Waking by hand still works.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long from now, at most 31 days. Zero ends the pause."
+        }
+      }
     }
   }
 }

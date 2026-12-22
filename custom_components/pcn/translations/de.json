@@ -126,6 +126,21 @@
     },
     "no_surface_targets": {
       "message": "Der Hub hat keine Prüfziele: surface-Ziele in hub.yml eintragen."
+    },
+    "not_wake_switch": {
+      "message": "Bitte den Schalter für automatisches Wecken wählen."
+    }
+  },
+  "services": {
+    "pause_waking": {
+      "name": "Wecken pausieren",
+      "description": "Der Hub weckt das Gerät eine Zeit lang nicht von selbst. Von Hand wecken geht weiter.",
+      "fields": {
+        "duration": {
+          "name": "Dauer",
+          "description": "Wie lange ab jetzt, höchstens 31 Tage. Null beendet die Pause."
+        }
+      }
     }
   }
 }

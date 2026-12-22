@@ -236,6 +236,11 @@ async def test_read_and_control(hub: FakeHub, session: aiohttp.ClientSession) ->
     dev = await client.set_wake_auto("pc", True)
     assert dev.wake is not None and dev.wake.auto
     assert hub.requests[-1][:3] == ("PUT", "/v1/devices/pc/wake", {"auto": True})
+    dev = await client.pause_wake("pc", 3 * 3600)
+    assert hub.requests[-1][:3] == ("PUT", "/v1/devices/pc/wake", {"pause_for": "10800s"})
+    assert dev.wake is not None and dev.wake.auto and dev.wake.paused_until is not None
+    dev = await client.pause_wake("pc", 0)
+    assert dev.wake is not None and dev.wake.paused_until is None
     assert (await client.wake("pc")).name == "pc"
     assert hub.requests[-1][:2] == ("POST", "/v1/devices/pc/wake")
     with pytest.raises(NotWakeable):

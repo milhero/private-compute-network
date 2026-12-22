@@ -150,6 +150,10 @@ class PcnClient:
     async def set_wake_auto(self, name: str, auto: bool) -> Device:
         return await self._device("PUT", name, "wake", {"auto": bool(auto)})
 
+    async def pause_wake(self, name: str, seconds: int) -> Device:
+        """Suspend automatic waking for that long; 0 ends the pause."""
+        return await self._device("PUT", name, "wake", {"pause_for": f"{int(seconds)}s"})
+
     async def renew(
         self,
         cert_pem: str,

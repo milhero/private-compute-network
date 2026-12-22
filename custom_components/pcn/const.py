@@ -25,6 +25,8 @@ REQUEST_TIMEOUT = 10.0
 RENEW_BEFORE = timedelta(days=30)
 RENEW_RETRY = timedelta(hours=1)
 
+SERVICE_PAUSE_WAKING = "pause_waking"
+
 EVENT_JOB_FINISHED = "pcn_job_finished"
 EVENT_JOB_FAILED = "pcn_job_failed"
 EVENT_SURFACE_CHANGED = "pcn_surface_changed"

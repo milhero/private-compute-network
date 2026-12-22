@@ -102,6 +102,7 @@ class Wake:
     by_hub: bool = False
     idle_off: float | None = None
     last_wake: datetime | None = None
+    paused_until: datetime | None = None
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Wake:
@@ -111,6 +112,7 @@ class Wake:
             by_hub=bool(data.get("by_hub", False)),
             idle_off=parse_duration(data.get("idle_off")),
             last_wake=parse_time(data.get("last_wake")),
+            paused_until=parse_time(data.get("paused_until")),
         )
 
 

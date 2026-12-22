@@ -347,7 +347,13 @@ class FakeHub:
         if dev is None:
             return _err(404, "not_found", "not found")
         body = await request.json()
-        if set(body) - {"auto"}:
-            return _err(403, "forbidden", "observers may only switch auto")
-        dev.setdefault("wake", {"auto": False, "idle_off": "15m0s"})["auto"] = bool(body["auto"])
+        if set(body) - {"auto", "pause_for"}:
+            return _err(403, "forbidden", "observers may only switch and pause auto")
+        wake = dev.setdefault("wake", {"auto": False, "idle_off": "15m0s"})
+        if "auto" in body:
+            wake["auto"] = bool(body["auto"])
+        if body.get("pause_for") == "0s":
+            wake.pop("paused_until", None)
+        elif "pause_for" in body:
+            wake["paused_until"] = "2026-12-22T09:00:00Z"
         return web.json_response(dev)

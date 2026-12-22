@@ -1,15 +1,20 @@
-"""Switches: pause after the current job, wake automatically."""
+"""Switches: pause after the current job, wake automatically (which can be paused for a while)."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
+
+import voluptuous as vol
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import PAUSE_AFTER_JOB, PAUSE_OFF
+from .const import DOMAIN, PAUSE_AFTER_JOB, PAUSE_OFF, SERVICE_PAUSE_WAKING
 from .coordinator import PcnConfigEntry, PcnCoordinator
 from .entity import PcnDeviceEntity, add_device_entities, can_control
 from .model import Device
@@ -23,6 +28,11 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     if not can_control(coordinator):
         return
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        SERVICE_PAUSE_WAKING,
+        {vol.Required("duration"): vol.All(cv.time_period, cv.positive_timedelta)},
+        "async_pause_waking",
+    )
 
     def build(coordinator: PcnCoordinator, device: Device) -> list[Entity]:
         entities: list[Entity] = [PauseSwitch(coordinator, device.name, "pause")]
@@ -35,6 +45,10 @@ async def async_setup_entry(
 
 class PauseSwitch(PcnDeviceEntity, SwitchEntity):
     """On: the device finishes its current job and takes no new one. Off: it takes work again."""
+
+    async def async_pause_waking(self, duration: timedelta) -> None:
+        """The action belongs to the other switch; say so instead of failing with a traceback."""
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_wake_switch")
 
     _attr_icon = "mdi:pause-circle-outline"
 
@@ -83,7 +97,16 @@ class WakeAutoSwitch(PcnDeviceEntity, SwitchEntity):
             "boot_time": wake.boot_time,
             "idle_off": wake.idle_off,
             "last_wake": wake.last_wake.isoformat() if wake.last_wake else None,
+            "paused_until": wake.paused_until.isoformat() if wake.paused_until else None,
         }
+
+    async def async_pause_waking(self, duration: timedelta) -> None:
+        """Suspend automatic waking on the hub; the switch stays on. Zero ends the pause."""
+        await self._control(
+            lambda: self.coordinator.client.pause_wake(
+                self.device_name, int(duration.total_seconds())
+            )
+        )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._control(lambda: self.coordinator.client.set_wake_auto(self.device_name, True))

@@ -1,0 +1,12 @@
+pause_waking:
+  target:
+    entity:
+      integration: pcn
+      domain: switch
+  fields:
+    duration:
+      required: true
+      example: "03:00:00"
+      selector:
+        duration:
+          enable_day: true
