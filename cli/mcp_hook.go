@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/shellcmd"
@@ -133,13 +134,20 @@ func (a *App) redirect(ctx context.Context, in hookInput, now time.Time) string 
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf(`pcn: held back, nothing in this command has run. It starts what the job %[1]q in .pcn.yml stands for, and %[2]s finishes that in about %[3]s (this machine alone: about %[4]s). Run the job instead, it tests the same working tree including uncommitted changes:
+	call, err := json.Marshal(map[string]any{"dir": p.Root, "job": job, "wait": true})
+	if err != nil {
+		return ""
+	}
+	shell := ""
+	if root, err := syntax.Quote(p.Root, syntax.LangBash); err == nil {
+		shell = fmt.Sprintf("\n  or in the shell: cd %s && pcn run %s --wait --offload", root, job)
+	}
+	return fmt.Sprintf(`pcn: held back, nothing in this command has run. It starts what the job %q in .pcn.yml stands for, and %s finishes that in about %s (this machine alone: about %s). Run the job instead, it tests the same working tree including uncommitted changes:
 
-  pcn_run {"dir": %[5]q, "job": %[1]q, "wait": true}
-  or in the shell: cd %[5]q && pcn run %[1]s --wait --offload
+  pcn_run %s%s
 
-Other steps of the command have to be started again without this one. Exit code 125 means pcn could not run it; then, or when the run needs something only this machine has, put %[6]s=1 in front of the command to run it here.`,
-		job, best.Device, short(best.Finish.D()), short(here), p.Root, disableVar)
+Other steps of the command have to be started again without this one. Exit code 125 means pcn could not run it; then, or when the run needs something only this machine has, put %s=1 in front of the command to run it here.`,
+		job, best.Device, short(best.Finish.D()), short(here), call, shell, disableVar)
 }
 
 // replaced finds the job that stands for a command in the script. Any variable the script sets for
