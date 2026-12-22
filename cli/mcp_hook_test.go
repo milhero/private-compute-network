@@ -108,6 +108,31 @@ func TestWorthwhileOnAPersonalDeviceComparesWithItself(t *testing.T) {
 	}
 }
 
+func TestShortWorkDoesNotWakeADevice(t *testing.T) {
+	runs := api.NewReason(api.ReasonCodeRunsHere, "runs", "3")
+	at := func(name string, run, wake time.Duration) api.DeviceEstimate {
+		return api.DeviceEstimate{Device: name, Eligible: true, Run: api.Duration(run), Wake: api.Duration(wake), Finish: api.Duration(run + wake), BasisCode: runs}
+	}
+	here := func(run time.Duration) api.DeviceEstimate {
+		return api.DeviceEstimate{Device: "vps", ReasonCode: api.NewReason(api.ReasonCodeAvoided), Run: api.Duration(run), BasisCode: runs}
+	}
+	for name, c := range map[string]struct {
+		devices []api.DeviceEstimate
+		stay    bool
+	}{
+		"short job, only a sleeping device":  {[]api.DeviceEstimate{at("pc", 30*time.Second, time.Minute), here(90 * time.Second)}, true},
+		"long job, only a sleeping device":   {[]api.DeviceEstimate{at("pc", 4*time.Minute, time.Minute), here(12 * time.Minute)}, false},
+		"saves less than the boot takes":     {[]api.DeviceEstimate{at("pc", 2*time.Minute, 5*time.Minute), here(11 * time.Minute)}, true},
+		"short job, another device is up":    {[]api.DeviceEstimate{at("pc", 30*time.Second, time.Minute), at("mac", time.Minute, 0), here(90 * time.Second)}, false},
+		"no earlier run to go by":            {[]api.DeviceEstimate{at("pc", 30*time.Second, time.Minute), here(0)}, false},
+		"nothing can take it, others decide": {[]api.DeviceEstimate{here(90 * time.Second)}, false},
+	} {
+		if why := notWorthWaking(api.Estimate{Devices: c.devices}, ""); (why != "") != c.stay {
+			t.Errorf("%s: %q", name, why)
+		}
+	}
+}
+
 func TestAgentsDoNotQueueWhatNothingCanTake(t *testing.T) {
 	h := testhub.New(t)
 	app := newApp(t, hookRepo(t))

@@ -143,7 +143,9 @@ Scripts that have their own fallback use `pcn run <job> --wait --no-fallback` an
 "run it the old way". `--offload` goes one step further for scripts on the server: the job may only run
 on another device, and pcn exits with 125 right away when none can take it, or after `--queue-timeout`
 (default 2 minutes, plus twice the boot time when the hub may have to wake a device) when none started
-it. A sleeping device counts only with automatic waking on. Without `--no-fallback`, `--wait` runs the job on this machine when the hub
+it. A sleeping device counts only with automatic waking on, and only when starting it pays off by the
+hub's rule ([coding-agents.md](coding-agents.md)): once earlier runs show how long the job takes on the
+server, a short one exits with 125 right away instead of waking anything. Without `--no-fallback`, `--wait` runs the job on this machine when the hub
 cannot be reached and reports it to the hub later.
 
 `--json` prints the finished job as JSON on stdout; the log then goes to stderr.

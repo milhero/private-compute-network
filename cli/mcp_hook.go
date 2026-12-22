@@ -295,11 +295,32 @@ func (a *App) startable(ctx context.Context, dir, job, device string, wait bool,
 	if est, err = c.Estimate(ctx, api.EstimateRequest{Spec: spec}); err != nil {
 		return nil
 	}
-	if here := runHere(est, self); here > 0 && !api.WorthWaking(here-asleep.Cost(), asleep.Wake.D()) {
-		return fmt.Errorf("waking %s for %s does not pay off: about %s there with the boot, %s here; %s",
-			asleep.Device, job, short(asleep.Cost()), short(here), instead)
+	if why := notWorthWaking(est, self); why != "" {
+		return fmt.Errorf("%s; %s", why, instead)
 	}
 	return nil
+}
+
+// notWorthWaking says why a job had better stay on this machine when the only devices that could
+// take it are asleep: starting one must save enough by the hub's own rule. It returns "" when a
+// device that is up can take the job, or when no earlier run says how long it takes here. est must
+// come from a job that avoids the server.
+func notWorthWaking(est api.Estimate, self string) string {
+	var asleep *api.DeviceEstimate
+	for i, d := range est.Devices {
+		switch {
+		case !d.Eligible:
+		case d.Wake == 0:
+			return ""
+		case asleep == nil || d.Cost() < asleep.Cost():
+			asleep = &est.Devices[i]
+		}
+	}
+	here := runHere(est, self)
+	if asleep == nil || here == 0 || api.WorthWaking(here-asleep.Cost(), asleep.Wake.D()) {
+		return ""
+	}
+	return fmt.Sprintf("waking %s for this job does not pay off: about %s there with the boot, %s here", asleep.Device, short(asleep.Cost()), short(here))
 }
 
 // testsOrBuilds says whether a command looks like a test run or a build. It keeps the hook from
