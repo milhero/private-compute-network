@@ -329,9 +329,6 @@ const (
 	HoldMax   = 5 * time.Minute
 )
 
-// WakeMinGain is the least time waking a device must save, on top of its boot time.
-const WakeMinGain = 2 * time.Minute
-
 // ShutdownGrace is how long a device asked to power off may stay online before the hub gives up
 // and lets it take jobs again.
 const ShutdownGrace = 3 * time.Minute
@@ -372,7 +369,7 @@ func decide(est api.Estimate, waited time.Duration) decision {
 		if awake != nil {
 			gain = awake.Cost() - best.Cost()
 		}
-		if gain >= max(best.Wake.D(), WakeMinGain) && (free == nil || waited < HoldMax) {
+		if api.WorthWaking(gain, best.Wake.D()) && (free == nil || waited < HoldMax) {
 			return decision{wake: best.Device}
 		}
 		best = awake
@@ -393,8 +390,9 @@ func wakeWindow(w *api.Wake) time.Duration {
 }
 
 // wakeIn says whether a sleeping device can be counted on for queued work and how long until it
-// is up: a device woken a moment ago is booting, one with automatic waking can be woken now.
-func wakeIn(d api.Device, now time.Time) (time.Duration, bool) {
+// is up: a device woken a moment ago is booting, one with automatic waking can be woken now unless
+// that is paused or the job asks not to.
+func wakeIn(d api.Device, spec api.JobSpec, now time.Time) (time.Duration, bool) {
 	w := d.Wake
 	if w == nil || d.Online {
 		return 0, false
@@ -403,7 +401,7 @@ func wakeIn(d api.Device, now time.Time) (time.Duration, bool) {
 	if since := now.Sub(w.LastWake); !w.LastWake.IsZero() && since < wakeWindow(w) {
 		return max(boot-since, 15*time.Second), true
 	}
-	return boot, w.Auto
+	return boot, w.AutoAt(now) && !spec.NoWake
 }
 
 // wakeNeedsSignal reports whether a device is not already booting from an earlier signal.
@@ -483,7 +481,7 @@ func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []
 	for _, d := range devices {
 		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name), Slowdown: learned.slowdown[d.Name], Influences: learned.influences[d.Name]}
 		r := ineligible(j, d, usage[d.Name])
-		if wake, ok := wakeIn(d, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
+		if wake, ok := wakeIn(d, j.Spec, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
 			// Judge a sleeping device by what it can do once up; its last load and block are stale.
 			up := d
 			up.Online, up.Blocked, up.BlockedReason, up.Load.CPUPercent = true, "", nil, 0

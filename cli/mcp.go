@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -29,6 +30,7 @@ const mcpInstructions = `pcn (Private Compute Network) runs tests, builds and vi
 
 When to use it:
 - A project with a .pcn.yml at its repository root declares its jobs there. Run full test suites, builds and renders with pcn_run (wait: true returns the exit code and the end of the log) instead of on this machine. Single quick tests while editing may still run locally.
+- A job lists under replaces the commands it stands for. When you start one of them on this machine and another device would be about as fast, a hook holds the command back and names the job: run that job then. A command held back has not run at all.
 - pcn_estimate shows where a job would run and how long it takes. pcn_devices shows which machines are online and busy.
 - Exit codes are the job's own; 124 means timeout, 125 a pcn problem, 130 cancelled. Files listed under outputs in .pcn.yml come back into the project folder, also after a failure.
 - Deploy steps that need production credentials stay on the server (locality: vps-only); builds can run anywhere, and the hub signs their results.
@@ -43,10 +45,11 @@ jobs:
       npm ci
       npm test
     cache: [npm]           # pnpm, npm, pip, uv, go, maven, gradle, playwright
+    replaces: [npm test]   # commands this job stands for; the job must test exactly the same
     outputs:
       reports: [reports]
 
-Unknown keys are rejected. Never write secret values into it: name them under secrets and let the user store them with pcn secret set <project> <NAME>.`
+Run a new job once with pcn_run: the hub compares devices only by earlier runs. Work you start wakes a sleeping device only between 8 and 22 o'clock. Unknown keys are rejected. Never write secret values into it: name them under secrets and let the user store them with pcn secret set <project> <NAME>.`
 
 //go:embed icons/app-light.svg icons/app-dark.svg
 var mcpIconFiles embed.FS
@@ -88,7 +91,7 @@ func (a *App) mcpCmd() *cobra.Command {
 			return a.mcpServer().Run(cmd.Context(), &mcp.StdioTransport{})
 		},
 	}
-	cmd.AddCommand(a.mcpInstallCmd())
+	cmd.AddCommand(a.mcpInstallCmd(), a.mcpHookCmd())
 	return cmd
 }
 
@@ -237,10 +240,13 @@ func (a *App) mcpServer() *mcp.Server {
 			if in.Dir == "" || in.Job == "" {
 				return nil, nil, errors.New("dir and job are required")
 			}
+			if err := a.startable(ctx, in.Dir, in.Job, in.Device, in.Wait, time.Now()); err != nil {
+				return nil, nil, err
+			}
 			var logs, msgs lockedBuffer
 			sub := *a
 			sub.Dir, sub.Out, sub.Err = in.Dir, &logs, &msgs
-			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device})
+			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device, NoWake: !wakeHours().contains(time.Now())})
 			res := runResult{LogTail: tail(logs.String(), 200), Messages: strings.TrimSpace(msgs.String())}
 			if len(jobs) > 0 {
 				res.Job = jobs[0]

@@ -38,7 +38,7 @@ var errNotStarted = errors.New("job not started")
 // couldTake is a quick look at whether a device can take a job soon; the hub decides for real. A
 // device that is off counts when the hub may wake it; why it took no work before that is past.
 func couldTake(d api.Device, spec api.JobSpec) bool {
-	asleep := !d.Online && d.Wake != nil && d.Wake.Auto
+	asleep := !d.Online && d.Wake.AutoAt(time.Now()) && !spec.NoWake
 	switch {
 	case !slices.Contains(d.Roles, api.RoleAgent), d.Paused != api.PauseOff:
 		return false
@@ -87,6 +87,8 @@ type runOptions struct {
 	// exit 125 when none can take it now or none started it within QueueTimeout.
 	Offload      bool
 	QueueTimeout time.Duration
+	// NoWake keeps the hub from waking a device for the job.
+	NoWake bool
 	// Shards overrides the number of parts from the project file; Shard runs only that part.
 	Shards, Shard int
 	// Attach holds NAME=PATH pairs of files that travel with the snapshot as .pcn/attach/NAME.
@@ -138,6 +140,7 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().StringVar(&o.Device, "device", "", "run on this device only")
 	cmd.Flags().BoolVar(&o.Offload, "offload", false, "only run it on a device other than the server (tag vps); exit 125 if none can take it now (implies --no-fallback)")
 	cmd.Flags().DurationVar(&o.QueueTimeout, "queue-timeout", 0, "give up with exit 125 if no device started the job within this time (default with --offload: 2m, more when a device has to be woken)")
+	cmd.Flags().BoolVar(&o.NoWake, "no-wake", false, "do not wake a sleeping device for this job")
 	cmd.Flags().StringArrayVar(&o.Attach, "attach", nil, "send a file from outside the project along, as NAME=PATH; the job finds it at .pcn/attach/NAME (repeatable)")
 	cmd.Flags().IntVar(&o.Shards, "shards", 0, "split the job into this many parts (overrides shards in .pcn.yml; 1 runs it whole)")
 	cmd.Flags().IntVar(&o.Shard, "shard", 0, "run only this part of a split job, e.g. to repeat a failed one")
@@ -159,6 +162,7 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	if spec.TimeZone == "" {
 		spec.TimeZone = localTimeZone()
 	}
+	spec.NoWake = o.NoWake
 	specs, err := partSpecs(spec, o.Shards, o.Shard)
 	if err != nil {
 		return nil, err

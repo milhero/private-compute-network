@@ -38,6 +38,8 @@ jobs:
     outputs:
       reports: [reports]     # always brought back, also after a failure
       artifacts: [dist]      # brought back too
+    replaces:                # commands this job stands for, see below
+      - pnpm -r test
 ```
 
 Unknown keys are rejected, so a typo fails loudly instead of being ignored.
@@ -71,6 +73,20 @@ SETUID, SETGID, DAC_OVERRIDE, FOWNER), get one CPU unless `cpus` says otherwise,
 paths are mounted without exec, setuid or device files. Service images come from public registries
 only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com, public.ecr.aws and
 registry.gitlab.com (`registries` in agent.yml changes the list).
+
+## Commands a job stands for
+
+`replaces` lists the commands that do on this machine what the job does on the network. A coding agent
+that starts one of them is pointed to the job instead ([coding-agents.md](coding-agents.md)). List a
+command only when the job tests or builds exactly the same: a job for the whole project must not
+stand for the suite of one package.
+
+Each line is one plain command as typed at the project root, with a `cd` in front if it runs in a
+folder. `npx x` and `pnpm exec x`, `npm run test` and `npm test` count as the same, and so do options
+that only change the output or the number of workers (`--reporter=`, `--maxWorkers=`). A file name, a
+filter or any other option makes it another command. `replaces` stays on the machine that reads it; the
+hub never sees it. Versions of `pcn` before it reject the key, so update `pcn` first where the
+project is used.
 
 ## Browsers and video
 

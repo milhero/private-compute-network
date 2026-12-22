@@ -28,6 +28,10 @@ time from the signal to the first heartbeat and uses it in every forecast (`pcn 
 sleeping PC with "asleep, wakes in about ..."). A job held for a waking PC goes elsewhere after five
 minutes if the PC does not come up.
 
+`pcn wake pc --pause 3h` suspends automatic waking for that long, `--pause 0` ends the pause; the switch
+itself stays on. Waking by hand works meanwhile. A single job is kept from waking anything with
+`pcn run --no-wake`.
+
 `pcn wake pc --off` forgets the MAC address and stops all waking.
 
 ## Shutting down

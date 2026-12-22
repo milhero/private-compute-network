@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/shellcmd"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
@@ -37,6 +38,13 @@ func loadProject(dir string) (*project, error) {
 	pf, err := api.ParseProjectFile(b)
 	if err != nil {
 		return nil, err
+	}
+	for _, job := range pf.JobNames() {
+		for _, line := range pf.Jobs[job].Replaces {
+			if _, err := shellcmd.One(line, root); err != nil {
+				return nil, fmt.Errorf("%s: job %q: replaces %q: %w", api.ProjectFileName, job, line, err)
+			}
+		}
 	}
 	name := pf.Project
 	if name == "" {

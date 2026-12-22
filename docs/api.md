@@ -91,7 +91,7 @@ on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `b
 | POST | `/v1/estimate` | client, observer, operator, submit | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
 | POST | `/v1/devices/{name}/pause` | client, observer, operator | `PauseRequest` | `Device` |
 | POST | `/v1/devices/{name}/wake` | client, observer, operator | none | `Device`; sends Wake-on-LAN unless the device is online. `409 not_wakeable` without a MAC address |
-| PUT | `/v1/devices/{name}/wake` | client; observer and operator only `auto` | `WakeSettings` | `Device` |
+| PUT | `/v1/devices/{name}/wake` | client; observer and operator only `auto` and `pause_for` | `WakeSettings`; `pause_for` suspends automatic waking for that long (`"2h0m0s"`, at most 31 days), `"0s"` ends the pause | `Device`; `wake.paused_until` is set while a pause lasts |
 | PUT | `/v1/devices/{name}/appearance` | client, observer, operator | `{"color": "teal"}` | `Device`; `color` is one of `blue`, `purple`, `teal`, `green`, `orange`, `pink`, `indigo`, `yellow`. New devices that run jobs get the first color no device has, then the least used |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |

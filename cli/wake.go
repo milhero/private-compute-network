@@ -11,7 +11,7 @@ import (
 
 func (a *App) wakeCmd() *cobra.Command {
 	var mac, broadcast, auto string
-	var idleOff time.Duration
+	var idleOff, pause time.Duration
 	var off, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "wake <device>",
@@ -22,6 +22,7 @@ is shut down again once it has had nothing to do for its idle time, unless someo
 With flags, the settings change instead:
   pcn wake pc --mac AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255
   pcn wake pc --auto on        let the hub wake the device when queued work finishes sooner there
+  pcn wake pc --pause 3h       no automatic waking for that long; --pause 0 ends the pause
   pcn wake pc --idle-off 20m   how long a woken device may sit idle before it is shut down
   pcn wake pc --off            stop waking this device`,
 		Args: upTo(1),
@@ -48,6 +49,10 @@ With flags, the settings change instead:
 					return err
 				}
 				w.Auto = &v
+			}
+			if f.Changed("pause") {
+				d := api.Duration(pause)
+				w.PauseFor = &d
 			}
 			if f.Changed("idle-off") {
 				d := api.Duration(idleOff)
@@ -80,6 +85,7 @@ With flags, the settings change instead:
 	cmd.Flags().StringVar(&mac, "mac", "", "MAC address of the device's network card")
 	cmd.Flags().StringVar(&broadcast, "broadcast", "", "broadcast address of the device's network (default 255.255.255.255)")
 	cmd.Flags().StringVar(&auto, "auto", "", "wake automatically when it pays off: on or off")
+	cmd.Flags().DurationVar(&pause, "pause", 0, "suspend automatic waking for that long; 0 ends the pause")
 	cmd.Flags().DurationVar(&idleOff, "idle-off", 0, "idle time before a device woken by the hub is shut down")
 	cmd.Flags().BoolVar(&off, "off", false, "stop waking this device")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
@@ -108,6 +114,9 @@ func wakeStatus(d api.Device) string {
 	auto := "manual"
 	if w.Auto {
 		auto = "automatic"
+		if now := time.Now(); !w.AutoAt(now) {
+			auto = "automatic (paused for " + short(w.PausedUntil.Sub(now)) + ")"
+		}
 	}
 	return fmt.Sprintf("%s (%s waking, off after %s idle)", s, auto, short(w.IdleOff.D()))
 }

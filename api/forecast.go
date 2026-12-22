@@ -49,6 +49,13 @@ type DeviceEstimate struct {
 // would run beside.
 func (d DeviceEstimate) Cost() time.Duration { return d.Finish.D() + d.Slows.D() }
 
+// WakeMinGain is the least time waking a device must save.
+const WakeMinGain = 2 * time.Minute
+
+// WorthWaking says whether a job done sooner by gain justifies starting a device that takes boot to
+// come up: it must save at least as long as the boot takes, and never less than WakeMinGain.
+func WorthWaking(gain, boot time.Duration) bool { return gain >= max(boot, WakeMinGain) }
+
 // Accuracy compares past forecasts with what happened.
 type Accuracy struct {
 	Runs int `json:"runs"`

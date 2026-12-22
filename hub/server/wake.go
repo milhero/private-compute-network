@@ -50,8 +50,8 @@ func (s *Server) autoWake(name, reason string) {
 	s.deviceChanged(name)
 }
 
-// setWake changes how a device is woken. Observers (Home Assistant) may only switch automatic
-// waking; the MAC address and broadcast stay with the admin.
+// setWake changes how a device is woken. Observers (Home Assistant) may only switch and pause
+// automatic waking; the MAC address and broadcast stay with the admin.
 func (s *Server) setWake(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req api.WakeSettings
@@ -60,7 +60,7 @@ func (s *Server) setWake(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identity(r)
 	if !id.Has(api.RoleClient) && (req.MAC != nil || req.Broadcast != nil || req.IdleOff != nil) {
-		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "this device may only switch automatic waking")
+		writeError(w, http.StatusForbidden, api.ErrCodeForbidden, "this device may only switch and pause automatic waking")
 		return
 	}
 	if err := checkWake(req); err != nil {
@@ -94,10 +94,12 @@ func (s *Server) setWake(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
-// Limits for the idle time before a woken device is shut down again.
+// Limits for the idle time before a woken device is shut down again, and for a pause of
+// automatic waking.
 const (
-	minIdleOff = 2 * time.Minute
-	maxIdleOff = 24 * time.Hour
+	maxWakePause = 31 * 24 * time.Hour
+	minIdleOff   = 2 * time.Minute
+	maxIdleOff   = 24 * time.Hour
 )
 
 func checkWake(req api.WakeSettings) error {
@@ -109,6 +111,11 @@ func checkWake(req api.WakeSettings) error {
 	if req.Broadcast != nil && *req.Broadcast != "" {
 		if err := wol.CheckBroadcast(*req.Broadcast); err != nil {
 			return err
+		}
+	}
+	if req.PauseFor != nil {
+		if d := req.PauseFor.D(); d < 0 || d > maxWakePause {
+			return fmt.Errorf("pause_for must be between 0 and %s", maxWakePause)
 		}
 	}
 	if req.IdleOff != nil {
@@ -139,6 +146,9 @@ func describeWake(req api.WakeSettings) string {
 	}
 	if req.Auto != nil {
 		add(fmt.Sprintf("auto=%t", *req.Auto))
+	}
+	if req.PauseFor != nil {
+		add("pause_for=" + req.PauseFor.D().String())
 	}
 	if req.IdleOff != nil {
 		add("idle_off=" + req.IdleOff.D().String())

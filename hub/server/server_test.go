@@ -395,6 +395,17 @@ func TestWakeSettingsAndSignal(t *testing.T) {
 	if st := do(t, ha, "PUT", url, api.WakeSettings{Auto: &auto}, &d); st != 200 || !d.Wake.Auto {
 		t.Fatalf("observer switches auto: %d %+v", st, d.Wake)
 	}
+	pause, none, long := api.Duration(3*time.Hour), api.Duration(0), api.Duration(1000*time.Hour)
+	if st := do(t, ha, "PUT", url, api.WakeSettings{PauseFor: &pause}, &d); st != 200 || !d.Wake.Auto || time.Until(d.Wake.PausedUntil) < 2*time.Hour {
+		t.Fatalf("observer pauses waking: %d %+v", st, d.Wake)
+	}
+	if st := do(t, ha, "PUT", url, api.WakeSettings{PauseFor: &long}, nil); st != 400 {
+		t.Fatalf("pause without end: %d", st)
+	}
+	d = api.Device{}
+	if st := do(t, ha, "PUT", url, api.WakeSettings{PauseFor: &none}, &d); st != 200 || !d.Wake.PausedUntil.IsZero() {
+		t.Fatalf("observer ends the pause: %d %+v", st, d.Wake)
+	}
 	if st := do(t, ha, "POST", url, nil, &d); st != 200 || len(sent) != 1 || sent[0] != mac+" "+bc || !d.Wake.ByHub {
 		t.Fatalf("wake: %d %v %+v", st, sent, d.Wake)
 	}

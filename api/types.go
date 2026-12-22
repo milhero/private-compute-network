@@ -128,6 +128,13 @@ type JobSpec struct {
 	// AvoidTags keeps the job off devices with any of these tags. It is set by the submitter
 	// (pcn run --offload), not in the project file.
 	AvoidTags []string `json:"avoid_tags,omitempty" yaml:"-"`
+	// NoWake keeps the hub from waking a device for this job; one that is up or already booting may
+	// still take it. It is set by the submitter, not in the project file.
+	NoWake bool `json:"no_wake,omitempty" yaml:"-"`
+	// Replaces lists the commands this job stands for, written as at the project root, such as
+	// "cd apps/web && npx vitest run". pcn mcp hook points coding agents from them to the job. It
+	// stays on the submitting machine.
+	Replaces []string `json:"-" yaml:"replaces"`
 }
 
 // Label names the job for people: the job name, with the part for a sharded job ("api 2/4").
@@ -265,6 +272,8 @@ type Wake struct {
 	// Auto lets the hub wake the device on its own when queued work finishes clearly sooner
 	// there, counting the boot time. Off unless switched on.
 	Auto bool `json:"auto"`
+	// PausedUntil suspends Auto until then; zero when it is not paused. Waking by hand still works.
+	PausedUntil time.Time `json:"paused_until,omitzero"`
 	// BootTime is how long the device took from the wake signal to its first heartbeat.
 	BootTime Duration `json:"boot_time,omitempty"`
 	// ByHub is set while the device is up because the hub woke it. Only such a device is shut
@@ -278,13 +287,18 @@ type Wake struct {
 	ShutdownAt time.Time `json:"shutdown_at,omitzero"`
 }
 
+// AutoAt reports whether the hub may wake the device on its own at that time.
+func (w *Wake) AutoAt(now time.Time) bool { return w != nil && w.Auto && !now.Before(w.PausedUntil) }
+
 // WakeSettings changes how a device is woken; fields left out stay as they are. An empty MAC
-// turns waking off. Observers may only switch Auto.
+// turns waking off. Observers may only switch Auto and pause it.
 type WakeSettings struct {
-	MAC       *string   `json:"mac,omitempty"`
-	Broadcast *string   `json:"broadcast,omitempty"`
-	Auto      *bool     `json:"auto,omitempty"`
-	IdleOff   *Duration `json:"idle_off,omitempty"`
+	MAC       *string `json:"mac,omitempty"`
+	Broadcast *string `json:"broadcast,omitempty"`
+	Auto      *bool   `json:"auto,omitempty"`
+	// PauseFor suspends automatic waking for that long from now; 0 ends the pause.
+	PauseFor *Duration `json:"pause_for,omitempty"`
+	IdleOff  *Duration `json:"idle_off,omitempty"`
 }
 
 // Defaults for waking.

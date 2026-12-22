@@ -224,6 +224,48 @@ func TestDecideWakesOnlyWhenItPaysOff(t *testing.T) {
 	}
 }
 
+func TestPausedWakingAndNoWakeJobsLeaveADeviceAsleep(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	defer st.Close()
+	now := time.Now()
+	st.Now = func() time.Time { return now }
+	st.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	st.ApplyHeartbeat("pc", api.Heartbeat{Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}})
+	mac, auto, pause := "aa:bb:cc:dd:ee:ff", true, api.Duration(3*time.Hour)
+	st.SetWake("pc", api.WakeSettings{MAC: &mac, Auto: &auto, PauseFor: &pause})
+	now = now.Add(time.Hour)
+	s := New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	woke := 0
+	s.WakeDevice = func(name, _ string) { woke++; st.MarkWoken(name) }
+	quiet := api.JobSpec{Project: "p", Name: "quiet", Run: "true", NoWake: true}
+	quiet.ApplyDefaults()
+	st.CreateJob(api.SubmitRequest{Spec: quiet}, "vps")
+	normal := api.JobSpec{Project: "p", Name: "normal", Run: "true"}
+	normal.ApplyDefaults()
+	j, _ := st.CreateJob(api.SubmitRequest{Spec: normal}, "vps")
+	s.Pass()
+	if woke != 0 {
+		t.Fatal("woke the device during the pause")
+	}
+	st.Cancel(j.ID)
+	now = now.Add(3 * time.Hour) // the pause is over, only the job that must not wake is left
+	s.Pass()
+	if d, _ := st.Device("pc"); woke != 0 || !d.Wake.PausedUntil.IsZero() {
+		t.Fatalf("woke %d, %+v", woke, d.Wake)
+	}
+	st.SetPause("pc", api.PauseAfterJob) // a paused device is not woken either
+	st.CreateJob(api.SubmitRequest{Spec: normal}, "vps")
+	s.Pass()
+	if woke != 0 {
+		t.Fatal("woke a paused device")
+	}
+	st.SetPause("pc", api.PauseOff)
+	s.Pass()
+	if woke != 1 {
+		t.Fatal("did not wake after the pause")
+	}
+}
+
 func TestPassWakesSleepingDeviceAndShutsItDownWhenIdle(t *testing.T) {
 	st, _ := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
 	defer st.Close()

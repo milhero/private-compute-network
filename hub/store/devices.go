@@ -300,6 +300,13 @@ func (s *Store) SetWake(name string, w api.WakeSettings) error {
 	if w.Auto != nil {
 		sets, args = append(sets, "wake_auto = ?"), append(args, *w.Auto)
 	}
+	if w.PauseFor != nil {
+		var until int64
+		if d := w.PauseFor.D(); d > 0 {
+			until = ms(s.Now().Add(d))
+		}
+		sets, args = append(sets, "wake_paused_until = ?"), append(args, until)
+	}
 	if w.IdleOff != nil {
 		sets, args = append(sets, "wake_idle_off = ?"), append(args, w.IdleOff.D().Milliseconds())
 	}
@@ -385,7 +392,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score, color,
-		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at FROM devices `+where, args...)
+		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at, wake_paused_until FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -398,9 +405,9 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		var lastSeen int64
 		var mac string
 		var w api.Wake
-		var boot, idleOff, lastWake, shutdownAt, busyAt int64
+		var boot, idleOff, lastWake, shutdownAt, busyAt, pausedUntil int64
 		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score, &d.Color,
-			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt); err != nil {
+			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt, &pausedUntil); err != nil {
 			return nil, err
 		}
 		if mac != "" {
@@ -412,6 +419,9 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 				w.IdleOff = api.Duration(api.DefaultIdleOff)
 			}
 			w.LastWake, w.BusyAt = fromMS(lastWake), fromMS(busyAt)
+			if pausedUntil > ms(now) {
+				w.PausedUntil = fromMS(pausedUntil)
+			}
 			if shutdownAt > 0 {
 				w.ShutdownAt = fromMS(shutdownAt)
 			}
