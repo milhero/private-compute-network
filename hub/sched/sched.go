@@ -95,7 +95,7 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return because(api.ReasonCodeArch)
 	case spec.Locality == api.LocalityVPSOnly && !slices.Contains(d.Tags, api.TagVPS):
 		return because(api.ReasonCodeVPSOnly)
-	case spec.Locality == api.LocalityHome && slices.Contains(d.Tags, api.TagAway):
+	case spec.Locality == api.LocalityHome && (slices.Contains(d.Tags, api.TagAway) || slices.Contains(d.Tags, api.TagVPS)):
 		return because(api.ReasonCodeAwayFromHome)
 	case spec.Network == api.NetworkInternet && !d.Isolated:
 		return because(api.ReasonCodeNotIsolated)

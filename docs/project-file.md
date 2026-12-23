@@ -21,7 +21,7 @@ jobs:
       memory: 8G             # K, M, G, T                                   [4G]
       gpu: false
     network: internet        # internet | none                              [internet]
-    locality: anywhere       # anywhere | home | vps-only                   [anywhere]
+    locality: anywhere       # anywhere | home (no vps or away) | vps-only  [anywhere]
     cache: [pnpm]            # pnpm, npm, maven, gradle, pip, uv, go, playwright
     time_zone: Europe/Berlin # local time in the job               [the zone of the machine running pcn run]
     env:

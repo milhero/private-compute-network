@@ -43,7 +43,7 @@ type Locality string
 
 const (
 	LocalityAnywhere Locality = "anywhere"
-	// LocalityHome excludes devices that are currently away from home.
+	// LocalityHome keeps a job off devices tagged "vps" or "away".
 	LocalityHome Locality = "home"
 	// LocalityVPSOnly pins a job to devices tagged "vps".
 	LocalityVPSOnly Locality = "vps-only"
