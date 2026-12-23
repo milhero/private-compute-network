@@ -25,10 +25,14 @@ What has to be there before:
 | Linux | Docker and nftables, systemd | any |
 | Windows | the agent in WSL2, see [Windows](#windows) | any |
 
-The hub starts by itself from then on. A Mac asks once whether `pcn-hub` and `pcn-agent` may find devices on
-the local network. Allow both, or your computers do not find each other; you can change it in System
-Settings, Privacy & Security, Local Network. Windows asks whether `pcn-hub` may make changes, for the start and for the firewall. It lets others in on private
-networks only and calls every new Wi-Fi public: change that for your own in Settings, Network & internet.
+The hub starts by itself from then on. What the systems ask on the way:
+
+- A Mac asks once whether `pcn-hub` and `pcn-agent` may find devices on the local network. Allow both, or
+  your computers do not find each other. The place to change it is System Settings, Privacy & Security,
+  Local Network.
+- Windows asks whether `pcn-hub` may make changes, for the start and for the firewall. The firewall lets
+  others in on private networks only, and Windows calls every new Wi-Fi public: change that for your own
+  in Settings, Network & internet.
 
 The hub does not need a machine of its own. It can be a laptop: while the hub is off, `pcn run --wait`
 runs jobs on the machine they were started on. Where it runs all the time, for example on a server at

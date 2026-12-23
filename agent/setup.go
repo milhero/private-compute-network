@@ -2,18 +2,22 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"time"
 
+	"github.com/milhero/private-compute-network/agent/daemon"
 	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/paths"
 )
@@ -109,13 +113,63 @@ func awaitNetwork(ctx context.Context, out io.Writer, dir string, every time.Dur
 	return nil
 }
 
-// sayStarted tells whether the service has picked up the new identity, or how to start the agent.
-func sayStarted(ctx context.Context, out io.Writer, localAPI string) {
-	if serviceInstalled() && answers(ctx, localAPI, 20*time.Second) {
-		fmt.Fprintln(out, "the agent is running and takes jobs")
+// sayStarted tells whether the service has picked up the new identity and reaches the hub, or how to start
+// the agent. person is whether somebody is there to answer a question of the system.
+func sayStarted(ctx context.Context, out io.Writer, dir, localAPI string, person bool) {
+	if !serviceInstalled() || !answers(ctx, localAPI, 20*time.Second) {
+		fmt.Fprintln(out, "start it with:", startCommand())
 		return
 	}
-	fmt.Fprintln(out, "start it with:", startCommand())
+	reached := reachesHub(ctx, dir, 15*time.Second)
+	if !reached && goruntime.GOOS == "darwin" {
+		// The commands in a terminal may use the local network, the service only when its user allows it.
+		fmt.Fprintln(out, "macOS asks whether pcn-agent may find devices on your local network. Allow it, or it does not reach the hub.")
+		if person {
+			reached = reachesHub(ctx, dir, 2*time.Minute)
+		}
+		if !reached {
+			fmt.Fprintln(out, "It does not reach the hub yet. Look for pcn-agent in System Settings, Privacy & Security, Local Network.")
+			return
+		}
+	}
+	if !reached {
+		fmt.Fprintln(out, "the agent runs, but it does not reach the hub yet; it keeps trying")
+		return
+	}
+	fmt.Fprintln(out, "the agent is running and takes jobs")
+}
+
+// reachesHub asks the agent that runs with the settings in dir whether it is in touch with the hub.
+func reachesHub(ctx context.Context, dir string, wait time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	ask := func() bool {
+		var info daemon.LocalAPIInfo
+		b, err := os.ReadFile(filepath.Join(dir, daemon.LocalAPIFile))
+		if err != nil || json.Unmarshal(b, &info) != nil {
+			return false
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.URL+"/v1/local/status", nil)
+		if err != nil {
+			return false
+		}
+		req.Header.Set("Authorization", "Bearer "+info.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		var st api.LocalStatus
+		return json.NewDecoder(resp.Body).Decode(&st) == nil && st.HubReachable
+	}
+	for !ask() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return true
 }
 
 func answers(ctx context.Context, addr string, wait time.Duration) bool {

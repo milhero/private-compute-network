@@ -3,12 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/milhero/private-compute-network/agent/daemon"
 	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
@@ -78,5 +84,32 @@ func TestAgentWaitsForItsNetwork(t *testing.T) {
 	stop()
 	if err := awaitNetwork(stopped, io.Discard, t.TempDir(), time.Hour); err == nil {
 		t.Fatal("waits on after it was told to stop")
+	}
+}
+
+func TestReachesHub(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			http.Error(w, "token required", http.StatusUnauthorized)
+			return
+		}
+		asked++
+		json.NewEncoder(w).Encode(api.LocalStatus{HubReachable: asked > 1})
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	if reachesHub(t.Context(), dir, 100*time.Millisecond) {
+		t.Error("an agent that does not run reaches the hub")
+	}
+	b, _ := json.Marshal(daemon.LocalAPIInfo{URL: srv.URL, Token: "secret"})
+	if err := os.WriteFile(filepath.Join(dir, daemon.LocalAPIFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reachesHub(t.Context(), dir, 100*time.Millisecond) {
+		t.Error("the first answer said no")
+	}
+	if !reachesHub(t.Context(), dir, 5*time.Second) {
+		t.Error("the agent reaches the hub now")
 	}
 }

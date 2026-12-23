@@ -246,7 +246,7 @@ func (d device) save(ctx context.Context, id config.Identity, keyPEM []byte, res
 	}
 	fmt.Printf("enrolled %q with roles %v\njobs may use %g CPUs and %s of memory\nsettings: %s\n", id.Name, resp.Roles,
 		cfg.Limits.CPUs, cfg.Limits.Memory, filepath.Join(id.Dir, "agent.yml"))
-	sayStarted(ctx, os.Stdout, cfg.LocalAPI)
+	sayStarted(ctx, os.Stdout, id.Dir, cfg.LocalAPI, prompt.IsTerminal(os.Stdout) && os.Getenv("CI") == "")
 	return nil
 }
 
