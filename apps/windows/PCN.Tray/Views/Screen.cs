@@ -16,6 +16,7 @@ public enum PageKind
     Jobs,
     History,
     Projects,
+    Statistics,
     Settings,
 }
 
@@ -37,6 +38,9 @@ public interface IAppActions
     /// <summary>Opens the jobs page with the log of this job beside the list.</summary>
     void ShowLog(Job job);
 
+    /// <summary>Opens the history on the runs a filter names, such as those of one device.</summary>
+    void ShowHistory(HistoryFilter filter);
+
     void Quit();
 }
 
@@ -56,6 +60,7 @@ internal abstract class Screen : Grid
     protected readonly ViewContext Ctx;
     protected readonly Grid HeaderRow;
     protected readonly ScrollViewer Scroller;
+    private readonly Border body = new() { Padding = new Thickness(Ui.PagePadding, 0, Ui.PagePadding, Ui.PagePadding) };
     private readonly StackPanel headerEnd = new() { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
 
     private readonly Dictionary<string, Latest> latest = [];
@@ -74,9 +79,24 @@ internal abstract class Screen : Grid
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Padding = new Thickness(Ui.PagePadding, 0, Ui.PagePadding, Ui.PagePadding),
+            Content = body,
         }.At(0, 1);
         Children.Add(Scroller);
+    }
+
+    /// <summary>
+    /// What scrolls under the title. The space around it scrolls along: as padding of the scroll
+    /// viewer it would cut the content off above the window's edge.
+    /// </summary>
+    protected UIElement Body
+    {
+        get => body.Child;
+        set => body.Child = value;
+    }
+
+    protected double BodyTop
+    {
+        set => body.Padding = new Thickness(Ui.PagePadding, value, Ui.PagePadding, Ui.PagePadding);
     }
 
     protected Palette P => Ctx.Palette;

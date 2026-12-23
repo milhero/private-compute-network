@@ -63,8 +63,8 @@ internal sealed class SettingsScreen : Screen
         line.VerticalAlignment = VerticalAlignment.Bottom;
         strip.Children.Add(bar);
         HeaderRow.Children.Add(strip);
-        Scroller.Padding = new Thickness(Ui.PagePadding, 20, Ui.PagePadding, Ui.PagePadding);
-        Scroller.Content = body;
+        BodyTop = 20;
+        Body = body;
         // All groups as wide as the page allows, up to a readable width, flush left.
         Scroller.SizeChanged += (_, e) => body.Width = strip.Width = Math.Max(0, Math.Min(body.MaxWidth, e.NewSize.Width - 2 * Ui.PagePadding));
         Select(tab);
@@ -213,18 +213,16 @@ internal sealed class SettingsScreen : Screen
     {
         var chosen = name == P.AccentName;
         var fill = P.AccentOf(name);
-        var button = new Button
+        var button = new FlatButton(fill, fill, fill, P.Text, hoverOpacity: 0.88)
         {
             Width = 26,
             Height = 26,
             Padding = new Thickness(0),
             CornerRadius = new CornerRadius(13),
-            Background = fill,
             BorderBrush = chosen ? P.Text : P.Line,
             BorderThickness = new Thickness(chosen ? 2 : 1),
             Content = chosen ? Parts.Glyph(Glyphs.Check, 11, Luminance(fill) > 0.6 ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White)) : null,
         };
-        Parts.Paint(button, fill, fill, fill, P.Text, hoverOpacity: true);
         ToolTipService.SetToolTip(button, T.ColorName(name));
         AutomationProperties.SetName(button, T.ColorName(name));
         if (chosen) AutomationProperties.SetItemStatus(button, "selected");

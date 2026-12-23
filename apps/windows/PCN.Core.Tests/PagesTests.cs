@@ -388,7 +388,7 @@ public class ReasonTextsTests
     [Fact]
     public void ArgumentsAreFilledIn()
     {
-        Assert.Equal("Grafikkarte ausgelastet (93 %)", For("de-DE").Reason(R("gpu_busy", ("percent", "93")), null));
+        Assert.Equal("GPU ausgelastet (93 %)", For("de-DE").Reason(R("gpu_busy", ("percent", "93")), null));
         Assert.Equal("train.py running", For("en-US").Reason(R("process", ("name", "train.py")), null));
         Assert.Equal("1 run here", For("en-US").Reason(R("runs_here", ("runs", "1")), null));
         Assert.Equal("5 Läufe hier, 40 % ausgelastet", For("de-DE").Reason(R("runs_here", ("runs", "5"), ("busy_percent", "40")), null));

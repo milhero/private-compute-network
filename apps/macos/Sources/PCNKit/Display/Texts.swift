@@ -467,7 +467,7 @@ public struct Texts: Sendable {
         switch reason.code {
         case "other":
             text = self.reason(args["text"] ?? fallback)
-        case "process", "gpu_busy", "runtime_down", "no_history":
+        case "process", "gpu_busy", "cpu_busy", "runtime_down", "no_history":
             text = named(self.text("Code_" + reason.code), args)
         case "disk_low":
             text = named(self[.codeDiskLow], ["free": humanBytes(args["free"]), "need": humanBytes(args["need"])])
@@ -563,6 +563,19 @@ public struct Texts: Sendable {
         date.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone))
     }
 
+    /// The same for lists: without the year while it is the current one, e.g. "18.12., 14:32".
+    public func dateAndTime(_ date: Date, now: Date) -> String {
+        guard calendar.isDate(date, equalTo: now, toGranularity: .year) else { return dateAndTime(date) }
+        return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone)
+            .day().month(.defaultDigits).hour().minute())
+    }
+
+    /// A line without the detail in brackets at its end, for a place too narrow for both.
+    public static func brief(_ text: String) -> String {
+        guard text.hasSuffix(")"), let bracket = text.range(of: " (", options: .backwards), bracket.lowerBound > text.startIndex else { return text }
+        return String(text[..<bracket.lowerBound])
+    }
+
     /// A date without the time in the user's format, e.g. "18.12.2026".
     public func day(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .numeric, time: .omitted, locale: locale, calendar: calendar, timeZone: timeZone))
@@ -570,7 +583,7 @@ public struct Texts: Sendable {
 
     /// When a job ended: the time of day for today, with the date for an earlier day.
     public func finishedAt(_ date: Date, now: Date) -> String {
-        calendar.isDate(date, inSameDayAs: now) ? timeOfDay(date) : dateAndTime(date)
+        calendar.isDate(date, inSameDayAs: now) ? timeOfDay(date) : dateAndTime(date, now: now)
     }
 
     // MARK: Helpers

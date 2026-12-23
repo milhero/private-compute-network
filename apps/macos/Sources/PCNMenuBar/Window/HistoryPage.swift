@@ -8,7 +8,6 @@ struct HistoryScreen: View {
     @Environment(PageData.self) private var data
     @Environment(WindowState.self) private var window
     @Environment(\.texts) private var texts
-    @State private var filter = HistoryFilter.standard
     @State private var rows: [HistoryRow] = []
     @State private var next: String?
     @State private var loading = false
@@ -19,10 +18,15 @@ struct HistoryScreen: View {
     @State private var timeline: TimelineModel?
     @State private var dayFailure: String?
     @State private var atTop = true
+    /// Beside an open log there is room for half the page: the filters take two rows, and the table
+    /// keeps the columns that tell the runs apart. The rest is in the log's details.
+    @State private var narrow = false
+
+    private var filter: HistoryFilter { window.historyFilter }
 
     private static let pageSize = 50
     private static let states: [JobState] = [.succeeded, .failed, .cancelled, .timedOut, .lost, .running, .queued]
-    private static let weights: [CGFloat] = [2, 1.4, 1.2, 1.4, 0.9, 1.2]
+    private nonisolated static let narrowWidth: CGFloat = 640
 
     var body: some View {
         PageFrame(title: texts[.navHistory]) {
@@ -34,6 +38,7 @@ struct HistoryScreen: View {
                 table
             }
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width < Self.narrowWidth } action: { narrow = $1 }
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 40 } action: { atTop = $1 }
         .task(id: filter) { restart() }
         .task(id: DayKey(day: dayStart, revision: data.revision)) { await loadDay() }
@@ -96,33 +101,40 @@ struct HistoryScreen: View {
     // MARK: Filters
 
     private var filters: some View {
-        HStack(spacing: 10) {
-            Picker(texts[.columnProject], selection: $filter.project) {
-                Text(texts[.filterAllProjects]).tag(String?.none)
-                ForEach(projectChoices, id: \.self) { Text($0).tag(String?.some($0)) }
+        @Bindable var window = window
+        let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10) {
+                Picker(texts[.columnProject], selection: $window.historyFilter.project) {
+                    Text(texts[.filterAllProjects]).tag(String?.none)
+                    ForEach(projectChoices, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+                .frame(maxWidth: 260)
+                .fixedSize()
+                Picker(texts[.columnDevice], selection: $window.historyFilter.device) {
+                    Text(texts[.filterAllDevices]).tag(String?.none)
+                    ForEach(deviceChoices, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+                .frame(maxWidth: 260)
+                .fixedSize()
             }
-            .frame(maxWidth: 260)
-            .fixedSize()
-            Picker(texts[.columnDevice], selection: $filter.device) {
-                Text(texts[.filterAllDevices]).tag(String?.none)
-                ForEach(deviceChoices, id: \.self) { Text($0).tag(String?.some($0)) }
+            HStack(spacing: 10) {
+                Picker(texts[.columnStatus], selection: $window.historyFilter.state) {
+                    Text(texts[.filterAllStates]).tag(JobState?.none)
+                    ForEach(Self.states, id: \.self) { Text(texts.stateName($0)).tag(JobState?.some($0)) }
+                }
+                .fixedSize()
+                Picker(texts[.columnStart], selection: $window.historyFilter.range) {
+                    Text(texts[.rangeToday]).tag(HistoryRange.today)
+                    Text(texts[.rangeThreeDays]).tag(HistoryRange.threeDays)
+                    Text(texts[.rangeWeek]).tag(HistoryRange.week)
+                    Text(texts[.rangeMonth]).tag(HistoryRange.month)
+                    Text(texts[.rangeAll]).tag(HistoryRange.all)
+                }
+                .fixedSize()
             }
-            .frame(maxWidth: 260)
-            .fixedSize()
-            Picker(texts[.columnStatus], selection: $filter.state) {
-                Text(texts[.filterAllStates]).tag(JobState?.none)
-                ForEach(Self.states, id: \.self) { Text(texts.stateName($0)).tag(JobState?.some($0)) }
-            }
-            .fixedSize()
-            Picker(texts[.columnStart], selection: $filter.range) {
-                Text(texts[.rangeToday]).tag(HistoryRange.today)
-                Text(texts[.rangeWeek]).tag(HistoryRange.week)
-                Text(texts[.rangeMonth]).tag(HistoryRange.month)
-                Text(texts[.rangeAll]).tag(HistoryRange.all)
-            }
-            .fixedSize()
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .labelsHidden()
         .pickerStyle(.menu)
     }
@@ -146,7 +158,7 @@ struct HistoryScreen: View {
 
     private var table: some View {
         Card(spacing: 0, padding: EdgeInsets(top: 10, leading: 18, bottom: 12, trailing: 18)) {
-            WeightedColumns(weights: Self.weights) {
+            WeightedColumns(weights: TableRow.weights(narrow: narrow)) {
                 ForEach(headers, id: \.self) { title in
                     Line(title, size: 12, weight: .medium, color: Palette.tertiaryText)
                 }
@@ -156,7 +168,7 @@ struct HistoryScreen: View {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { row in
                     Hairline()
-                    TableRow(row: row, weights: Self.weights)
+                    TableRow(row: row, narrow: narrow)
                         .onAppear { if row.id == rows.last?.id { loadPage() } }
                 }
             }
@@ -177,16 +189,16 @@ struct HistoryScreen: View {
     }
 
     private var headers: [String] {
-        [texts[.columnJob], texts[.columnProject], texts[.columnDevice], texts[.columnStart],
-         texts[.columnDuration], texts[.columnStatus]]
+        narrow ? [texts[.columnJob], texts[.columnDevice], texts[.columnStart], texts[.columnStatus]]
+            : [texts[.columnJob], texts[.columnProject], texts[.columnDevice], texts[.columnStart],
+               texts[.columnDuration], texts[.columnStatus]]
     }
 
+    /// The rows on screen stay until the new ones are there, so the table does not blink.
     private func restart() {
         generation += 1
-        rows = []
         next = nil
         loading = false
-        failure = nil
         loadPage(first: true)
     }
 
@@ -200,11 +212,12 @@ struct HistoryScreen: View {
                 let page = try await data.backend.jobs(query)
                 guard mine == generation else { return }
                 for job in page where !job.spec.project.isEmpty { projects.insert(job.spec.project) }
-                rows += HistoryPage.rows(page, now: .now)
+                rows = (first ? [] : rows) + HistoryPage.rows(page, now: .now)
                 next = HistoryPage.nextBefore(page, pageSize: Self.pageSize)
                 failure = nil
             } catch {
                 guard mine == generation else { return }
+                if first { rows = [] }
                 failure = texts.loadProblem(error)
             }
             loading = false
@@ -214,20 +227,24 @@ struct HistoryScreen: View {
 
 private struct TableRow: View {
     let row: HistoryRow
-    let weights: [CGFloat]
+    let narrow: Bool
     @Environment(WindowState.self) private var window
     @Environment(\.texts) private var texts
     @Environment(\.accent) private var accent
 
+    static func weights(narrow: Bool) -> [CGFloat] {
+        narrow ? [2, 1, 1.8, 2] : [2, 1.4, 1.2, 1.4, 0.9, 1.2]
+    }
+
     var body: some View {
         let job = row.job
         Button { window.openLog(job) } label: {
-            WeightedColumns(weights: weights) {
+            WeightedColumns(weights: Self.weights(narrow: narrow)) {
                 Line(Texts.jobTitle(job), size: 12.5, mono: true)
-                Line(job.spec.project, size: 12.5, color: Palette.secondaryText, hover: job.spec.project)
+                if !narrow { Line(job.spec.project, size: 12.5, color: Palette.secondaryText, hover: job.spec.project) }
                 Line(job.device ?? "–", size: 12.5, color: Palette.secondaryText, mono: true)
-                Line(row.start.map(texts.dateAndTime) ?? "–", size: 12.5, color: Palette.secondaryText)
-                Line(row.duration.map(texts.length) ?? "–", size: 12.5, color: Palette.secondaryText)
+                Line(row.start.map { texts.dateAndTime($0, now: .now) } ?? "–", size: 12.5, color: Palette.secondaryText)
+                if !narrow { Line(row.duration.map(texts.length) ?? "–", size: 12.5, color: Palette.secondaryText) }
                 HStack(spacing: 7) {
                     Dot(color: Palette.color(for: job.state, accent: accent))
                     Line(texts.stateName(job.state), size: 12.5)

@@ -17,7 +17,7 @@ public class WindowTextsTests
     public void BlockedDevicesAndWaitingJobsUseTheCode()
     {
         var device = Make.Device("pc") with { Blocked = "GPU busy (93 %)", BlockedReason = R("gpu_busy", ("percent", "93")) };
-        Assert.Equal("Grafikkarte ausgelastet (93 %)", For("de-DE").DeviceStatus(device, NetworkState.Initial, Make.Now));
+        Assert.Equal("GPU ausgelastet (93 %)", For("de-DE").DeviceStatus(device, NetworkState.Initial, Make.Now));
         var job = Make.Job("q", JobState.Queued) with { Waiting = "no device has a GPU", WaitingReason = R("no_gpu") };
         Assert.Equal("Keine Grafikkarte", For("de-DE").WaitingReason(job));
         Assert.Null(For("de-DE").WaitingReason(Make.Job("q2", JobState.Queued)));
@@ -66,6 +66,11 @@ public class WindowTextsTests
     {
         var t = new DateTimeOffset(2026, 12, 18, 13, 32, 0, TimeSpan.Zero);
         Assert.Equal("18.12.2026 14:32", For("de-DE").DateAndTime(t));
+        Assert.Equal("18.12. 14:32", For("de-DE").DateAndTime(t, t));
+        Assert.Equal("18.12.2026 14:32", For("de-DE").DateAndTime(t, t.AddYears(1)));
+        Assert.Equal("12/18 2:32 PM", For("en-US").DateAndTime(t, t).Replace('\u202f', ' '));
+        Assert.Equal("GPU ausgelastet", Texts.Brief("GPU ausgelastet (93 %)"));
+        Assert.Equal("(Pause)", Texts.Brief("(Pause)"));
     }
 
     [Fact]
@@ -73,7 +78,7 @@ public class WindowTextsTests
     {
         var now = new DateTimeOffset(2026, 12, 19, 1, 30, 0, TimeSpan.Zero);
         Assert.Equal("01:15", For("de-DE").FinishedAt(new DateTimeOffset(2026, 12, 19, 0, 15, 0, TimeSpan.Zero), now));
-        Assert.Equal("18.12.2026 23:15", For("de-DE").FinishedAt(new DateTimeOffset(2026, 12, 18, 22, 15, 0, TimeSpan.Zero), now));
+        Assert.Equal("18.12. 23:15", For("de-DE").FinishedAt(new DateTimeOffset(2026, 12, 18, 22, 15, 0, TimeSpan.Zero), now));
     }
 
     [Fact]

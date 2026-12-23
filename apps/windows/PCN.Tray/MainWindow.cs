@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using PCN.Core.Design;
 using PCN.Core.Display;
@@ -69,6 +70,17 @@ internal sealed class MainWindow : Window
         SetMinimumSize();
 
         Content = root;
+        // F5 asks the hub again, like in a browser.
+        var refresh = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F5 };
+        refresh.Invoked += (_, e) =>
+        {
+            e.Handled = true;
+            data.Invalidate();
+            screens[page].Reload();
+            LoadSidebar();
+        };
+        root.KeyboardAccelerators.Add(refresh);
+        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         // Following Windows: a change of the Windows mode redraws the window in the other palette.
         root.ActualThemeChanged += (_, _) =>
         {
@@ -180,6 +192,7 @@ internal sealed class MainWindow : Window
         screens[PageKind.Jobs] = new JobsScreen(ctx);
         screens[PageKind.History] = new HistoryScreen(ctx);
         screens[PageKind.Projects] = new ProjectsScreen(ctx);
+        screens[PageKind.Statistics] = new StatisticsScreen(ctx);
         screens[PageKind.Settings] = new SettingsScreen(ctx);
         Navigate(page);
         if (IsShown) LoadSidebar();
@@ -260,6 +273,12 @@ internal sealed class MainWindow : Window
         }
         Navigate(PageKind.History);
         ((HistoryScreen)screens[PageKind.History]).ShowLog(job);
+    }
+
+    public void ShowHistory(HistoryFilter filter)
+    {
+        ((HistoryScreen)screens[PageKind.History]).Choose(filter);
+        Navigate(PageKind.History);
     }
 
     /// <summary>Shows the model's current state. Called on the UI thread.</summary>

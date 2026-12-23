@@ -625,6 +625,22 @@
         }
       }
     },
+    "Code_cpu_busy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU ausgelastet ({percent} %)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU busy ({percent} %)"
+          }
+        }
+      }
+    },
     "Code_disk_low": {
       "localizations": {
         "de": {
@@ -662,7 +678,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Grafikkarte ausgelastet ({percent} %)"
+            "value": "GPU ausgelastet ({percent} %)"
           }
         },
         "en": {
@@ -3153,6 +3169,38 @@
         }
       }
     },
+    "Log_Copied": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        }
+      }
+    },
+    "Log_Copy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
     "Log_Empty": {
       "localizations": {
         "de": {
@@ -4385,6 +4433,22 @@
         }
       }
     },
+    "Range_ThreeDays": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte 3 Tage"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 3 days"
+          }
+        }
+      }
+    },
     "Range_Today": {
       "localizations": {
         "de": {
@@ -5181,6 +5245,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "{0} per job"
+          }
+        }
+      }
+    },
+    "Stats_ShowRuns": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Läufe im Verlauf zeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show these runs in the history"
           }
         }
       }

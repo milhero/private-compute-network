@@ -227,6 +227,7 @@ public static class TextKeys
     public const string FilterAllDevices = "Filter_AllDevices";
     public const string FilterAllStates = "Filter_AllStates";
     public const string RangeToday = "Range_Today";
+    public const string RangeThreeDays = "Range_ThreeDays";
     public const string RangeWeek = "Range_Week";
     public const string RangeMonth = "Range_Month";
     public const string RangeAll = "Range_All";
@@ -366,4 +367,26 @@ public static class TextKeys
     public const string LoadForbidden = "Load_Forbidden";
     public const string LoadNotFound = "Load_NotFound";
     public const string LoadConflict = "Load_Conflict";
+
+    // Statistics
+    public const string Gpu = "Gpu";
+    public const string NavStatistics = "Nav_Statistics";
+    public const string SpanDays = "Span_Days";
+    public const string SpanAll = "Span_All";
+    public const string StatsChartDays = "Stats_ChartDays";
+    public const string StatsChartSince = "Stats_ChartSince";
+    public const string StatsBusiestDay = "Stats_BusiestDay";
+    public const string StatsBusiestHour = "Stats_BusiestHour";
+    public const string StatsPerActiveDay = "Stats_PerActiveDay";
+    public const string StatsPerJob = "Stats_PerJob";
+    public const string StatsJobCount = "Stats_JobCount";
+    public const string StatsOneJob = "Stats_OneJob";
+    public const string StatsActiveDays = "Stats_ActiveDays";
+    public const string StatsDevicesUsed = "Stats_DevicesUsed";
+    public const string StatsUnused = "Stats_Unused";
+    public const string StatsFrom = "Stats_From";
+    public const string CodeCpuBusy = "Code_cpu_busy";
+    public const string LogCopy = "Log_Copy";
+    public const string LogCopied = "Log_Copied";
+    public const string StatsShowRuns = "Stats_ShowRuns";
 }

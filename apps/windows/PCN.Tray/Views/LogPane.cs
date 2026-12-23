@@ -1,6 +1,7 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using PCN.Core.Display;
 using PCN.Core.LocalApi;
 using PCN.Core.Models;
@@ -23,6 +24,9 @@ internal sealed class LogPane : Grid
     private readonly LogBuffer buffer = new(MaxChars);
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer flush;
     private readonly JobDetailsView details;
+    private readonly FlatButton copy;
+    private readonly FontIcon copyIcon;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer copied;
     private CancellationTokenSource? following;
 
     public LogPane(ViewContext ctx)
@@ -38,7 +42,7 @@ internal sealed class LogPane : Grid
         RowDefinitions.Add(new RowDefinition { Height = Parts.Star });
         Visibility = Visibility.Collapsed;
 
-        var header = Parts.Columns(Parts.Star, Parts.Auto, Parts.Auto);
+        var header = Parts.Columns(Parts.Star, Parts.Auto, Parts.Auto, Parts.Auto);
         header.ColumnSpacing = 8;
         header.Padding = new Thickness(16, 14, 10, 10);
         title = Parts.Text("", 13, FontWeights.SemiBold, p.Text);
@@ -53,8 +57,27 @@ internal sealed class LogPane : Grid
             Visibility = Visibility.Collapsed,
         }.At(1);
         header.Children.Add(live);
-        var close = Parts.Button(ctx.Texts[TextKeys.LogClose], p, glyph: Glyphs.Close, quiet: true).At(2);
+        copyIcon = Parts.Glyph(Glyphs.Copy, 13, p.SecondaryText);
+        copy = Parts.RowButton(copyIcon, ctx.Texts[TextKeys.LogCopy], p, new Thickness(9, 0, 9, 0)).At(2);
+        copy.Height = 32 * Ui.Scale;
+        copy.Click += (_, _) => Copy();
+        header.Children.Add(copy);
+        ShowCopied(false);
+        copied = ctx.Dispatcher.CreateTimer();
+        copied.Interval = TimeSpan.FromSeconds(2);
+        copied.IsRepeating = false;
+        copied.Tick += (_, _) => ShowCopied(false);
+        var close = Parts.Button(ctx.Texts[TextKeys.LogClose], p, glyph: Glyphs.Close, quiet: true).At(3);
         close.Click += (_, _) => Hide();
+        var escape = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
+        escape.Invoked += (_, e) =>
+        {
+            if (Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            Hide();
+        };
+        KeyboardAccelerators.Add(escape);
+        KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         header.Children.Add(close);
         Children.Add(header);
         // A finished job has no card any more; its comparison shows here, above the log.
@@ -128,6 +151,25 @@ internal sealed class LogPane : Grid
             Services.CrashLog.Write("log", e);
             if (!token.IsCancellationRequested) Note(string.Format(ctx.Texts.Culture, ctx.Texts[TextKeys.LoadFailed], ctx.Texts.LoadProblem(e)));
         }
+    }
+
+    /// <summary>The part of the log on screen, for a ticket or a coding agent.</summary>
+    private void Copy()
+    {
+        if (body.Text.Length == 0) return;
+        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        package.SetText(body.Text);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        // Kept after the app quits.
+        Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+        ShowCopied(true);
+        copied.Start();
+    }
+
+    private void ShowCopied(bool done)
+    {
+        copyIcon.Glyph = done ? Glyphs.Check : Glyphs.Copy;
+        ToolTipService.SetToolTip(copy, ctx.Texts[done ? TextKeys.LogCopied : TextKeys.LogCopy]);
     }
 
     private void Note(string text)

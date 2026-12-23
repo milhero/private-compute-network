@@ -71,7 +71,7 @@ public static class WireFormat
             foreach (var device in d.EnumerateObject())
             {
                 devices[device.Name] = device.Value.ValueKind == JsonValueKind.Array
-                    ? device.Value.List(p => p.Time("at") is { } at ? new LoadPoint(at, p.Double("cpu_percent")) : null)
+                    ? device.Value.List(p => p.Time("at") is { } at ? new LoadPoint(at, p.Double(p.TryField("busiest_percent", out _) ? "busiest_percent" : "cpu_percent")) : null)
                     : [];
             }
         }
@@ -226,6 +226,8 @@ public static class WireFormat
             Load = new DeviceLoad
             {
                 CpuPercent = load.Double("cpu_percent"),
+                GpuPercent = load.TryField("sensors", out var sensors) && sensors.TryField("gpu_percent", out var gpu)
+                    && gpu.ValueKind == JsonValueKind.Number ? gpu.GetDouble() : null,
                 MemFree = load.Size("mem_free"),
                 MemTotal = load.Size("mem_total"),
                 DiskFree = load.Size("disk_free"),

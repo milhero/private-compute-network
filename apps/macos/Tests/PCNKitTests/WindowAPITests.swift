@@ -35,7 +35,7 @@ struct WindowAPITests {
     @Test func loadHistory() throws {
         let load = try decoder.decode(LoadHistory.self, from: try SharedFixture.data("load.json"))
         #expect(load.minutes == 60)
-        #expect(load.devices["pc"]?.map(\.cpuPercent) == [51.5, 56])
+        #expect(load.devices["pc"]?.map(\.percent) == [51.5, 97])
         #expect(load.devices["pc"]?.first?.at == RFC3339.parse("2026-12-17T21:16:00Z"))
         #expect(load.devices["vps"] == [])
     }

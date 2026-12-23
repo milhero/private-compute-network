@@ -9,8 +9,8 @@ history and your projects; a settings window; and a compact view in the menu bar
 
 - **Window** (from "Open window" in the menu bar, or by opening the app again in
   Finder, Spotlight or the Dock):
-  - **Sidebar**: the pages, every device with its state and load curve (click one
-    to pause, resume or wake it), and the connection to the hub.
+  - **Sidebar**: the pages, every device with its state, the load of its busiest
+    part (CPU or GPU) and its curve (click one to pause, resume or wake it), and the connection to the hub.
   - **Overview**: running and next jobs, the week's figures with time saved, a
     chart of computing time, a timeline of the last hours and the latest results.
   - **Jobs**: what runs, what waits and why, with estimates per device. Each job
@@ -18,12 +18,14 @@ history and your projects; a settings window; and a compact view in the menu bar
     first, shows what a running job uses and how long it would take on each
     device; for a finished job it is above the log.
   - **History**: finished jobs with filters for time, project, device and outcome,
-    loaded page by page, each with its log.
+    loaded page by page, each with its log, which a button copies.
   - **Projects**: per project the runs, the share that passed, run times per
     device and the time saved.
   - **Statistics**: how much the devices were used today, in the last 3, 7 or 30
     days or ever: jobs, compute time, the share that passed and the time saved,
-    over time, per device (unused ones too) and per project.
+    over time, per device (unused ones too) and per project. A click on a device
+    or project shows its runs in the history.
+  - ⌘1 to ⌘5 open the pages, ⌘R loads the open one again.
 - **Settings window** (⌘, or "Settings…" in the menu bar), with the usual tabs:
   - **General**: language, formats, open at login, menu bar icon, Dock icon.
   - **Appearance**: light, dark or as macOS; accent color; text size; device

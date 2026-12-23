@@ -217,6 +217,10 @@ struct TextsTests {
         #expect(de.barLabel(monday, bucket: .day, month: true) == "14")
         #expect(de.timeOfDay(date("2026-12-18T13:32:00Z")) == "14:32")
         #expect(de.dateAndTime(date("2026-12-18T13:32:00Z")) == "18.12.2026, 14:32")
+        #expect(de.dateAndTime(date("2026-12-18T13:32:00Z"), now: date("2026-12-20T13:32:00Z")) == "18.12., 14:32")
+        #expect(de.dateAndTime(date("2026-12-18T13:32:00Z"), now: date("2027-01-02T13:32:00Z")) == "18.12.2026, 14:32")
+        #expect(Texts.brief("GPU ausgelastet (93 %)") == "GPU ausgelastet")
+        #expect(Texts.brief("(Pause)") == "(Pause)")
         #expect(de.day(date("2026-12-18T23:32:00Z")) == "19.12.2026")
         #expect(en.format(.timelineDay, en.day(date("2026-12-18T13:32:00Z"))).hasPrefix("Activity on 12/18/2026"))
     }
@@ -224,7 +228,7 @@ struct TextsTests {
     @Test func aFinishTimeNamesTheDayWhenItWasNotToday() {
         let now = date("2026-12-19T01:30:00Z")
         #expect(de.finishedAt(date("2026-12-19T00:15:00Z"), now: now) == "1:15")
-        #expect(de.finishedAt(date("2026-12-18T22:15:00Z"), now: now) == "18.12.2026, 23:15")
+        #expect(de.finishedAt(date("2026-12-18T22:15:00Z"), now: now) == "18.12., 23:15")
     }
 
     // MARK: Settings

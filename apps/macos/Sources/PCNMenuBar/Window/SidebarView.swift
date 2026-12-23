@@ -2,7 +2,7 @@ import PCNKit
 import SwiftUI
 
 /// Navigation, the devices with their state and load of the last hour, and the connection to
-/// the hub at the foot. A right click on a device pauses or resumes it, or wakes it.
+/// the hub at the foot. A click on a device offers to pause, resume or wake it.
 struct SidebarView: View {
     @Environment(NetworkModel.self) private var model
     @Environment(PageData.self) private var data
@@ -34,11 +34,11 @@ struct SidebarView: View {
     private func content(_ sidebar: SidebarModel, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 2) {
-                NavItem(page: .overview, symbol: "house", title: texts[.navOverview])
-                NavItem(page: .jobs, symbol: "square.stack.3d.up", title: texts[.jobs], badge: sidebar.waiting)
-                NavItem(page: .history, symbol: "clock.arrow.circlepath", title: texts[.navHistory])
-                NavItem(page: .projects, symbol: "folder", title: texts[.navProjects])
-                NavItem(page: .statistics, symbol: "chart.bar", title: texts[.navStatistics])
+                NavItem(page: .overview, key: "1", symbol: "house", title: texts[.navOverview])
+                NavItem(page: .jobs, key: "2", symbol: "square.stack.3d.up", title: texts[.jobs], badge: sidebar.waiting)
+                NavItem(page: .history, key: "3", symbol: "clock.arrow.circlepath", title: texts[.navHistory])
+                NavItem(page: .projects, key: "4", symbol: "folder", title: texts[.navProjects])
+                NavItem(page: .statistics, key: "5", symbol: "chart.bar", title: texts[.navStatistics])
             }
             Caption(texts[.devices])
                 .padding(EdgeInsets(top: 18, leading: 10, bottom: 6, trailing: 10))
@@ -77,6 +77,8 @@ struct SidebarView: View {
 /// A page in the sidebar: the open one has the selection surface and its icon in the accent.
 private struct NavItem: View {
     let page: PageKind
+    /// With ⌘, opens the page.
+    let key: KeyEquivalent
     let symbol: String
     let title: String
     var badge = 0
@@ -112,6 +114,7 @@ private struct NavItem: View {
                         in: RoundedRectangle(cornerRadius: Ui.controlRadius, style: .continuous))
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(key)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -137,13 +140,13 @@ private struct DeviceRow: View {
                     Spacer(minLength: 4)
                     if device.load != nil {
                         Text(texts.loadLabel(device.device.load)).scaled(12).foregroundStyle(Palette.secondaryText)
-                            .help(texts.loadDetail(device.device.load))
                     }
                 }
                 HStack(spacing: 8) {
-                    Line(status, size: 12, color: Palette.tertiaryText, hover: status)
+                    Line(Texts.brief(status), size: 12, color: Palette.tertiaryText)
                     Spacer(minLength: 4)
-                    if !notSetUp {
+                    // Without a curve, as for a device that has been off for an hour, the line gets its room.
+                    if device.curve.contains(where: { $0 != nil }) {
                         Sparkline(points: device.curve, color: Palette.device(device.device.color, device: device.device.name))
                     }
                 }
@@ -151,8 +154,19 @@ private struct DeviceRow: View {
             }
         }
         .opacity(notSetUp ? 0.55 : 1)
-        .contextMenu { if !notSetUp { menu } }
         .accessibilityElement(children: .combine)
+        // A left click opens the same menu: a row that lights up should do something.
+        .overlay {
+            if !notSetUp {
+                Menu { menu } label: { Color.clear.contentShape(Rectangle()) }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .accessibilityLabel(device.device.name)
+            }
+        }
+        .contextMenu { if !notSetUp { menu } }
+        .help(device.load == nil ? status : status + "\n" + texts.loadDetail(device.device.load))
     }
 
     private var status: String {

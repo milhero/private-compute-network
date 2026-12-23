@@ -14,7 +14,7 @@ internal sealed class StackedBars : Grid
 {
     private const double ChartHeight = 132;
 
-    public StackedBars(ComputeChart chart, Palette palette, Texts texts, bool month)
+    public StackedBars(ComputeChart chart, Palette palette, Texts texts, BarUnit unit)
     {
         RowDefinitions.Add(new RowDefinition { Height = Parts.Px(ChartHeight) });
         RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
@@ -28,6 +28,7 @@ internal sealed class StackedBars : Grid
             none.HorizontalAlignment = HorizontalAlignment.Center;
             Children.Add(none.Span(Math.Max(1, chart.Bars.Count)));
         }
+        var many = chart.Bars.Count > 24;
         for (var i = 0; i < chart.Bars.Count; i++)
         {
             ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
@@ -36,8 +37,8 @@ internal sealed class StackedBars : Grid
             {
                 VerticalAlignment = VerticalAlignment.Bottom,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                MaxWidth = month ? 14 : 28,
-                Margin = new Thickness(month ? 1.5 : 4, 0, month ? 1.5 : 4, 1),
+                MaxWidth = many ? 14 : 28,
+                Margin = new Thickness(many ? 1.5 : 4, 0, many ? 1.5 : 4, 1),
             }.At(i);
             var segments = bar.Segments.Reverse().ToList();
             for (var s = 0; s < segments.Count; s++)
@@ -52,16 +53,21 @@ internal sealed class StackedBars : Grid
             }
             if (bar.Segments.Count > 0)
             {
-                var tip = texts.BarLabel(bar.Start, chart.Bucket, month) + ": " +
+                var tip = texts.BarSpan(bar.Start, unit) + ": " +
                     string.Join(" · ", bar.Segments.Select(seg => seg.Device + " " + texts.Length(seg.Time)));
                 ToolTipService.SetToolTip(stack, tip);
             }
             Children.Add(stack);
 
-            var text = texts.BarLabel(bar.Start, chart.Bucket, month);
-            // A month has too many bars to label each: the 1st and every 5th day.
-            var show = chart.Bucket == StatsBucket.Hour ? i % 3 == 0
-                : !month || (int.TryParse(text, out var day) && (day == 1 || day % 5 == 0));
+            var text = texts.BarLabel(bar.Start, unit);
+            // Many bars leave no room to label each: the 1st and every 5th day; a day every third hour.
+            var show = unit switch
+            {
+                BarUnit.Hour => i % 3 == 0,
+                BarUnit.Day => chart.Bars.Count <= 10 || (int.TryParse(text, out var day) && (day == 1 || day % 5 == 0)),
+                BarUnit.Week or BarUnit.Month => i % ((chart.Bars.Count - 1) / 12 + 1) == 0,
+                _ => true,
+            };
             var label = Parts.Text(show ? text : "", 11.5,
                 brush: bar.IsCurrent ? palette.Text : palette.TertiaryText).At(i, 1);
             label.HorizontalAlignment = HorizontalAlignment.Center;

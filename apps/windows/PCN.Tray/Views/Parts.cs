@@ -108,57 +108,33 @@ internal static class Parts
         var foreground = accent ? palette.OnAccent : quiet ? palette.SecondaryText : palette.Text;
         if (glyph is not null) content.Children.Add(Glyph(glyph, 12, foreground));
         content.Children.Add(Text(text, 13, FontWeights.Medium, foreground));
-        var button = new Button
-        {
-            Content = content,
-            Padding = new Thickness(13, 0, 13, 0),
-            Height = 32 * Ui.Scale,
-            CornerRadius = new CornerRadius(Tokens.Radius.Control),
-            BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        if (accent) Paint(button, palette.Accent, palette.Accent, palette.Accent, foreground, hoverOpacity: true);
-        else if (quiet) Paint(button, palette.Clear, palette.Hover, palette.Selection, foreground);
-        else Paint(button, palette.Selection, palette.Hover, palette.Line, foreground);
+        var button = accent ? new FlatButton(palette.Accent, palette.Accent, palette.Accent, foreground, hoverOpacity: 0.88)
+            : quiet ? new FlatButton(palette.Clear, palette.Hover, palette.Selection, foreground)
+            : new FlatButton(palette.Selection, palette.Hover, palette.Line, foreground);
+        button.Content = content;
+        button.Padding = new Thickness(13, 0, 13, 0);
+        button.Height = 32 * Ui.Scale;
+        button.CornerRadius = new CornerRadius(Tokens.Radius.Control);
+        button.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(button, text);
-        // The colours above are set by hand, so a button that cannot be used fades instead.
+        // The colours are set by hand, so a button that cannot be used fades instead.
         button.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => content.Opacity = button.IsEnabled ? 1 : 0.4);
         return button;
     }
 
     /// <summary>A flat button whose content is a layout, e.g. a list row; it highlights under the pointer.</summary>
-    public static Button RowButton(UIElement content, string name, Palette palette, Thickness? padding = null)
+    public static FlatButton RowButton(UIElement content, string name, Palette palette, Thickness? padding = null)
     {
-        var button = new Button
+        var button = new FlatButton(palette.Clear, palette.Hover, palette.Selection, palette.Text)
         {
             Content = content,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            BorderThickness = new Thickness(0),
             Padding = padding ?? new Thickness(10, 6, 10, 6),
             CornerRadius = new CornerRadius(7),
         };
-        Paint(button, palette.Clear, palette.Hover, palette.Selection, palette.Text);
         AutomationProperties.SetName(button, name);
         return button;
-    }
-
-    /// <summary>Sets the lightweight styling resources of a button; must happen before it is shown.</summary>
-    public static void Paint(Button button, Brush normal, Brush hover, Brush pressed, Brush foreground, bool hoverOpacity = false)
-    {
-        var r = button.Resources;
-        r["ButtonBackground"] = normal;
-        r["ButtonBackgroundPointerOver"] = hover;
-        r["ButtonBackgroundPressed"] = pressed;
-        r["ButtonBackgroundDisabled"] = normal;
-        foreach (var key in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) r[key] = foreground;
-        foreach (var key in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed", "ButtonBorderBrushDisabled" })
-            r[key] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        if (hoverOpacity)
-        {
-            button.PointerEntered += (_, _) => button.Opacity = 0.88;
-            button.PointerExited += (_, _) => button.Opacity = 1;
-        }
     }
 
     /// <summary>
@@ -233,7 +209,7 @@ internal static class Parts
 /// <summary>A segmented choice, e.g. Today, Week, Month: the chosen one is raised.</summary>
 internal sealed class Segmented : Grid
 {
-    private readonly List<Button> buttons = [];
+    private readonly List<FlatButton> buttons = [];
     private readonly Palette palette;
     private int selected;
 
@@ -249,14 +225,12 @@ internal sealed class Segmented : Grid
         for (var i = 0; i < options.Length; i++)
         {
             var index = i;
-            var button = new Button
+            var button = new FlatButton(palette.Clear, palette.Hover, palette.Selection, palette.SecondaryText)
             {
                 Content = Parts.Text(options[i], 12.5),
                 Padding = new Thickness(12, 3, 12, 4),
                 CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(0),
             };
-            Parts.Paint(button, palette.Clear, palette.Hover, palette.Selection, palette.SecondaryText);
             button.Click += (_, _) => Select(index, raise: true);
             buttons.Add(button);
             row.Children.Add(button);
@@ -278,9 +252,7 @@ internal sealed class Segmented : Grid
             var on = i == index;
             var button = buttons[i];
             if (button.Content is TextBlock label) label.Foreground = on ? palette.Text : palette.SecondaryText;
-            // The styling resources are read once; the chosen one carries its own background instead.
-            button.Background = on ? palette.Selection : palette.Clear;
-            AutomationProperties.SetItemStatus(button, on ? "selected" : "");
+            button.Selected = on ? palette.Selection : null;
         }
         if (raise) SelectionChanged?.Invoke(this, index);
     }
@@ -322,5 +294,61 @@ internal sealed class NameLine : Panel
         Children[0].Arrange(new Windows.Foundation.Rect(0, 0, first, final.Height));
         if (Children.Count > 1) Children[1].Arrange(new Windows.Foundation.Rect(first + Spacing, 0, second, final.Height));
         return final;
+    }
+}
+
+/// <summary>One number with its title above and a detail below.</summary>
+internal sealed record Figure(string Title, string Value, string Detail, Brush? DetailBrush = null);
+
+/// <summary>Figures side by side, each on a card; in two rows when the page is too narrow for their values.</summary>
+internal sealed class FigureCards : Grid
+{
+    private readonly Palette palette;
+    private List<FrameworkElement> cards = [];
+    private int columns;
+
+    public FigureCards(Palette palette)
+    {
+        this.palette = palette;
+        ColumnSpacing = Ui.Gap;
+        RowSpacing = Ui.Gap;
+        SizeChanged += (_, e) => Arrange(e.NewSize.Width);
+    }
+
+    public void Show(IEnumerable<Figure> figures)
+    {
+        cards = figures.Select(f => (FrameworkElement)Parts.Card(palette, Parts.Stack(4, Orientation.Vertical,
+            Parts.Text(f.Title, 13, brush: palette.SecondaryText),
+            Parts.Text(f.Value, 26, FontWeights.SemiBold, palette.Text),
+            Parts.Text(f.Detail, 12.5, brush: f.DetailBrush ?? palette.TertiaryText)))).ToList();
+        columns = 0;
+        Arrange(ActualWidth);
+    }
+
+    /// <summary>Something else in place of the figures, such as why they could not be loaded.</summary>
+    public void ShowInstead(FrameworkElement element)
+    {
+        cards = [];
+        Clear();
+        Children.Add(element);
+    }
+
+    private void Clear()
+    {
+        Children.Clear();
+        ColumnDefinitions.Clear();
+        RowDefinitions.Clear();
+    }
+
+    private void Arrange(double width)
+    {
+        if (cards.Count == 0) return;
+        var fit = width > 0 && (width - (cards.Count - 1) * Ui.Gap) / cards.Count < 200 * Ui.Scale ? (cards.Count + 1) / 2 : cards.Count;
+        if (fit == columns) return;
+        columns = fit;
+        Clear();
+        for (var c = 0; c < columns; c++) ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
+        for (var r = 0; r < (cards.Count + columns - 1) / columns; r++) RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        for (var i = 0; i < cards.Count; i++) Children.Add(cards[i].At(i % columns, i / columns));
     }
 }

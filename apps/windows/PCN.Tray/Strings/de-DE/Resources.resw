@@ -347,7 +347,7 @@
     <value>{name} läuft</value>
   </data>
   <data name="Code_gpu_busy" xml:space="preserve">
-    <value>Grafikkarte ausgelastet ({percent} %)</value>
+    <value>GPU ausgelastet ({percent} %)</value>
   </data>
   <data name="Code_disk_low" xml:space="preserve">
     <value>Speicher fast voll ({free} frei, braucht {need})</value>
@@ -1032,5 +1032,68 @@
   </data>
   <data name="Load_Conflict" xml:space="preserve">
     <value>Das geht gerade nicht.</value>
+  </data>
+  <data name="Gpu" xml:space="preserve">
+    <value>GPU {0}</value>
+  </data>
+  <data name="Nav_Statistics" xml:space="preserve">
+    <value>Statistik</value>
+  </data>
+  <data name="Span_Days" xml:space="preserve">
+    <value>{0} Tage</value>
+  </data>
+  <data name="Span_All" xml:space="preserve">
+    <value>Gesamt</value>
+  </data>
+  <data name="Stats_ChartDays" xml:space="preserve">
+    <value>Rechenzeit der letzten {0} Tage</value>
+  </data>
+  <data name="Stats_ChartSince" xml:space="preserve">
+    <value>Rechenzeit seit {0}</value>
+  </data>
+  <data name="Stats_BusiestDay" xml:space="preserve">
+    <value>Stärkster Tag: {0}, {1}</value>
+  </data>
+  <data name="Stats_BusiestHour" xml:space="preserve">
+    <value>Stärkste Stunde: ab {0}, {1}</value>
+  </data>
+  <data name="Stats_PerActiveDay" xml:space="preserve">
+    <value>{0} pro aktivem Tag</value>
+  </data>
+  <data name="Stats_PerJob" xml:space="preserve">
+    <value>{0} je Job</value>
+  </data>
+  <data name="Stats_JobCount" xml:space="preserve">
+    <value>{0} Jobs</value>
+  </data>
+  <data name="Stats_OneJob" xml:space="preserve">
+    <value>1 Job</value>
+  </data>
+  <data name="Stats_ActiveDays" xml:space="preserve">
+    <value>an {0} von {1} Tagen</value>
+  </data>
+  <data name="Stats_DevicesUsed" xml:space="preserve">
+    <value>auf {0} von {1} Geräten</value>
+  </data>
+  <data name="Stats_Unused" xml:space="preserve">
+    <value>nicht benutzt</value>
+  </data>
+  <data name="Stats_From" xml:space="preserve">
+    <value>ab {0}</value>
+  </data>
+  <data name="Code_cpu_busy" xml:space="preserve">
+    <value>CPU ausgelastet ({percent} %)</value>
+  </data>
+  <data name="Log_Copy" xml:space="preserve">
+    <value>Kopieren</value>
+  </data>
+  <data name="Log_Copied" xml:space="preserve">
+    <value>Kopiert</value>
+  </data>
+  <data name="Stats_ShowRuns" xml:space="preserve">
+    <value>Diese Läufe im Verlauf zeigen</value>
+  </data>
+  <data name="Range_ThreeDays" xml:space="preserve">
+    <value>Letzte 3 Tage</value>
   </data>
 </root>

@@ -116,7 +116,7 @@ extension MockWorld {
             curves[device.name] = (0..<minutes).map { i in
                 let at = end - Double(minutes - 1 - i) * 60
                 let wave = sin((Double(i) + phase) / 5) * 12 + sin((Double(i) + phase) / 2.3) * 5
-                return LoadPoint(at: at, cpuPercent: min(100, max(0, device.load.cpuPercent + wave)))
+                return LoadPoint(at: at, percent: min(100, max(0, device.load.cpuPercent + wave)))
             }
         }
         return LoadHistory(minutes: minutes, devices: curves)

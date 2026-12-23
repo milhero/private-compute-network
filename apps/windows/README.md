@@ -11,16 +11,16 @@ talks to the agent's local API on `127.0.0.1`.
 
 ### The window
 
-A normal window with the app's own title bar, a sidebar and five pages. It
+A normal window with the app's own title bar, a sidebar and six pages. It
 opens from the Start menu, from the tray icon or from a notification, and
 remembers its size and place. Closing it keeps the app in the tray; under
 Settings > General it can quit instead.
 
 - **Sidebar**: the pages, a badge with the number of waiting jobs, every device
-  with a status dot, its CPU load, what it does and a sparkline of the last
-  hour, and at the bottom whether the hub is connected. A right click on a
-  device pauses it (now or after its job), resumes it, or wakes it up when it
-  sleeps and can be woken.
+  with a status dot, the load of its busiest part (CPU or graphics card), what
+  it does and a sparkline of the last hour, and at the bottom whether the hub is
+  connected. A click on a device pauses it (now or after its job), resumes it,
+  or wakes it up when it sleeps and can be woken.
 - **Overview**: for today, this week or this month: jobs and the change
   against the same stretch of the period before, compute time per device, the
   share that succeeded and, once there is a baseline, how much sooner the jobs
@@ -40,7 +40,12 @@ Settings > General it can quit instead.
   as you scroll. A row opens the log.
 - **Projects**: per project for the last 30 days: the share that succeeded,
   the typical run time per device with the fastest marked, and the last runs.
+- **Statistics**: how much the devices were used today, in the last 3, 7 or 30
+  days or ever: jobs, compute time, the share that succeeded and the time saved,
+  over time, per device (unused ones too) and per project. A click on a device
+  or project shows its runs in the history.
 - **Logs** open in a pane on the right; the log of a running job follows along.
+  A button copies the text.
 - **Settings**, in tabs:
   - *General*: language, the format of dates and numbers, start with Windows,
     and what closing the window does.
@@ -62,6 +67,8 @@ Settings > General it can quit instead.
 Long names end in an ellipsis and show in full when pointed at. Narrow windows
 put the figures of the overview in two rows; the window does not get smaller
 than 960 by 640.
+
+Ctrl+1 to Ctrl+6 open the pages, F5 loads the open one again, Esc closes the log.
 
 ### The tray icon
 

@@ -27,6 +27,7 @@ public static class JobsPage
 public enum HistoryRange
 {
     Today,
+    ThreeDays,
     Week,
     Month,
     All,
@@ -43,12 +44,23 @@ public sealed record HistoryFilter(string? Project, string? Device, JobState? St
         DateTimeOffset? since = Range switch
         {
             HistoryRange.Today => Zones.Instant(today, zone),
+            HistoryRange.ThreeDays => Zones.Instant(today.AddDays(-2), zone),
             HistoryRange.Week => Zones.Instant(today.AddDays(-6), zone),
             HistoryRange.Month => Zones.Instant(today.AddDays(-29), zone),
             _ => null,
         };
         return new JobQuery { Project = Project, Device = Device, State = State, Since = since, Before = before, Limit = pageSize };
     }
+
+    /// <summary>The range that covers a span of the statistics.</summary>
+    public static HistoryRange RangeOf(StatisticsSpan span) => span switch
+    {
+        StatisticsSpan.Today => HistoryRange.Today,
+        StatisticsSpan.ThreeDays => HistoryRange.ThreeDays,
+        StatisticsSpan.SevenDays => HistoryRange.Week,
+        StatisticsSpan.ThirtyDays => HistoryRange.Month,
+        _ => HistoryRange.All,
+    };
 }
 
 /// <summary>A line of the history table; the duration is the run phase when the hub sent it.</summary>

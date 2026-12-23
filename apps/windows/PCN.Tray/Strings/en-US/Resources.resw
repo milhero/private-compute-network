@@ -1033,4 +1033,67 @@
   <data name="Load_Conflict" xml:space="preserve">
     <value>That isn't possible right now.</value>
   </data>
+  <data name="Gpu" xml:space="preserve">
+    <value>GPU {0}</value>
+  </data>
+  <data name="Nav_Statistics" xml:space="preserve">
+    <value>Statistics</value>
+  </data>
+  <data name="Span_Days" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Span_All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Stats_ChartDays" xml:space="preserve">
+    <value>Compute time in the last {0} days</value>
+  </data>
+  <data name="Stats_ChartSince" xml:space="preserve">
+    <value>Compute time since {0}</value>
+  </data>
+  <data name="Stats_BusiestDay" xml:space="preserve">
+    <value>Busiest day: {0}, {1}</value>
+  </data>
+  <data name="Stats_BusiestHour" xml:space="preserve">
+    <value>Busiest hour: from {0}, {1}</value>
+  </data>
+  <data name="Stats_PerActiveDay" xml:space="preserve">
+    <value>{0} per active day</value>
+  </data>
+  <data name="Stats_PerJob" xml:space="preserve">
+    <value>{0} per job</value>
+  </data>
+  <data name="Stats_JobCount" xml:space="preserve">
+    <value>{0} jobs</value>
+  </data>
+  <data name="Stats_OneJob" xml:space="preserve">
+    <value>1 job</value>
+  </data>
+  <data name="Stats_ActiveDays" xml:space="preserve">
+    <value>on {0} of {1} days</value>
+  </data>
+  <data name="Stats_DevicesUsed" xml:space="preserve">
+    <value>on {0} of {1} devices</value>
+  </data>
+  <data name="Stats_Unused" xml:space="preserve">
+    <value>not used</value>
+  </data>
+  <data name="Stats_From" xml:space="preserve">
+    <value>from {0}</value>
+  </data>
+  <data name="Code_cpu_busy" xml:space="preserve">
+    <value>CPU busy ({percent} %)</value>
+  </data>
+  <data name="Log_Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Log_Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Stats_ShowRuns" xml:space="preserve">
+    <value>Show these runs in the history</value>
+  </data>
+  <data name="Range_ThreeDays" xml:space="preserve">
+    <value>Last 3 days</value>
+  </data>
 </root>

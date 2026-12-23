@@ -23,7 +23,7 @@ internal sealed class JobsScreen : Screen
         log = new LogPane(ctx).At(1);
         Grid.SetRowSpan(log, 2);
         Children.Add(log);
-        Scroller.Content = list;
+        Body = list;
     }
 
     public void ShowLog(Job job) => log.Show(job);

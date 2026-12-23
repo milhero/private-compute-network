@@ -30,7 +30,18 @@ public enum JobsPage {
 }
 
 public enum HistoryRange: String, Sendable, CaseIterable, Codable {
-    case today, week, month, all
+    case today, threeDays, week, month, all
+
+    /// The range that covers a span of the statistics.
+    public init(_ span: StatisticsSpan) {
+        self = switch span {
+        case .today: .today
+        case .threeDays: .threeDays
+        case .sevenDays: .week
+        case .thirtyDays: .month
+        case .all: .all
+        }
+    }
 }
 
 /// The filters above the history table.
@@ -53,6 +64,7 @@ public struct HistoryFilter: Sendable, Hashable {
         let today = Zones.utc.startOfDay(for: Zones.wall(now, zone: zone))
         let since: Date? = switch range {
         case .today: Zones.instant(wall: today, zone: zone)
+        case .threeDays: Zones.instant(wall: today.adding(days: -2), zone: zone)
         case .week: Zones.instant(wall: today.adding(days: -6), zone: zone)
         case .month: Zones.instant(wall: today.adding(days: -29), zone: zone)
         case .all: nil

@@ -6,6 +6,7 @@ import SwiftUI
 struct StatisticsScreen: View {
     @Environment(NetworkModel.self) private var model
     @Environment(PageData.self) private var data
+    @Environment(WindowState.self) private var window
     @Environment(\.texts) private var texts
     @State private var span: StatisticsSpan = .sevenDays
     @State private var loaded: Loaded?
@@ -73,9 +74,11 @@ struct StatisticsScreen: View {
                 WeightedColumns(weights: [1, 1], spacing: Ui.gap) {
                     Card(spacing: 14) {
                         usage(texts[.devices], statistics.devices, statistics) { Palette.device($0.color, device: $0.name) }
+                            filter: { HistoryFilter(device: $0.name, range: HistoryRange(statistics.span)) }
                     }
                     Card(spacing: 14) {
                         usage(texts[.navProjects], statistics.projects, statistics) { _ in Palette.secondaryText }
+                            filter: { HistoryFilter(project: $0.name, range: HistoryRange(statistics.span)) }
                     }
                 }
             }
@@ -118,13 +121,23 @@ struct StatisticsScreen: View {
 
     /// The rows of one kind; past eight the rest is only counted.
     @ViewBuilder private func usage(_ title: String, _ rows: [Usage], _ model: StatisticsModel,
-                                    color: @escaping (Usage) -> Color) -> some View {
+                                    color: @escaping (Usage) -> Color, filter: @escaping (Usage) -> HistoryFilter) -> some View {
         Line(title, weight: .medium, color: Palette.secondaryText)
         if rows.isEmpty {
             Line(texts[.kpiNoJobs], size: 12.5, color: Palette.tertiaryText)
         }
         ForEach(rows.prefix(8)) { row in
-            UsageRow(usage: row, detail: texts.usageDetail(row, model), color: color(row))
+            let content = UsageRow(usage: row, detail: texts.usageDetail(row, model), color: color(row))
+            // An unused device has no runs to show, so its row is no button.
+            if row.jobs > 0 {
+                Button { window.showHistory(filter(row)) } label: { content }
+                    .buttonStyle(RowStyle(vertical: 6))
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -6)
+                    .help(texts[.statsShowRuns])
+            } else {
+                content
+            }
         }
         if rows.count > 8 {
             Line(texts.moreRows(rows.count - 8), size: 12, color: Palette.tertiaryText)

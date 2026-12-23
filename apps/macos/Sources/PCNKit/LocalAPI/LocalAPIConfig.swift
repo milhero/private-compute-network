@@ -22,12 +22,16 @@ public struct LocalAPIConfig: Sendable, Equatable {
     }
 
     /// Reads and validates the file. Throws `BackendError.notConfigured` when it is missing or unusable.
+    /// The agent removes it when it stops: next to an `agent.yml` a missing file means a set-up agent
+    /// that does not run right now, for the seconds of a restart above all.
     public static func load(from file: URL) throws(BackendError) -> LocalAPIConfig {
         let data: Data
         do {
             data = try Data(contentsOf: file)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            throw .notConfigured(.missing)
+            let agent = file.deletingLastPathComponent().appending(path: "agent.yml")
+            throw FileManager.default.fileExists(atPath: agent.path(percentEncoded: false))
+                ? .agentUnreachable : .notConfigured(.missing)
         } catch {
             throw .notConfigured(.unreadable)
         }

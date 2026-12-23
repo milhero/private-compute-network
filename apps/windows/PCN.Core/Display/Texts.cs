@@ -65,7 +65,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
             case TrayState.Paused:
                 return this[K.SubtitlePaused];
             case TrayState.Blocked:
-                return Reason(s.ThisDevice?.Blocked);
+                return Reason(s.ThisDevice?.BlockedReason, s.ThisDevice?.Blocked);
             case TrayState.HubUnreachable:
                 return s.LastHubUpdate is { } last
                     ? Format(K.SubtitleLastKnown, TimeOfDay(last))
@@ -115,7 +115,12 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         }
     }
 
-    public string CpuLabel(Device device) => Format(K.Cpu, Percent(device.Load.CpuPercent));
+    /// <summary>The device's busiest part: "CPU 24 %" or "GPU 100 %".</summary>
+    public string LoadLabel(DeviceLoad load) => Format(load.Busiest.IsGpu ? K.Gpu : K.Cpu, Percent(load.Busiest.Percent));
+
+    /// <summary>Both parts, for the pointer: "CPU 24 % · GPU 100 %".</summary>
+    public string LoadDetail(DeviceLoad load) =>
+        Format(K.Cpu, Percent(load.CpuPercent)) + (load.GpuPercent is { } gpu ? Separator + Format(K.Gpu, Percent(gpu)) : "");
 
     // MARK: Jobs
 
@@ -299,12 +304,92 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         return Culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek).TrimEnd('.');
     }
 
+    /// <summary>The label under a bar of the given unit.</summary>
+    public string BarLabel(DateTimeOffset start, BarUnit unit) => unit switch
+    {
+        BarUnit.Hour => BarLabel(start, StatsBucket.Hour),
+        BarUnit.Weekday => BarLabel(start, StatsBucket.Day),
+        BarUnit.Day => BarLabel(start, StatsBucket.Day, month: true),
+        BarUnit.Week => DayAndMonth(TimeZoneInfo.ConvertTime(start, zone)),
+        _ => Culture.DateTimeFormat.GetAbbreviatedMonthName(TimeZoneInfo.ConvertTime(start, zone).Month).TrimEnd('.'),
+    };
+
+    /// <summary>What a bar covers, for the pointer.</summary>
+    public string BarSpan(DateTimeOffset start, BarUnit unit) => unit switch
+    {
+        BarUnit.Week => Format(K.StatsFrom, Day(start)),
+        BarUnit.Month => TimeZoneInfo.ConvertTime(start, zone).ToString("Y", Culture),
+        _ => BarLabel(start, unit),
+    };
+
+    /// <summary>"07.12." or "12/07": the short date of the user's format without its year.</summary>
+    private string DayAndMonth(DateTimeOffset local)
+    {
+        var date = Culture.DateTimeFormat;
+        var parts = date.ShortDatePattern.Split(date.DateSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var pattern = string.Join(date.DateSeparator, parts.Where(p => !p.Contains('y')).Select(p => p.Trim().StartsWith('d') ? "dd" : "MM"));
+        return local.ToString(date.DateSeparator == "." ? pattern + "." : pattern, Culture);
+    }
+
+    /// <summary>A date without the time in the user's format, e.g. "18.12.2026".</summary>
+    public string Day(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("d", Culture);
+
+    // MARK: Statistics
+
+    public string SpanName(StatisticsSpan span) => span switch
+    {
+        StatisticsSpan.Today => this[K.PeriodToday],
+        StatisticsSpan.All => this[K.SpanAll],
+        _ => Format(K.SpanDays, Statistics.DaysOf(span) ?? 0),
+    };
+
+    public string JobCount(int count) => count == 1 ? this[K.StatsOneJob] : Format(K.StatsJobCount, count.ToString("N0", Culture));
+
+    /// <summary>"Compute time today", "… in the last 7 days" or "… since 17.12.2026".</summary>
+    public string StatisticsTitle(StatisticsModel model) => model.Span switch
+    {
+        StatisticsSpan.Today => this[K.ChartToday],
+        StatisticsSpan.All => model.Since is { } since ? Format(K.StatsChartSince, Day(since)) : this[K.KpiComputed],
+        _ => Format(K.StatsChartDays, model.Days),
+    };
+
+    /// <summary>The day, or today the hour, that computed most; null while nothing has.</summary>
+    public string? Busiest(StatisticsModel model) => model.Busiest is not { } bar ? null
+        : model.Span == StatisticsSpan.Today
+            ? Format(K.StatsBusiestHour, TimeOfDay(bar.Start), Length(bar.Total))
+            : Format(K.StatsBusiestDay, Day(bar.Start), Length(bar.Total));
+
+    /// <summary>"12.5 per active day"; today, on how many of the devices.</summary>
+    public string JobsDetail(StatisticsModel model)
+    {
+        if (model.Jobs == 0) return this[K.KpiNoJobs];
+        if (model.Span == StatisticsSpan.Today) return Format(K.StatsDevicesUsed, model.Devices.Count(d => d.Jobs > 0), model.Devices.Count);
+        return Format(K.StatsPerActiveDay, ((double)model.Jobs / Math.Max(1, model.ActiveDays)).ToString("#,0.#", Culture));
+    }
+
+    /// <summary>"on 5 of 7 days"; "not used" without a job; nothing for a single day.</summary>
+    public string UsageDetail(Usage usage, StatisticsModel model) =>
+        usage.Jobs == 0 ? this[K.StatsUnused] : model.Days > 1 ? Format(K.StatsActiveDays, usage.ActiveDays, model.Days) : "";
+
     /// <summary>A date with the time of day in the user's format, e.g. "18.12.2026 14:32".</summary>
     public string DateAndTime(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("g", Culture);
 
+    /// <summary>The same for lists: without the year while it is the current one, e.g. "18.12. 14:32".</summary>
+    public string DateAndTime(DateTimeOffset time, DateTimeOffset now)
+    {
+        var local = TimeZoneInfo.ConvertTime(time, zone);
+        if (local.Year != TimeZoneInfo.ConvertTime(now, zone).Year) return DateAndTime(time);
+        var day = Culture.DateTimeFormat.ShortDatePattern.Replace("y", "").Trim('/', '-', ' ').TrimStart('.', ' ');
+        return local.ToString(day, Culture) + " " + local.ToString("t", Culture);
+    }
+
+    /// <summary>A line without the detail in brackets at its end, for a place too narrow for both.</summary>
+    public static string Brief(string text) =>
+        text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var at ? text[..at] : text;
+
     /// <summary>When a job ended: the time of day for today, with the date for an earlier day.</summary>
     public string FinishedAt(DateTimeOffset time, DateTimeOffset now) =>
-        TimeZoneInfo.ConvertTime(time, zone).Date == TimeZoneInfo.ConvertTime(now, zone).Date ? TimeOfDay(time) : DateAndTime(time);
+        TimeZoneInfo.ConvertTime(time, zone).Date == TimeZoneInfo.ConvertTime(now, zone).Date ? TimeOfDay(time) : DateAndTime(time, now);
 
     public string QueuedJobDetail(Job job) =>
         job.Spec.Gpu ? Format(K.NeedsGpu, job.Spec.Project) : job.Spec.Project;
@@ -418,7 +503,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         string? text = reason.Code switch
         {
             "other" => Reason(Arg("text") ?? fallback),
-            "process" or "gpu_busy" or "runtime_down" => Named("Code_" + reason.Code, reason.Args),
+            "process" or "gpu_busy" or "cpu_busy" or "runtime_down" => Named("Code_" + reason.Code, reason.Args),
             "disk_low" => Named(K.CodeDiskLow, new Dictionary<string, string>
             {
                 ["free"] = HumanBytes(Arg("free")),

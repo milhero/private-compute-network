@@ -15,7 +15,7 @@ internal sealed class ProjectsScreen : Screen
     public ProjectsScreen(ViewContext ctx) : base(ctx, ctx.Texts[TextKeys.NavProjects])
     {
         AddToHeader(Parts.Text(T[TextKeys.ProjectsPeriod], 13, brush: P.TertiaryText));
-        Scroller.Content = list;
+        Body = list;
     }
 
     public override void Reload()
@@ -97,7 +97,7 @@ internal sealed class ProjectsScreen : Screen
             var device = Parts.Mono(job.Device ?? "–", 12, P.SecondaryText).At(2);
             device.MaxWidth = 160 * Ui.Scale;
             row.Children.Add(device);
-            row.Children.Add(Parts.Text(job.Finished is { } at ? T.DateAndTime(at) : "", 12, brush: P.TertiaryText).At(3));
+            row.Children.Add(Parts.Text(job.Finished is { } at ? T.DateAndTime(at, DateTimeOffset.Now) : "", 12, brush: P.TertiaryText).At(3));
             var button = Parts.RowButton(row, Texts.JobName(job), P, new Thickness(6, 5, 6, 5));
             button.Margin = new Thickness(-6, 0, -6, 0);
             ToolTipService.SetToolTip(button, T.StateName(job.State));

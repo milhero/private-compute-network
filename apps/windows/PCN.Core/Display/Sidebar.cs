@@ -16,7 +16,7 @@ public enum DeviceShow
 }
 
 /// <summary>
-/// A device in the sidebar: its state, its load now, and the load of each of the last 60 minutes
+/// A device in the sidebar: its state, the load of its busiest part now and in each of the last 60 minutes
 /// (oldest first; null where no heartbeat came).
 /// </summary>
 public sealed record SidebarDevice(Device Device, DeviceShow State, double? Load, IReadOnlyList<double?> Curve, bool IsThisDevice);
@@ -34,7 +34,7 @@ public static class Sidebar
         {
             var show = Show(d);
             var live = show is not (DeviceShow.Offline or DeviceShow.NotSetUp);
-            return new SidebarDevice(d, show, live ? d.Load.CpuPercent : null,
+            return new SidebarDevice(d, show, live ? d.Load.Busiest.Percent : null,
                 show == DeviceShow.NotSetUp ? new double?[CurveMinutes] : Curve(load.For(d.Name), now), d.Name == me);
         })
         .OrderBy(d => d.IsThisDevice ? 0 : d.State == DeviceShow.NotSetUp ? 3 : d.State == DeviceShow.Offline ? 2 : 1)
@@ -63,7 +63,7 @@ public static class Sidebar
         foreach (var p in points)
         {
             var i = (int)Math.Floor((p.At - start).TotalMinutes);
-            if (i >= 0 && i < CurveMinutes) curve[i] = Math.Clamp(p.CpuPercent, 0, 100);
+            if (i >= 0 && i < CurveMinutes) curve[i] = Math.Clamp(p.Percent, 0, 100);
         }
         return curve;
     }

@@ -52,6 +52,15 @@ public sealed record DeviceLoad
     public static readonly DeviceLoad None = new();
 
     public double CpuPercent { get; init; }
+    /// <summary>The load of the graphics card; null when the device cannot tell.</summary>
+    public double? GpuPercent { get; init; }
+
+    /// <summary>
+    /// The busier of processor and graphics. A device is as slow as its fullest part, so the two
+    /// are never averaged: with a full GPU windows stutter however idle the processor is.
+    /// </summary>
+    public (double Percent, bool IsGpu) Busiest => GpuPercent is { } gpu && gpu > CpuPercent ? (gpu, true) : (CpuPercent, false);
+
     public long MemFree { get; init; }
     public long MemTotal { get; init; }
     public long DiskFree { get; init; }

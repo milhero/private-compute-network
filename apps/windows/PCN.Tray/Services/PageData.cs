@@ -46,6 +46,16 @@ internal sealed class PageData(IWindowApi api, TimeZoneInfo zone)
         return (await current, await previous);
     }
 
+    /// <summary>What each device and each project did in a span of days.</summary>
+    public async Task<(Stats Devices, Stats Projects)> StatisticsAsync(StatisticsSpan span, DateTimeOffset now)
+    {
+        Task<Stats> Ask(StatsGroup group) => Cached($"statistics:{span}{group}{TimeZoneInfo.ConvertTime(now, Zone):yyyyMMdd}",
+            () => Statistics.LoadAsync(query => Api.GetStatsAsync(query), span, now, Zone, group));
+        var devices = Ask(StatsGroup.Device);
+        var projects = Ask(StatsGroup.Project);
+        return (await devices, await projects);
+    }
+
     public Task<LoadHistory> LoadAsync() => Cached("load", () => Api.GetLoadAsync(Sidebar.CurveMinutes));
 
     public Task<IReadOnlyList<Job>> JobsAsync(JobQuery query) => Cached("jobs:" + query.ToPathAndQuery(), () => Api.GetJobsAsync(query));

@@ -11,6 +11,8 @@ final class WindowState {
     var log: Job?
     /// The job whose cancelling waits for a yes.
     var cancelling: Job?
+    /// The history's filters; they stay while other pages are open.
+    var historyFilter = HistoryFilter.standard
     /// Something that went wrong, said in a dialog.
     var problem: String?
 
@@ -25,6 +27,12 @@ final class WindowState {
     func showLog(_ job: Job) {
         go(job.state.isActive || job.state == .queued ? .jobs : .history)
         log = job
+    }
+
+    /// Opens the history on the runs a filter names, such as those of one device.
+    func showHistory(_ filter: HistoryFilter) {
+        historyFilter = filter
+        go(.history)
     }
 
     /// Opens a job's log beside the page that shows it.
@@ -54,6 +62,13 @@ struct MainWindow: View {
             }
         }
         .background(Palette.background)
+        .background {
+            // No button on screen: ⌘R asks the hub again, like in a browser.
+            Button("") { data.invalidate() }
+                .keyboardShortcut("r")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .ignoresSafeArea()
         .task {
             await openStartPage()
