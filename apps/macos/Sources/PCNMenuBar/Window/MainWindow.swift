@@ -68,7 +68,9 @@ struct MainWindow: View {
             Button(texts[.cancelJobConfirm], role: .destructive) { confirmCancel() }
             Button(texts[.cancelJobKeep], role: .cancel) {}
         } message: {
-            Text(texts.format(.cancelJobBody, window.cancelling?.device ?? "–"))
+            if let device = window.cancelling?.device {
+                Text(texts.format(.cancelJobBody, device))
+            }
         }
     }
 

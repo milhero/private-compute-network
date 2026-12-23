@@ -164,7 +164,7 @@ internal abstract class Screen : Grid
             XamlRoot = XamlRoot,
             RequestedTheme = P.IsLight ? ElementTheme.Light : ElementTheme.Dark,
             Title = string.Format(T.Culture, T[TextKeys.CancelJobTitle], name),
-            Content = string.Format(T.Culture, T[TextKeys.CancelJobBody], job.Device ?? "–"),
+            Content = job.Device is { } device ? string.Format(T.Culture, T[TextKeys.CancelJobBody], device) : null,
             PrimaryButtonText = T[TextKeys.CancelJobConfirm],
             CloseButtonText = T[TextKeys.CancelJobKeep],
             DefaultButton = ContentDialogButton.Close,
