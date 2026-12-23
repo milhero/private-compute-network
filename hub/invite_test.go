@@ -43,7 +43,8 @@ func TestFirstComputerManagesDevices(t *testing.T) {
 		want []api.Role
 	}{
 		// A server or a computer limited to a project is nobody's own computer.
-		{"--for run", []api.Role{api.RoleAgent, api.RoleOperator}},
+		{"--for run", []api.Role{api.RoleAgent}},
+		{"--for run --app", []api.Role{api.RoleAgent, api.RoleOperator}},
 		{"--for send --projects web", []api.Role{api.RoleSubmit}},
 		{"--for both", []api.Role{api.RoleAgent, api.RoleClient, api.RoleAdmin}},
 	} {

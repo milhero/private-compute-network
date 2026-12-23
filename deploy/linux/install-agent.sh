@@ -120,7 +120,7 @@ if [[ -f /etc/pcn/agent.yml ]]; then
 	echo "agent running; check with: systemctl status pcn-agent"
 else
 	echo
-	echo "This device is in no network yet. Make a code with: pcn invite --for run"
+	echo "This device is in no network yet. Make a code with: pcn invite --for run (add --app on a PC with the tray app)"
 	poolflag=""
 	[[ "$pool" == 10.213.0.0/16 ]] || poolflag=" --pool $pool"
 	echo "Then here: sudo -u pcn pcn-agent join CODE$poolflag"

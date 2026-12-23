@@ -38,10 +38,14 @@ const (
 	Both = "both"
 )
 
+// runApp is the answer for Run with App.
+const runApp = "run-app"
+
 // Purpose says what a new device is for.
 type Purpose struct {
-	For            string
-	Admin          bool
+	For string
+	// App is set for a device that runs jobs and has the desktop app, which shows every job.
+	App, Admin     bool
 	Projects, Tags []string
 	TTL            time.Duration
 }
@@ -50,6 +54,7 @@ type Purpose struct {
 func (u *Purpose) Flags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&u.For, "for", "", "what the device is for: run (it runs jobs), send (it sends them) or both")
+	f.BoolVar(&u.App, "app", false, "with --for run: the device has the desktop app, which shows every job with its log")
 	f.BoolVar(&u.Admin, "admin", false, "let it add and remove devices, too")
 	f.StringSliceVar(&u.Projects, "projects", nil, "limit the device to these projects: it runs and sends only their jobs and gets only their secrets")
 	f.StringSliceVar(&u.Tags, "tags", nil, "tags the hub sets for the device; it cannot drop them (e.g. vps)")
@@ -67,9 +72,13 @@ func (u *Purpose) Ask(ctx context.Context, p prompt.Prompter) error {
 	var err error
 	u.For, err = p.Choose(ctx, "What is the new device for?", []prompt.Option{
 		{Value: Both, Label: "Run jobs and send them", Detail: "a Mac; on Linux and Windows make two invitations"},
-		{Value: Run, Label: "Run jobs", Detail: "a computer that helps out, or a server"},
+		{Value: Run, Label: "Run jobs", Detail: "a server or a computer that helps out; it sees only its own jobs"},
+		{Value: runApp, Label: "Run jobs, with the desktop app", Detail: "a Windows PC; the app shows every job"},
 		{Value: Send, Label: "Send jobs", Detail: "a computer you work on"},
 	})
+	if u.For == runApp {
+		u.For, u.App = Run, true
+	}
 	if err != nil || u.Admin || len(u.Projects) > 0 || u.For == Run {
 		return err
 	}
@@ -89,8 +98,8 @@ func (u Purpose) Request() (api.InvitationRequest, error) {
 	switch u.For {
 	case Run:
 		req.Roles = []api.Role{api.RoleAgent}
-		if !limited {
-			req.Roles = append(req.Roles, api.RoleOperator) // for the desktop app
+		if u.App {
+			req.Roles = append(req.Roles, api.RoleOperator)
 		}
 	case Send:
 		req.Roles = []api.Role{send}

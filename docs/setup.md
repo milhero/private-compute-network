@@ -97,8 +97,10 @@ without logs and may pause devices (Home Assistant), `operator` may in addition 
 its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
 `submit` may only submit and follow its own jobs, `admin` may add and remove devices.
 A computer with the menu bar or tray app needs `operator` (or `client`) next to `agent`: the app sees
-what the agent's certificate may see. A device that joined without it gets the role later with
-`runuser -u pcn-hub -- pcn-hub grant pc operator`; its agent renews its certificate within a minute.
+what the agent's certificate may see. `--for run --app` invites such a device; without `--app` it gets
+`agent` alone, which is what a server should have. A device that joined without it gets the role later
+with `runuser -u pcn-hub -- pcn-hub grant pc operator`; its agent renews its certificate within a
+minute.
 `--projects` limits a device to some projects: it submits and runs only their jobs and receives only
 their secrets. `--tags` sets tags the device cannot drop from its own reports.
 

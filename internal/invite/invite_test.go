@@ -226,7 +226,7 @@ func TestPurpose(t *testing.T) {
 		p    Purpose
 		want string
 	}{
-		{Purpose{For: Run}, "[agent operator]"}, {Purpose{For: Run, Projects: []string{"web"}}, "[agent]"},
+		{Purpose{For: Run}, "[agent]"}, {Purpose{For: Run, App: true}, "[agent operator]"},
 		{Purpose{For: Send}, "[client]"}, {Purpose{For: Send, Projects: []string{"web"}}, "[submit]"},
 		{Purpose{For: Both, Admin: true}, "[agent client admin]"},
 	} {
