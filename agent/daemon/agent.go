@@ -58,6 +58,8 @@ type Agent struct {
 	Presence *presence.Monitor
 	// GPUProbe tells whether the device has a GPU; nil asks nvidia-smi.
 	GPUProbe func(context.Context) bool
+	// Awake keeps the machine awake while jobs run; nil leaves it alone.
+	Awake *Awake
 	// PowerOff runs the shutdown command; tests replace it.
 	PowerOff func(ctx context.Context, argv []string) error
 
@@ -307,6 +309,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 func (a *Agent) heartbeat(ctx context.Context) {
 	a.checkPresence(ctx)
 	a.checkDisk()
+	a.checkAwake() // the power cord may have been pulled or plugged in
 	a.mu.Lock()
 	running := make(map[string]int64, len(a.running))
 	specs := make(map[string]api.JobSpec, len(a.running))
@@ -481,6 +484,7 @@ func (a *Agent) startTask(ctx context.Context, l *api.Lease) {
 	}
 	a.running[l.Job.ID] = t
 	a.mu.Unlock()
+	a.checkAwake()
 	a.tasks.Add(1)
 	go func() {
 		defer a.tasks.Done()
@@ -489,6 +493,7 @@ func (a *Agent) startTask(ctx context.Context, l *api.Lease) {
 			a.mu.Lock()
 			delete(a.running, l.Job.ID)
 			a.mu.Unlock()
+			a.checkAwake()
 			if freed, err := a.Cache.Enforce(); err != nil || freed > 0 {
 				a.Log.Info("cache trimmed", "freed", api.Bytes(freed).String(), "err", err)
 			}

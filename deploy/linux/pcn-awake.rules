@@ -1,0 +1,7 @@
+// The pcn agent keeps this machine from going to sleep by itself while a job runs. Without this rule
+// only a user who is logged in may do that.
+polkit.addRule(function (action, subject) {
+	if (action.id == "org.freedesktop.login1.inhibit-block-sleep" && subject.user == "pcn") {
+		return polkit.Result.YES;
+	}
+});

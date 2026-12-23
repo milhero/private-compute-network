@@ -10,6 +10,12 @@ rules keep that from getting in the way:
 - While a game or other heavy program runs, the PC takes no new jobs, and a job that was already
   running continues with fewer cores.
 
+## Staying awake
+
+A Mac or Linux machine on mains power does not go to sleep by itself while it runs a job; on battery it
+sleeps as usual, and the hub gives the job to another device. Closing the lid can still put a laptop
+to sleep. On Linux `install-agent.sh` adds the polkit rule this needs, except in virtual machines.
+
 ## Waking
 
 Tell the hub how to wake the PC once (`deploy/windows/setup-pc.ps1` prints the values):

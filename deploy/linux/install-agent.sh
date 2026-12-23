@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates the pcn agent on a Linux machine with Docker (a server or WSL2).
+# Installs or updates the pcn agent on a Linux machine with Docker (a computer, a server or WSL2).
 # Run as root. Safe to run again: it only changes what differs.
 #
 #   install-agent.sh --bin DIR [--pool 10.213.0.0/16] [--dry-run]
@@ -98,6 +98,10 @@ fw=false
 install_file "$tmp" /etc/pcn-isolation.nft 0644 && fw=true
 install_file "$here/pcn-isolation.service" /etc/systemd/system/pcn-isolation.service 0644 && fw=true
 install_file "$here/pcn-agent.service" /etc/systemd/system/pcn-agent.service 0644 && changed=true
+# A virtual machine (a server, WSL2) does not go to sleep by itself.
+if [[ -d /etc/polkit-1/rules.d ]] && ! systemd-detect-virt -q; then
+	install_file "$here/pcn-awake.rules" /etc/polkit-1/rules.d/50-pcn-awake.rules 0644 || true
+fi
 if [[ -f "$here/../../docs/setup.md" ]]; then
 	[[ -d /usr/local/share/doc/pcn ]] || run install -d -m 0755 /usr/local/share/doc/pcn
 	install_file "$here/../../docs/setup.md" /usr/local/share/doc/pcn/setup.md 0644 || true

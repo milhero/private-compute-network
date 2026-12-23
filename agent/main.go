@@ -212,6 +212,7 @@ func run() error {
 		Version: version.Version, ConfigDir: s.paths.Config, Load: probe.Read,
 		Score:    daemon.Benchmark(300 * time.Millisecond),
 		Presence: presence.New(s.cfg.Presence),
+		Awake:    daemon.NewAwake(s.log),
 	}
 	s.log.Info("agent starting", "device", s.cfg.Name, "hub", s.cfg.Hub, "version", version.Version)
 	return a.Run(ctx)
