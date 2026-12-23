@@ -45,6 +45,7 @@ func main() {
 		joinCmd(),
 		enrollCmd(),
 		checkCmd(),
+		serviceCmd(),
 		&cobra.Command{Use: "version", Short: "Print the version", Run: func(cmd *cobra.Command, args []string) { fmt.Println(version.Version) }},
 	)
 	if err := root.ExecuteContext(context.Background()); err != nil {
@@ -60,8 +61,9 @@ func enrollCmd() *cobra.Command {
 	var hub, name, code, ca string
 	var d device
 	cmd := &cobra.Command{
-		Use:   "enroll",
-		Short: "Join the hub with a one-time code from 'pcn-hub code'",
+		Use:     "enroll",
+		Short:   "Join the hub with a one-time code from 'pcn-hub code'",
+		PreRunE: asService,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := paths.ForOS()
 			if err != nil {
@@ -105,16 +107,14 @@ func joinCmd() *cobra.Command {
 	var d device
 	j := invite.Joining{Agent: true}
 	cmd := &cobra.Command{
-		Use:   "join <code>",
-		Short: "Join a network with a code from pcn invite, to run its jobs",
-		Args:  cobra.MaximumNArgs(1),
+		Use:     "join <code>",
+		Short:   "Join a network with a code from pcn invite, to run its jobs",
+		Args:    cobra.MaximumNArgs(1),
+		PreRunE: asService,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := paths.ForOS()
 			if err != nil {
 				return err
-			}
-			if goruntime.GOOS == "linux" && p.Config != paths.SystemConfig && serviceInstalled() {
-				return errors.New("the agent runs as the user pcn here; join with: sudo -u pcn pcn-agent join CODE")
 			}
 			id := config.Identity{Dir: p.Config, Role: "agent"}
 			if id.Exists() {
@@ -333,8 +333,9 @@ func run() error {
 
 func checkCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "check",
-		Short: "Check the hub connection, the container runtime and network isolation",
+		Use:     "check",
+		Short:   "Check the hub connection, the container runtime and network isolation",
+		PreRunE: asService,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := load()
 			if err != nil {

@@ -1,6 +1,6 @@
 [Unit]
 Description=pcn agent (runs jobs of the Private Compute Network)
-Documentation=file:///usr/local/share/doc/pcn/setup.md
+Documentation=https://github.com/milhero/private-compute-network
 Wants=network-online.target docker.service
 # Without the job firewall the agent must not start at all.
 Requires=pcn-isolation.service
@@ -13,7 +13,7 @@ Group=pcn
 # Talking to the Docker daemon is all the agent needs; its jobs never get the socket.
 SupplementaryGroups=docker
 Environment=DOCKER_CONFIG=/var/lib/pcn/docker-cli HOME=/var/lib/pcn
-ExecStart=/usr/local/bin/pcn-agent run
+ExecStart=@BIN@/pcn-agent run
 Restart=always
 RestartSec=5
 # Give running jobs a moment to stop; the hub requeues them.

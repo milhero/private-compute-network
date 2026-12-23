@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # Installs or updates the pcn agent on a Linux machine with Docker (a computer, a server or WSL2).
-# Run as root. Safe to run again: it only changes what differs.
+# Run as root. Safe to run again: it only changes what differs. pcn-agent service install runs it.
 #
-#   install-agent.sh --bin DIR [--pool 10.213.0.0/16] [--dry-run]
+#   install-agent.sh --bin DIR [--in-place] [--pool 10.213.0.0/16] [--dry-run]
 #
-# DIR holds pcn-agent and pcn for this machine (make build puts them in dist/linux-<arch>/).
-# Enrollment is a separate step, see docs/setup.md.
+# DIR holds pcn-agent and pcn for this machine (make build puts them in dist/linux-<arch>/). They are
+# copied to /usr/local/bin; with --in-place the service uses them where they are, for example where a
+# package put them. Joining a network is a separate step, see docs/setup.md.
 set -euo pipefail
 
 bin=""
+target=/usr/local/bin
 pool="10.213.0.0/16"
 dry=false
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--bin) bin="$2"; shift 2 ;;
+		--in-place) target=""; shift ;;
 		--pool) pool="$2"; shift 2 ;;
 		--dry-run) dry=true; shift ;;
 		*) echo "unknown option $1" >&2; exit 2 ;;
@@ -38,8 +41,8 @@ install_file() {
 	echo "installed: $2"
 }
 
-command -v docker >/dev/null || { echo "Docker is not installed" >&2; exit 1; }
-command -v nft >/dev/null || { echo "nftables (nft) is not installed" >&2; exit 1; }
+command -v docker >/dev/null || { echo "Docker is missing, jobs run in its containers: https://docs.docker.com/engine/install/" >&2; exit 1; }
+command -v nft >/dev/null || { echo "nft is missing, it keeps jobs off your network; install the package nftables" >&2; exit 1; }
 if docker network ls --format '{{.Name}} {{.ID}}' >/dev/null 2>&1; then
 	for net in $(docker network ls -q); do
 		# Job and probe networks of the agent itself live in the pool by design.
@@ -77,8 +80,12 @@ if ! id -nG pcn 2>/dev/null | grep -qw docker; then
 fi
 
 changed=false
-install_file "$bin/pcn-agent" /usr/local/bin/pcn-agent 0755 && changed=true
-install_file "$bin/pcn" /usr/local/bin/pcn 0755 || true
+if [[ -n "$target" ]]; then
+	install_file "$bin/pcn-agent" "$target/pcn-agent" 0755 && changed=true
+	install_file "$bin/pcn" "$target/pcn" 0755 || true
+else
+	target="$(cd "$bin" && pwd)"
+fi
 
 # The agent writes its key, certificate and settings here during enrollment, before the service
 # ever starts, so the folders must exist and belong to pcn already.
@@ -97,14 +104,11 @@ fi
 fw=false
 install_file "$tmp" /etc/pcn-isolation.nft 0644 && fw=true
 install_file "$here/pcn-isolation.service" /etc/systemd/system/pcn-isolation.service 0644 && fw=true
-install_file "$here/pcn-agent.service" /etc/systemd/system/pcn-agent.service 0644 && changed=true
+sed "s|@BIN@|$target|g" "$here/pcn-agent.service.in" > "$tmp"
+install_file "$tmp" /etc/systemd/system/pcn-agent.service 0644 && changed=true
 # A virtual machine (a server, WSL2) does not go to sleep by itself.
 if [[ -d /etc/polkit-1/rules.d ]] && ! systemd-detect-virt -q; then
 	install_file "$here/pcn-awake.rules" /etc/polkit-1/rules.d/50-pcn-awake.rules 0644 || true
-fi
-if [[ -f "$here/../../docs/setup.md" ]]; then
-	[[ -d /usr/local/share/doc/pcn ]] || run install -d -m 0755 /usr/local/share/doc/pcn
-	install_file "$here/../../docs/setup.md" /usr/local/share/doc/pcn/setup.md 0644 || true
 fi
 
 run systemctl daemon-reload
@@ -123,5 +127,5 @@ else
 	echo "This device is in no network yet. Make a code with: pcn invite --for run (add --app on a PC with the tray app)"
 	poolflag=""
 	[[ "$pool" == 10.213.0.0/16 ]] || poolflag=" --pool $pool"
-	echo "Then here: sudo -u pcn pcn-agent join CODE$poolflag"
+	echo "Then here: sudo pcn-agent join CODE$poolflag"
 fi

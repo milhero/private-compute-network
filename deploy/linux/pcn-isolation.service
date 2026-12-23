@@ -1,6 +1,6 @@
 [Unit]
 Description=pcn job isolation firewall
-Documentation=file:///usr/local/share/doc/pcn/setup.md
+Documentation=https://github.com/milhero/private-compute-network
 Before=docker.service pcn-agent.service
 Wants=network-pre.target
 After=network-pre.target

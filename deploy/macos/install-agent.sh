@@ -6,15 +6,17 @@
 #     a LaunchDaemon (pcn.isolation) keeps it loaded and adds a rule for each job network
 #   - a LaunchAgent (pcn.agent) runs the agent while the user is logged in
 # Apple container (https://github.com/apple/container) must be installed and started first.
+# pcn-agent service install runs this script.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="" pool="10.213.0.0/16" pool6="fd00:7063:6e00::/48" prefix="/usr/local/bin" dry=false
+bin="" pool="10.213.0.0/16" pool6="fd00:7063:6e00::/48" prefix="/usr/local/bin" copy=true dry=false
 
 usage() {
 	cat <<USAGE
-usage: $0 --bin DIR [--pool CIDR] [--pool6 CIDR] [--dry-run]
+usage: $0 --bin DIR [--in-place] [--pool CIDR] [--pool6 CIDR] [--dry-run]
   --bin DIR     folder with pcn and pcn-agent built for darwin/arm64
+  --in-place    use them where they are, for example where Homebrew put them
   --pool CIDR   IPv4 range for job networks, /16 to /24 (default $pool); must match agent.yml
   --pool6 CIDR  IPv6 range for job networks (default $pool6); must match agent.yml
   --dry-run     show what would be done
@@ -25,6 +27,7 @@ USAGE
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--bin) bin="$2"; shift 2 ;;
+		--in-place) copy=false; shift ;;
 		--pool) pool="$2"; shift 2 ;;
 		--pool6) pool6="$2"; shift 2 ;;
 		--dry-run) dry=true; shift ;;
@@ -76,10 +79,15 @@ o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" bits="${
 echo "ok: macOS $(sw_vers -productVersion), $(container --version 2>/dev/null | head -1)"
 
 echo "== 1. programs"
-run sudo install -d -m 0755 "$prefix"
-for b in pcn pcn-agent; do
-	run sudo install -m 0755 -o root -g wheel "$bin/$b" "$prefix/$b"
-done
+if $copy; then
+	run sudo install -d -m 0755 "$prefix"
+	for b in pcn pcn-agent; do
+		run sudo install -m 0755 -o root -g wheel "$bin/$b" "$prefix/$b"
+	done
+else
+	prefix="$(cd "$bin" && pwd)"
+	echo "using $prefix"
+fi
 
 echo "== 2. network isolation"
 # One pass rule per /24, so a job reaches its own services but no other job's network. The

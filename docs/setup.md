@@ -157,7 +157,7 @@ runuser -u pcn-hub -- pcn-hub invite --for send --projects website
 Then on the server, with the hub's address in the tunnel:
 
 ```sh
-sudo -u pcn pcn-agent join CODE --hub https://10.86.0.1:7443 --name vps --tag vps --surface-probes
+sudo pcn-agent join CODE --hub https://10.86.0.1:7443 --name vps --tag vps --surface-probes
 pcn join CODE --hub https://10.86.0.1:7443 --name vps-cli
 ```
 
@@ -173,8 +173,15 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 
 ## 4. Other Linux machines and WSL2
 
-`deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
-firewall) without the tunnel. Then join with `sudo -u pcn pcn-agent join CODE`.
+```sh
+sudo ./pcn-agent service install     # from the folder with pcn and pcn-agent
+sudo pcn-agent join CODE
+```
+
+The first command copies the programs to `/usr/local/bin` (those a package put into `/usr/bin` stay
+there), makes the user `pcn`, loads the firewall rules that keep jobs off your network and starts the
+agent, now and after every restart. It needs Docker and nftables. `--dry-run` shows what it would do,
+`sudo pcn-agent service uninstall` takes it back.
 
 On a Windows PC, install Docker Engine inside a WSL2 distribution with systemd enabled (from
 Docker's apt repository or `apt install docker.io`). If Docker Desktop is installed, turn its WSL
@@ -199,19 +206,17 @@ to date with the system updates.
 
 Needs Apple silicon, macOS 26 or later and [Apple container](https://github.com/apple/container/releases)
 installed and started (`container system start`). Every job runs in its own small virtual machine.
-Run the installer as your own user; it asks for the admin password for the system parts:
+Run this as your own user, without sudo; it asks for the admin password for the system parts:
 
 ```sh
-deploy/macos/install-agent.sh --bin dist/darwin-arm64
-```
-
-It installs `pcn` and `pcn-agent` to `/usr/local/bin`, adds the pf anchor `com.apple/pcn` (kept loaded
-by the LaunchDaemon `pcn.isolation`) and the LaunchAgent `pcn.agent`. The anchor blocks the job
-networks from every private address and from the Mac itself. Then join:
-
-```sh
+./pcn-agent service install     # from the folder with pcn and pcn-agent
 pcn-agent join CODE
 ```
+
+The first command copies the programs to `/usr/local/bin` (Homebrew's stay where they are), adds the
+LaunchAgent `pcn.agent` and the pf anchor `com.apple/pcn`, kept loaded by the LaunchDaemon
+`pcn.isolation`. The anchor blocks the job networks from every private address and from the Mac itself.
+`--dry-run` shows what it would do, `pcn-agent service uninstall` takes it back.
 
 The Mac app (a window, a settings window and a menu bar icon) is built on the Mac with Xcode:
 `apps/macos/build.sh --install` builds the app, replaces the copy in `/Applications` and opens it ([apps/macos/README.md](../apps/macos/README.md)). It reports to the agent
@@ -243,7 +248,7 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 | finding the hub | 5353/udp, multicast on the local network | `discovery` in `hub.yml` |
 | tunnel | 51820/udp on the server | `setup-vps.sh --wg-port`, `install-hub.sh --vps-endpoint` |
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
-| job networks | 10.213.0.0/16, one /24 per job | `--pool` of the installer and of `pcn-agent join` (both must match), `network_pool` in `agent.yml` |
+| job networks | 10.213.0.0/16, one /24 per job | `--pool` of `pcn-agent service install` and of `pcn-agent join` (both must match), `network_pool` in `agent.yml` |
 | local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |
 | pages of `pcn ui` | 127.0.0.1, a free port | `pcn ui --port` |
 | job networks on a Mac (IPv6) | fd00:7063:6e00::/48, one /64 per job | `--pool6` and `network_pool_v6` in `agent.yml` |
