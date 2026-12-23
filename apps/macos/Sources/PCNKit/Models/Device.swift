@@ -43,6 +43,8 @@ public struct Device: Sendable, Hashable, Identifiable {
 
     public struct Load: Sendable, Hashable {
         public var cpuPercent: Double = 0
+        /// The load of the graphics processor; nil when the device cannot tell.
+        public var gpuPercent: Double?
         public var memFree: ByteCount = .zero
         public var memTotal: ByteCount = .zero
         public var diskFree: ByteCount = .zero
@@ -129,10 +131,19 @@ extension Device.Limits: Decodable {
     }
 }
 
+extension Device.Load {
+    /// The busier of processor and graphics. A device is as slow as its fullest part, so the two
+    /// are never averaged: with a full GPU windows stutter however idle the processor is.
+    public var busiest: (percent: Double, isGPU: Bool) {
+        if let gpuPercent, gpuPercent > cpuPercent { return (gpuPercent, true) }
+        return (cpuPercent, false)
+    }
+}
+
 extension Device.Load: Decodable {
     private enum Keys: String, CodingKey {
         case cpuPercent = "cpu_percent", memFree = "mem_free", memTotal = "mem_total"
-        case diskFree = "disk_free", cacheUsed = "cache_used", jobs
+        case diskFree = "disk_free", cacheUsed = "cache_used", jobs, sensors
     }
 
     public init(from decoder: any Decoder) throws {
@@ -143,5 +154,6 @@ extension Device.Load: Decodable {
         diskFree = c.value(.diskFree, or: .zero)
         cacheUsed = c.value(.cacheUsed, or: .zero)
         jobs = c.value(.jobs, or: [:])
+        gpuPercent = c.value(.sensors, or: [String: Double]())["gpu_percent"]
     }
 }

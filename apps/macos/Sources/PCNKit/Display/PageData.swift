@@ -67,6 +67,30 @@ public final class PageData {
         return try await (current, previous)
     }
 
+    /// What each device and each project did in a span of days. The hub answers for a year at most,
+    /// so "all" goes back year by year until one without a job.
+    public func statistics(_ span: StatisticsSpan, now: Date) async throws -> (devices: Stats, projects: Stats) {
+        let range = span.range(now: now, zone: zone)
+        let zoneName = Zones.iana(zone)
+        let backend = backend, zone = zone
+        func load(_ group: StatsGroup) async throws -> Stats {
+            try await cached("statistics:\(span.rawValue):\(group.rawValue):\(range.to.timeIntervalSince1970)") {
+                var parts: [Stats] = []
+                var (from, to) = (range.from, range.to)
+                repeat {
+                    let part = try await backend.stats(from: from, to: to, bucket: range.bucket, timeZone: zoneName, group: group)
+                    parts.insert(part, at: 0)
+                    to = from
+                    from = Zones.instant(wall: Zones.wall(from, zone: zone).adding(days: -StatisticsSpan.window), zone: zone)
+                } while span == .all && !parts[0].totals.isEmpty && parts.count < StatisticsSpan.mostWindows
+                return Statistics.joined(parts)
+            }
+        }
+        async let devices = load(.device)
+        async let projects = load(.project)
+        return try await (devices, projects)
+    }
+
     /// Every device's load over the last hour, for the sidebar's curves.
     public func load() async throws -> LoadHistory {
         let backend = backend

@@ -68,16 +68,17 @@ private struct DeviceRow: View {
 
             if device.online {
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(texts.percent(device.load.cpuPercent))
+                    Text(texts.loadLabel(device.load))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                     LoadBar(
-                        fraction: device.load.cpuPercent / 100,
+                        fraction: device.load.busiest.percent / 100,
                         color: activity == .computing ? accent : Palette.tertiaryText
                     )
                 }
-                .accessibilityLabel(Text(texts.cpuLabel(device)))
+                .help(texts.loadDetail(device.load))
+                .accessibilityLabel(Text(texts.loadLabel(device.load)))
             }
         }
         .padding(.horizontal, Metrics.inset)

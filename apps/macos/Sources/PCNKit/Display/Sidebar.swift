@@ -7,7 +7,7 @@ public enum DeviceShow: Sendable, Hashable {
     case notSetUp
 }
 
-/// A device in the sidebar: its state, its load now, and the load of each of the last 60 minutes
+/// A device in the sidebar: its state, the load of its busiest part now, and the CPU load of each of the last 60 minutes
 /// (oldest first; nil where no heartbeat came).
 public struct SidebarDevice: Sendable, Hashable, Identifiable {
     public var device: Device
@@ -33,7 +33,7 @@ public enum Sidebar {
             let state = show(d)
             let live = state != .offline && state != .notSetUp
             return SidebarDevice(
-                device: d, state: state, load: live ? d.load.cpuPercent : nil,
+                device: d, state: state, load: live ? d.load.busiest.percent : nil,
                 curve: state == .notSetUp ? Array(repeating: nil, count: curveMinutes) : curve(load.devices[d.name] ?? [], now: now),
                 isThisDevice: d.name == thisDevice)
         }

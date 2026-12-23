@@ -9,7 +9,10 @@ actor CountingBackend: Backend {
     private(set) var loadAsked = 0
     var pages: [[Job]] = []
     var failNext = false
+    /// How many of the next statistics have a job.
+    var windowsWithJobs = 0
 
+    func set(windowsWithJobs: Int) { self.windowsWithJobs = windowsWithJobs }
     func set(pages: [[Job]]) { self.pages = pages }
     func failOnce() { failNext = true }
 
@@ -33,7 +36,9 @@ actor CountingBackend: Backend {
 
     func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats {
         statsAsked.append((from, to, bucket, timeZone))
-        return Stats()
+        guard windowsWithJobs > 0, group == .device else { return Stats() }
+        windowsWithJobs -= 1
+        return Stats(totals: [StatsRow(key: "pc", jobs: 1)])
     }
 
     func load(minutes: Int) async throws -> LoadHistory {
@@ -125,5 +130,23 @@ struct PageDataTests {
         let jobs = try await data().allJobs(since: clock.now, max: 2000)
         #expect(jobs.count == 2000)
         #expect(await backend.jobQueries.count == 2)
+    }
+
+    @Test func allGoesBackUntilAYearWithoutJobs() async throws {
+        await backend.set(windowsWithJobs: 2)
+        let all = try await data().statistics(.all, now: clock.now)
+        #expect(all.devices.totals.map(\.jobs) == [2])
+        // Three questions for the devices, one for the projects; the years follow on each other.
+        let asked = await backend.statsAsked
+        #expect(asked.count == 4)
+        let starts = Set(asked.map(\.from)), ends = Set(asked.map(\.to))
+        #expect(starts.count == 3 && ends.subtracting(starts).count == 1)
+        #expect(asked.allSatisfy { $0.to.timeIntervalSince($0.from) <= 366 * 86400 })
+    }
+
+    @Test func aSpanAsksOncePerGroup() async throws {
+        await backend.set(windowsWithJobs: 5)
+        _ = try await data().statistics(.sevenDays, now: clock.now)
+        #expect(await backend.statsAsked.count == 2)
     }
 }

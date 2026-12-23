@@ -133,7 +133,16 @@ public struct Texts: Sendable {
         }
     }
 
-    public func cpuLabel(_ device: Device) -> String { format(.cpu, percent(device.load.cpuPercent)) }
+    /// The device's busiest part: "CPU 24 %" or "GPU 100 %".
+    public func loadLabel(_ load: Device.Load) -> String {
+        format(load.busiest.isGPU ? .gpu : .cpu, percent(load.busiest.percent))
+    }
+
+    /// Both parts, for the pointer: "CPU 24 % · GPU 100 %".
+    public func loadDetail(_ load: Device.Load) -> String {
+        [format(.cpu, percent(load.cpuPercent)), load.gpuPercent.map { format(.gpu, percent($0)) }]
+            .compactMap(\.self).joined(separator: Self.separator)
+    }
 
     // MARK: Jobs
 
@@ -345,6 +354,76 @@ public struct Texts: Sendable {
         if month { return String(parts.day ?? 0) }
         let symbols = calendar.shortWeekdaySymbols
         return symbols[(parts.weekday ?? 1) - 1].trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    }
+
+    /// The label under a bar of the given unit.
+    public func barLabel(_ start: Date, unit: BarUnit) -> String {
+        switch unit {
+        case .hour: barLabel(start, bucket: .hour)
+        case .weekday: barLabel(start, bucket: .day)
+        case .day: barLabel(start, bucket: .day, month: true)
+        case .week: start.formatted(style.day().month(.twoDigits))
+        case .month: start.formatted(style.month(.abbreviated))
+        }
+    }
+
+    /// What a bar covers, for the pointer.
+    public func barSpan(_ start: Date, unit: BarUnit) -> String {
+        switch unit {
+        case .hour, .weekday, .day: barLabel(start, unit: unit)
+        case .week: format(.statsFrom, day(start))
+        case .month: start.formatted(style.month(.wide).year())
+        }
+    }
+
+    private var style: Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone) }
+
+    // MARK: Statistics
+
+    public func spanName(_ span: StatisticsSpan) -> String {
+        switch span {
+        case .today: self[.periodToday]
+        case .all: self[.spanAll]
+        default: format(.spanDays, String(span.days ?? 0))
+        }
+    }
+
+    public func jobCount(_ count: Int) -> String {
+        count == 1 ? self[.statsOneJob] : format(.statsJobCount, count.formatted(.number.locale(locale)))
+    }
+
+    /// "Compute time today", "… in the last 7 days" or "… since 17.12.2026".
+    public func statisticsTitle(_ model: StatisticsModel) -> String {
+        switch model.span {
+        case .today: return self[.chartToday]
+        case .all: return model.since.map { format(.statsChartSince, day($0)) } ?? self[.kpiComputed]
+        default: return format(.statsChartDays, String(model.days))
+        }
+    }
+
+    /// The day, or today the hour, that computed most; nil while nothing has.
+    public func busiest(_ model: StatisticsModel) -> String? {
+        model.busiest.map { bar in
+            model.span == .today
+                ? format(.statsBusiestHour, timeOfDay(bar.start), length(bar.total))
+                : format(.statsBusiestDay, day(bar.start), length(bar.total))
+        }
+    }
+
+    /// "12.5 per active day"; today, on how many of the devices.
+    public func jobsDetail(_ model: StatisticsModel) -> String {
+        if model.jobs == 0 { return self[.kpiNoJobs] }
+        if model.span == .today {
+            return format(.statsDevicesUsed, String(model.devices.count { $0.jobs > 0 }), String(model.devices.count))
+        }
+        let average = Double(model.jobs) / Double(max(1, model.activeDays))
+        return format(.statsPerActiveDay, average.formatted(.number.locale(locale).precision(.fractionLength(0...1))))
+    }
+
+    /// "on 5 of 7 days"; "not used" without a job; nothing for a single day.
+    public func usageDetail(_ usage: Usage, _ model: StatisticsModel) -> String {
+        if usage.jobs == 0 { return self[.statsUnused] }
+        return model.days > 1 ? format(.statsActiveDays, String(usage.activeDays), String(model.days)) : ""
     }
 
     // MARK: Notifications

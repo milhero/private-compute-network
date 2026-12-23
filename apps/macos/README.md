@@ -21,6 +21,9 @@ history and your projects; a settings window; and a compact view in the menu bar
     loaded page by page, each with its log.
   - **Projects**: per project the runs, the share that passed, run times per
     device and the time saved.
+  - **Statistics**: how much the devices were used today, in the last 3, 7 or 30
+    days or ever: jobs, compute time, the share that passed and the time saved,
+    over time, per device (unused ones too) and per project.
 - **Settings window** (⌘, or "Settings…" in the menu bar), with the usual tabs:
   - **General**: language, formats, open at login, menu bar icon, Dock icon.
   - **Appearance**: light, dark or as macOS; accent color; text size; device
@@ -35,7 +38,7 @@ history and your projects; a settings window; and a compact view in the menu bar
   - **About**: versions, the agent's log, the documentation.
 - **Menu bar**: a monochrome icon with this Mac's state (idle, computing, paused,
   not taking jobs, hub unreachable, agent not running) and a compact view: the
-  devices, running and waiting jobs, pause and wake, Open window, Settings, Quit.
+  devices with their busiest part (CPU or GPU), running and waiting jobs, pause and wake, Open window, Settings, Quit.
 - **Menu bar icon or Dock icon**: both are settings, and at least one stays on.
   Turning off the last one turns the other on. Without a menu bar icon the
   window opens at launch.
@@ -145,7 +148,7 @@ open "build.noindex/Private Compute Network.app" --args --mock-scenario=hub-down
 ```
 
 Two more arguments help to look at one place without clicking, with the mock
-only: `--page=overview`, `jobs`, `history` or `projects` opens the window on that
+only: `--page=overview`, `jobs`, `history`, `projects` or `statistics` opens the window on that
 page (`--page=jobs+log` or `history+log` with a log beside it), and
 `--settings=general`, `appearance`, `thisMac`, `notifications`, `network` or
 `about` opens the settings window on that tab. Settings can be given as

@@ -18,7 +18,7 @@ enum Ui {
 
 /// The pages of the window. Settings are not one of them: they open in the settings window.
 enum PageKind: Hashable {
-    case overview, jobs, history, projects
+    case overview, jobs, history, projects, statistics
 }
 
 extension EnvironmentValues {
@@ -176,6 +176,40 @@ struct Card<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: Ui.cardRadius, style: .continuous))
+    }
+}
+
+/// One number with its title above and a detail below.
+struct Figure {
+    let title: String
+    let value: String
+    let detail: String
+    var detailColor: Color = Palette.tertiaryText
+}
+
+/// Figures side by side, each on a card; in two rows when the page is too narrow for their values.
+struct FigureCards: View {
+    let figures: [Figure]
+    let width: CGFloat
+
+    var body: some View {
+        let all = figures.count
+        let columns = width > 0 && (width - CGFloat(all - 1) * Ui.gap) / CGFloat(all) < 200 ? (all + 1) / 2 : all
+        Grid(horizontalSpacing: Ui.gap, verticalSpacing: Ui.gap) {
+            ForEach(Array(stride(from: 0, to: all, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(start..<min(start + columns, all), id: \.self) { index in
+                        Card(spacing: 4) { content(figures[index]) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ figure: Figure) -> some View {
+        Line(figure.title, color: Palette.secondaryText)
+        Text(figure.value).scaled(26, .semibold).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.6)
+        Line(figure.detail, size: 12.5, color: figure.detailColor, hover: figure.detail)
     }
 }
 

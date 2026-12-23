@@ -113,17 +113,20 @@ public enum Overview {
     }
 
     private static func chart(_ stats: Stats, colors: [String: String?], now: Date) -> ComputeChart {
-        let buckets = stats.buckets
-        let bars = buckets.indices.map { i in
+        let bars = bars(stats.buckets, end: stats.to, bucket: stats.bucket, colors: colors, now: now)
+        return ComputeChart(bucket: stats.bucket, bars: bars, max: bars.map(\.total).max() ?? 0)
+    }
+
+    static func bars(_ buckets: [StatsSlice], end: Date?, bucket: StatsBucket, colors: [String: String?], now: Date) -> [ChartBar] {
+        buckets.indices.map { i in
             let start = buckets[i].start
             let end = i + 1 < buckets.count ? buckets[i + 1].start
-                : stats.to ?? start.addingTimeInterval(stats.bucket == .hour ? 3600 : 86400)
+                : end ?? start.addingTimeInterval(bucket == .hour ? 3600 : 86400)
             return ChartBar(
                 start: start,
                 segments: buckets[i].rows.filter { $0.compute > 0 }
                     .map { DeviceTime(device: $0.key, color: colors[$0.key] ?? nil, time: $0.compute) },
                 isCurrent: start <= now && now < end)
         }
-        return ComputeChart(bucket: stats.bucket, bars: bars, max: bars.map(\.total).max() ?? 0)
     }
 }

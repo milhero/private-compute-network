@@ -105,7 +105,7 @@ struct OverviewScreen: View {
             // Not "no jobs": the figures could not be loaded. The retry sits with the figures above.
             Wrapping(texts.format(.loadFailed, failure)).padding(.top, 12)
         } else {
-            StackedBars(chart: model.chart, month: period == .month)
+            StackedBars(chart: model.chart, unit: period == .today ? .hour : period == .week ? .weekday : .day)
         }
     }
 
@@ -161,33 +161,7 @@ private struct Figures: View {
         if let failure {
             FailureLine(message: failure, retry: retry)
         } else {
-            let cards = figures
-            let all = cards.count
-            let columns = width > 0 && (width - CGFloat(all - 1) * Ui.gap) / CGFloat(all) < 200 ? (all + 1) / 2 : all
-            Grid(horizontalSpacing: Ui.gap, verticalSpacing: Ui.gap) {
-                ForEach(Array(stride(from: 0, to: all, by: columns)), id: \.self) { start in
-                    GridRow {
-                        ForEach(start..<min(start + columns, all), id: \.self) { index in
-                            Card(spacing: 4) { cards[index].view }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private struct Figure {
-        let title: String
-        let value: String
-        let detail: String
-        var detailColor: Color = Palette.tertiaryText
-
-        @MainActor var view: some View {
-            Group {
-                Line(title, color: Palette.secondaryText)
-                Text(value).scaled(26, .semibold).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.6)
-                Line(detail, size: 12.5, color: detailColor, hover: detail)
-            }
+            FigureCards(figures: figures, width: width)
         }
     }
 

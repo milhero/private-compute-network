@@ -78,6 +78,7 @@ struct MainWindow: View {
         case .jobs: JobsScreen()
         case .history: HistoryScreen()
         case .projects: ProjectsScreen()
+        case .statistics: StatisticsScreen()
         }
     }
 

@@ -38,6 +38,7 @@ struct SidebarView: View {
                 NavItem(page: .jobs, symbol: "square.stack.3d.up", title: texts[.jobs], badge: sidebar.waiting)
                 NavItem(page: .history, symbol: "clock.arrow.circlepath", title: texts[.navHistory])
                 NavItem(page: .projects, symbol: "folder", title: texts[.navProjects])
+                NavItem(page: .statistics, symbol: "chart.bar", title: texts[.navStatistics])
             }
             Caption(texts[.devices])
                 .padding(EdgeInsets(top: 18, leading: 10, bottom: 6, trailing: 10))
@@ -134,8 +135,9 @@ private struct DeviceRow: View {
                     Dot(color: Palette.color(for: device.state, accent: accent))
                     Line(device.device.name, size: 12.5, weight: .medium, mono: true)
                     Spacer(minLength: 4)
-                    if let load = device.load {
-                        Text(texts.percent(load)).scaled(12).foregroundStyle(Palette.secondaryText)
+                    if device.load != nil {
+                        Text(texts.loadLabel(device.device.load)).scaled(12).foregroundStyle(Palette.secondaryText)
+                            .help(texts.loadDetail(device.device.load))
                     }
                 }
                 HStack(spacing: 8) {
