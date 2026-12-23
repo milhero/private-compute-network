@@ -73,7 +73,7 @@ jobs:
       curl -fsS --max-time 20 -o /dev/null https://example.com
       ! curl -fsS --max-time 5 -o /dev/null http://$mine:8099
 YML
-curl -fsS --max-time 5 -o /dev/null "http://$mine:8099" || fail "the test's own server does not answer"
+curl -fsS --max-time 5 --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "http://$mine:8099" || fail "the test's own server does not answer"
 pcn run reach --wait --no-fallback || fail "a job reaches too much or too little"
 cd /
 
