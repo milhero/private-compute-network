@@ -25,6 +25,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/fsutil"
+	"github.com/milhero/private-compute-network/internal/lan"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/portscan"
 )
@@ -255,7 +256,13 @@ func (a *Agent) ProbeTargets() []string {
 		if port == "" {
 			port = "443"
 		}
-		if ips, err := net.LookupIP(host); err == nil {
+		if lan.IsHubName(host) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if ip, err := lan.Lookup(ctx, host); err == nil {
+				targets = append(targets, net.JoinHostPort(ip.String(), port))
+			}
+		} else if ips, err := net.LookupIP(host); err == nil {
 			for _, ip := range ips {
 				if ip.To4() != nil {
 					targets = append(targets, net.JoinHostPort(ip.String(), port))

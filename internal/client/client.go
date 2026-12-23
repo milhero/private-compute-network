@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/lan"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
 
@@ -68,6 +70,8 @@ type Client struct {
 	// opened with, and one kept busy by a long poll is never idle long enough to be closed.
 	http atomic.Pointer[http.Client]
 	cert atomic.Pointer[tls.Certificate]
+	// lastIP is where a hub on the local network last answered.
+	lastIP atomic.Pointer[netip.Addr]
 }
 
 // New connects with an enrolled identity.
@@ -126,7 +130,7 @@ func newClient(hub string, cfg *tls.Config) (*Client, error) {
 
 func (c *Client) newHTTP() *http.Client {
 	tr := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           c.dial,
 		TLSClientConfig:       c.tls,
 		TLSHandshakeTimeout:   10 * time.Second,
 		MaxIdleConnsPerHost:   4,
@@ -137,6 +141,44 @@ func (c *Client) newHTTP() *http.Client {
 	// The hub never redirects; following one would send the request somewhere it was not meant for.
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &http.Client{Transport: tr, CheckRedirect: noRedirect}
+}
+
+// lookupTimeout is how long a hub on the local network may take to answer to its name.
+const lookupTimeout = 1500 * time.Millisecond
+
+// dial opens a connection to the hub. A hub on the local network has a name instead of a fixed
+// address and is looked up for every connection, because its address changes with the network.
+func (c *Client) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !lan.IsHubName(host) {
+		return d.DialContext(ctx, network, addr)
+	}
+	lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	ip, err := lan.Lookup(lctx, host)
+	cancel()
+	if err == nil {
+		conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			c.lastIP.Store(&ip)
+		}
+		return conn, err
+	}
+	// Nobody answered: multicast may be lost or blocked, or this machine is the hub and has no
+	// network. Whoever answers instead still has to show the hub's certificate.
+	if last := c.lastIP.Load(); last != nil {
+		if conn, err := d.DialContext(ctx, network, net.JoinHostPort(last.String(), port)); err == nil {
+			return conn, nil
+		}
+	}
+	if conn, err := d.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port)); err == nil {
+		return conn, nil
+	}
+	conn, derr := d.DialContext(ctx, network, addr)
+	if derr != nil {
+		return nil, fmt.Errorf("%s: %w", host, err)
+	}
+	return conn, nil
 }
 
 // Enroll redeems a one-time code. The hub is trusted only if it presents the CA with fingerprint.
