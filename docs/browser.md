@@ -41,8 +41,8 @@ Only you, on this computer:
 
 - The server listens on 127.0.0.1 and refuses requests that name another host or come from another page.
 - The address contains a key that works once. The page trades it for a token that it keeps for this tab.
-  Another user of the computer who reads the address from the list of processes comes too late. Enter
-  in the terminal opens a new address.
+  Another user of the computer gets nothing for the key, even one who reads it from the list of
+  processes before the browser has started. Enter in the terminal opens a new address.
 - Everything is part of `pcn`. The pages load nothing from the internet, and the browser is told to
   refuse it.
 - The hub decides what is allowed, as it does for every other command: `pcn ui` uses the certificate of

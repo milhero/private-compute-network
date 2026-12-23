@@ -12,7 +12,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -45,6 +47,8 @@ type Info struct {
 type Server struct {
 	handler http.Handler
 	token   string
+	// other reports a client that belongs to another user of this machine.
+	other func(client, server netip.AddrPort) bool
 
 	mu  sync.Mutex
 	key string
@@ -53,7 +57,7 @@ type Server struct {
 // New serves the network that hub belongs to. beforeManaging, if there is one, runs before a request
 // that adds or removes devices.
 func New(hub *client.Client, info Info, beforeManaging func(context.Context)) *Server {
-	s := &Server{token: secret()}
+	s := &Server{token: secret(), other: otherUser}
 	web, err := fs.Sub(files, "web")
 	if err != nil {
 		panic(err)
@@ -90,9 +94,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 // errCodeSession tells a page without a token from a device the hub does not know.
 const errCodeSession = "session"
 
-// Address is where to open the pages of a server that listens on host. Its key works once: other users
-// of this machine can read the command line of the browser that is started with it. The part after #
-// stays in the browser. A new address makes the one before it void.
+// Address is where to open the pages of a server that listens on host. Its key works once and only for
+// this user: others on this machine can read the command line of the browser that is started with it.
+// The part after # stays in the browser. A new address makes the one before it void.
 func (s *Server) Address(host string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -102,6 +106,12 @@ func (s *Server) Address(host string) string {
 
 // session gives the token for the key.
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	if server, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
+		if client, err := netip.ParseAddrPort(r.RemoteAddr); err != nil || s.other(client, server.AddrPort()) {
+			relay.Error(w, http.StatusForbidden, api.ErrCodeForbidden, "another user")
+			return
+		}
+	}
 	var req struct {
 		Key string `json:"key"`
 	}

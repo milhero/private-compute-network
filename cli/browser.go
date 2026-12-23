@@ -22,7 +22,9 @@ func openBrowser(address string) error {
 	var cmd *exec.Cmd
 	switch {
 	case runtime.GOOS == "darwin":
-		cmd = exec.Command("open", address)
+		// Other users see the arguments of a command, but not what it reads.
+		cmd = exec.Command("osascript", "-")
+		cmd.Stdin = strings.NewReader(`open location "` + address + `"`)
 	case runtime.GOOS == "windows":
 		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", address)
 	case inWSL():
