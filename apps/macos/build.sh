@@ -1,12 +1,17 @@
 #!/bin/bash
 # Builds the menu bar app in release mode, assembles a .app bundle and signs it
-# ad hoc ("Sign to Run Locally"). No Apple developer account or notarisation needed.
+# ad hoc ("Sign to Run Locally"). That needs no Apple developer account.
 #
 #   ./build.sh                      builds "build.noindex/Private Compute Network.app"
 #   ./build.sh --install            builds, replaces the copy in /Applications and starts it
 #   BUNDLE_ID=com.example.pcn ./build.sh
 #   ./build.sh --open               builds and launches the app from the build folder
 #   ./build.sh --open --mock        builds and launches it with simulated data
+#   ./build.sh --dmg                builds the app and a disk image of it; needs dmgbuild
+#
+# PROGRAMS names a folder with pcn, pcn-hub and pcn-agent, such as dist/darwin-arm64. They go into the app,
+# which can set up a Mac with them. For other Macs, SIGN_IDENTITY names a "Developer ID Application"
+# certificate; with NOTARY_KEY_FILE, NOTARY_KEY_ID and NOTARY_ISSUER_ID Apple's notary service gets the image.
 #
 # The build folder ends in .noindex, so Spotlight does not list the build next to the installed
 # app, and the build is removed from Launch Services: searching for the app always finds the copy
@@ -19,6 +24,8 @@ BUNDLE_ID="${BUNDLE_ID:-local.pcn.menubar}"
 VERSION="${VERSION:-0.2.0}"
 MIN_MACOS="26.0"
 EXECUTABLE="PCNMenuBar"
+PROGRAMS="${PROGRAMS:-}"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$ROOT/build.noindex}"
@@ -81,9 +88,26 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$APP/Contents/Info.plist"
 
-echo "==> Signing ad hoc"
-codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
+if [[ -n "$PROGRAMS" ]]; then
+    mkdir "$APP/Contents/Helpers"
+    for p in pcn pcn-hub pcn-agent; do install -m 0755 "$PROGRAMS/$p" "$APP/Contents/Helpers/$p"; done
+    cp "$ROOT/../../LICENSE" "$ROOT/../../NOTICE" "$PROGRAMS/THIRD_PARTY_LICENSES" "$APP/Contents/Resources/"
+fi
+
+sign() {
+    if [[ "$SIGN_IDENTITY" == - ]]; then
+        codesign --force --sign - "$1"
+    else
+        codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$1"
+    fi
+}
+echo "==> Signing ($([[ "$SIGN_IDENTITY" == - ]] && echo "ad hoc" || echo "$SIGN_IDENTITY"))"
+if [[ -n "$PROGRAMS" ]]; then
+    # What is inside has to be signed first.
+    for p in pcn pcn-hub pcn-agent; do sign "$APP/Contents/Helpers/$p"; done
+fi
+sign "$APP"
+codesign --verify --deep --strict "$APP"
 
 # Only the installed copy is meant to be found and started by name.
 "$LSREGISTER" -u "$APP" 2>/dev/null || true
@@ -91,6 +115,17 @@ codesign --verify --strict "$APP"
 echo "==> Done: $APP"
 
 case "${1:-}" in
+--dmg)
+    DMG="$OUT/Private-Compute-Network.dmg"
+    echo "==> Building $DMG"
+    rm -f "$DMG"
+    dmgbuild -s "$ROOT/dmg/settings.py" -D app="$APP" -D folder="$ROOT/dmg" "$APP_NAME" "$DMG"
+    if [[ "$SIGN_IDENTITY" != - ]]; then codesign --timestamp --sign "$SIGN_IDENTITY" "$DMG"; fi
+    if [[ -n "${NOTARY_KEY_FILE:-}" ]]; then
+        xcrun notarytool submit "$DMG" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
+        xcrun stapler staple "$DMG"
+    fi
+    ;;
 --open)
     shift
     # Quit a running copy first, so the fresh build is the one in the menu bar.

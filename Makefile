@@ -16,7 +16,9 @@ build:
 		done; \
 	done
 	@# On Windows the agent runs inside of WSL.
-	@mkdir -p dist/windows-amd64/linux && cp dist/linux-amd64/pcn dist/linux-amd64/pcn-agent dist/windows-amd64/linux/
+	@for a in $(patsubst windows/%,%,$(filter windows/%,$(PLATFORMS))); do \
+		mkdir -p dist/windows-$$a/linux && cp dist/linux-$$a/pcn dist/linux-$$a/pcn-agent dist/windows-$$a/linux/ || exit 1; \
+	done
 
 image: build
 	docker build -f deploy/docker/Dockerfile -t pcn-hub .

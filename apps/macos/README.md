@@ -45,8 +45,10 @@ history and your projects; a settings window; and a compact view in the menu bar
   full screen, so the agent can hold back new jobs while the Mac is in use.
 - **Live updates**: the app follows the agent's event stream and reconnects with
   increasing delays when it drops; as a fallback it asks every 5 seconds.
-- **Quiet failures**: a missing setup, a stopped agent or an unreachable hub each
-  show a calm message. The app keeps trying and recovers by itself.
+- **Setting up**: while this Mac is in no network, *Set up…* opens Terminal with
+  `pcn setup`. That takes an app with the programs in it, see `PROGRAMS` below.
+- **When something is missing**, a stopped agent or an unreachable hub, the app
+  says so in one line, keeps trying and recovers by itself.
 - **Languages**: English and German, as macOS or chosen in the settings; the
   change applies at once.
 
@@ -66,6 +68,7 @@ cd apps/macos
 ./build.sh --install        # builds, replaces the copy in /Applications and starts it
 ./build.sh --open           # builds and starts it from the build folder
 ./build.sh --open --mock    # builds and starts it with simulated data
+./build.sh --dmg            # builds it and a disk image; needs dmgbuild (pip install dmgbuild)
 ```
 
 `build.sh` does the following:
@@ -84,9 +87,13 @@ It reads these settings from the environment:
 | `BUNDLE_ID` | `local.pcn.menubar` |
 | `APP_NAME` | `Private Compute Network` |
 | `VERSION` | `0.2.0` |
-| `OUT` | `apps/macos/build` |
+| `OUT` | `apps/macos/build.noindex` |
+| `PROGRAMS` | none: a folder with `pcn`, `pcn-hub`, `pcn-agent` and `THIRD_PARTY_LICENSES` that go into the app |
+| `SIGN_IDENTITY` | `-`, ad hoc: a "Developer ID Application" certificate for other people's Macs |
+| `NOTARY_KEY_FILE`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | none: the App Store Connect key that has the disk image notarized |
 
-Example: `BUNDLE_ID=com.example.pcn ./build.sh`.
+Example: `BUNDLE_ID=com.example.pcn ./build.sh`. The disk image of a release comes from
+`deploy/release/mac-app.sh`.
 
 Install with `./build.sh --install` before you turn on "Open at login". Login
 items point to the app where it was when you turned them on, and the build
@@ -185,7 +192,7 @@ How it reacts when something is missing:
 
 | Situation | What the window shows |
 |---|---|
-| No `local-api.json` | "Not set up" |
+| No `local-api.json` | "Not set up", with *Set up…* when the app has the programs; "Only sends jobs" when this Mac is in the network without an agent |
 | Agent not answering | "Agent not running" |
 | Token refused | "Access denied" |
 | `/v1/local/status` reports `hub_reachable: false`, or a forwarded route answers `502 hub_unreachable` | "Hub unreachable", with the last known state dimmed |
