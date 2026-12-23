@@ -29,14 +29,17 @@ if running; then
 fi
 run rm -f "$HOME/Library/LaunchAgents/pcn.agent.plist"
 
-# The firewall rules stay until nothing is left that they hold back. Containers run only while Apple
-# container does.
-jobs_left() { container list --all | awk 'NR > 1 && $1 ~ /^pcn-/ && $1 !~ /^pcn-toolbox/ { print $1 }'; }
+# The firewall rules stay until nothing is left that they hold back.
 if command -v container >/dev/null && container system status >/dev/null 2>&1; then
-	names="$(jobs_left)"
+	names="$(container list --all | awk 'NR > 1 && $1 ~ /^pcn-/ { print $1 }')"
 	for name in $names; do run container delete --force "$name"; done
-	if ! $dry && [[ -n "$(jobs_left)" ]]; then
-		echo "Containers of jobs are still there, so the firewall rules stay: container list --all" >&2
+fi
+# The isolation service lists the networks of jobs here. It looks every second, and a network goes with
+# its last container.
+if ! $dry; then
+	sleep 3
+	if [[ -s /var/run/pcn-isolation.state ]]; then
+		echo "Networks of jobs are still there, so the firewall rules stay: container list --all" >&2
 		exit 1
 	fi
 fi

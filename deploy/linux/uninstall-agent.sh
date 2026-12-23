@@ -27,7 +27,7 @@ if command -v docker >/dev/null; then
 	fi
 	for id in $ids; do run docker rm --force "$id"; done
 	for id in $(docker network ls -q --filter label=pcn.managed=true); do run docker network rm "$id"; done
-	if ! $dry && [[ -n "$(docker ps -aq --filter label=pcn.managed=true)" ]]; then
+	if ! left="$(docker ps -aq --filter label=pcn.managed=true)" || { ! $dry && [[ -n "$left" ]]; }; then
 		echo "Containers of jobs are still there, so the firewall rules stay: docker ps --filter label=pcn.managed=true" >&2
 		exit 1
 	fi
