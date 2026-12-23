@@ -7,6 +7,7 @@ package lan
 import (
 	"net"
 	"net/netip"
+	"net/url"
 	"strings"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -29,6 +30,12 @@ var group = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 func HubName(fingerprint string) string {
 	id := strings.TrimPrefix(strings.ToLower(fingerprint), "sha256:")
 	return prefix + id[:min(idLen, len(id))] + suffix
+}
+
+// IsHubURL reports whether a hub address has such a name, so that devices on its network find it alone.
+func IsHubURL(hub string) bool {
+	u, err := url.Parse(hub)
+	return err == nil && IsHubName(u.Hostname())
 }
 
 // IsHubName reports whether host is a name made by HubName.

@@ -66,6 +66,34 @@ func fingerprintDER(der []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// FirstContactTLS accepts any hub that presents its own CA, for a device that has no fingerprint yet. It
+// protects from nobody: the hub has to prove itself afterwards, see package join.
+func FirstContactTLS() *tls.Config {
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			_, err := PresentedCA(cs)
+			return err
+		},
+	}
+}
+
+// PresentedCA returns the fingerprint of the CA that a hub presented and that signed its certificate.
+func PresentedCA(cs tls.ConnectionState) (string, error) {
+	for i, c := range cs.PeerCertificates {
+		if i == 0 || !c.IsCA {
+			continue
+		}
+		pool := x509.NewCertPool()
+		pool.AddCert(c)
+		if _, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: pool, DNSName: cs.ServerName}); err == nil {
+			return fingerprintDER(c.Raw), nil
+		}
+	}
+	return "", errors.New("this is no pcn hub")
+}
+
 // EnrollTLS verifies the hub before a device has its CA: the hub must present a CA certificate with
 // the given fingerprint (printed by "pcn-hub code") that signed its server certificate.
 func EnrollTLS(fingerprint string) (*tls.Config, error) {

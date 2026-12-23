@@ -208,16 +208,34 @@ func (s *Store) RecordCert(device, serial string, notAfter time.Time) error {
 	return err
 }
 
-// CertRevoked reports whether a certificate serial is unknown or revoked.
-func (s *Store) CertRevoked(serial string) bool {
-	var revoked bool
-	err := s.db.QueryRow(`SELECT c.revoked OR d.revoked FROM certs c JOIN devices d ON d.name = c.device WHERE c.serial = ?`, serial).Scan(&revoked)
-	return err != nil || revoked
+// RemoveRole takes a role away. That counts at once, whatever the device's certificate says.
+func (s *Store) RemoveRole(name string, role api.Role) error {
+	roles, err := s.DeviceRoles(name)
+	if err != nil {
+		return err
+	}
+	left := slices.DeleteFunc(roles, func(r api.Role) bool { return r == role })
+	if len(left) == 0 {
+		return errors.New("this is the only role of the device; revoke the device instead")
+	}
+	_, err = s.db.Exec(`UPDATE devices SET roles = ? WHERE name = ?`, joinList(left), name)
+	return err
+}
+
+// CertRoles returns what the hub lets the device do that a certificate was issued to, and
+// ErrNotFound when the certificate is unknown or revoked.
+func (s *Store) CertRoles(serial string) ([]api.Role, error) {
+	var roles string
+	err := s.db.QueryRow(`SELECT d.roles FROM certs c JOIN devices d ON d.name = c.device WHERE c.serial = ? AND c.revoked = 0 AND d.revoked = 0`, serial).Scan(&roles)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return splitList[api.Role](roles), err
 }
 
 // Revoke disables a device and all its certificates.
 func (s *Store) Revoke(name string) error {
-	res, err := s.db.Exec(`UPDATE devices SET revoked = 1 WHERE name = ?`, name)
+	res, err := s.db.Exec(`UPDATE devices SET revoked = 1 WHERE name = ? AND revoked = 0`, name)
 	if err != nil {
 		return err
 	}

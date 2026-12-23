@@ -2,18 +2,12 @@ package server
 
 import (
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/version"
 )
-
-var deviceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
-
-// ValidDeviceName reports whether a device name is acceptable.
-func ValidDeviceName(n string) bool { return deviceName.MatchString(n) }
 
 func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 	if !s.enrollLimit.allow() {
@@ -25,7 +19,7 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	if !ValidDeviceName(req.Name) {
+	if !api.ValidDeviceName(req.Name) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes")
 		return
 	}
@@ -49,6 +43,10 @@ func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	if _, err := pki.CheckCSR([]byte(req.CSRPEM), id.Name); err != nil {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
+		return
+	}
 	// A renewal keeps the device's grant, with any role granted since; the old certificate stays
 	// valid until it expires, so a lost answer does not lock the device out.
 	roles := id.Roles
@@ -60,24 +58,32 @@ func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
 
 // issue signs a certificate. register, when set, records the device first (enrollment).
 func (s *Server) issue(w http.ResponseWriter, name string, roles []api.Role, csr, action string, register func() error) {
-	certPEM, serial, notAfter, err := s.CA.Issue([]byte(csr), name, roles, pki.ClientValidity)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
-		return
-	}
 	if register != nil {
 		if err := register(); err != nil {
 			s.storeError(w, err)
 			return
 		}
 	}
-	if err := s.Store.RecordCert(name, serial, notAfter); err != nil {
+	resp, err := s.sign(name, roles, csr)
+	if err != nil {
 		s.storeError(w, err)
 		return
 	}
 	_ = s.Store.Audit(name, action, name, "roles "+joinRoles(roles))
 	s.deviceChanged(name)
-	writeJSON(w, http.StatusOK, api.EnrollResponse{CertPEM: string(certPEM), CAPEM: string(s.CA.CertPEM), Roles: roles})
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// sign issues a certificate and remembers it, so that it can be revoked. The caller has checked csr.
+func (s *Server) sign(name string, roles []api.Role, csr string) (api.EnrollResponse, error) {
+	certPEM, serial, notAfter, err := s.CA.Issue([]byte(csr), name, roles, pki.ClientValidity)
+	if err != nil {
+		return api.EnrollResponse{}, err
+	}
+	if err := s.Store.RecordCert(name, serial, notAfter); err != nil {
+		return api.EnrollResponse{}, err
+	}
+	return api.EnrollResponse{CertPEM: string(certPEM), CAPEM: string(s.CA.CertPEM), Roles: roles}, nil
 }
 
 func joinRoles(roles []api.Role) string {

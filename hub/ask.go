@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/milhero/private-compute-network/api"
-	"github.com/milhero/private-compute-network/hub/server"
 	"github.com/milhero/private-compute-network/internal/prompt"
 )
 
@@ -67,6 +66,7 @@ var roleDetails = []struct {
 	{api.RoleOperator, "sees and controls devices and jobs, for the desktop app"},
 	{api.RoleObserver, "only looks"},
 	{api.RoleSubmit, "submits jobs of its own projects only"},
+	{api.RoleAdmin, "lets devices in and removes them; for your own computers"},
 }
 
 // pickRole is the role to grant, one the device does not have yet.
@@ -111,7 +111,7 @@ func (r *codeRequest) complete(cmd *cobra.Command, p prompt.Prompter) error {
 	ctx := cmd.Context()
 	var err error
 	if r.Name, err = p.Ask(ctx, prompt.Question{Label: "Device name", Hint: "e.g. laptop", Check: func(s string) error {
-		if !server.ValidDeviceName(s) {
+		if !api.ValidDeviceName(s) {
 			return errors.New("lowercase letters, digits and dashes only")
 		}
 		return nil

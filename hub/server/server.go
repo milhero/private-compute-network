@@ -79,12 +79,20 @@ func (s *Server) Handler() http.Handler {
 	client := []api.Role{api.RoleClient}
 	submit := []api.Role{api.RoleClient, api.RoleSubmit}
 	agent := []api.Role{api.RoleAgent}
+	admin := []api.Role{api.RoleAdmin}
 	// watch may see the network and pause or wake devices: the owner's machines, Home Assistant
 	// and computers with the desktop app.
 	watch := []api.Role{api.RoleClient, api.RoleObserver, api.RoleOperator}
 
 	mux.HandleFunc("POST /v1/enroll", s.enroll)
 	mux.Handle("POST /v1/renew", s.auth(any, s.renew))
+	mux.HandleFunc("POST /v1/join", s.join)
+	mux.Handle("POST /v1/invitations", s.auth(admin, s.invite))
+	mux.Handle("GET /v1/invitations", s.auth(admin, s.listInvitations))
+	mux.Handle("GET /v1/invitations/{id}", s.auth(admin, s.getInvitation))
+	mux.Handle("POST /v1/invitations/{id}/confirm", s.auth(admin, s.confirmInvitation))
+	mux.Handle("DELETE /v1/invitations/{id}", s.auth(admin, s.withdrawInvitation))
+	mux.Handle("DELETE /v1/devices/{name}", s.auth(admin, s.removeDevice))
 	mux.Handle("GET /v1/health", s.auth(any, s.health))
 
 	mux.Handle("GET /v1/devices", s.auth(any, s.listDevices))

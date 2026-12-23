@@ -61,7 +61,7 @@ func TestMissingArguments(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	// Only roles the device lacks are offered.
-	if _, err := pickRole(command("grant <device> <role>"), nil, []string{"mac"}, []api.Role{api.RoleAgent}); err == nil || !strings.HasSuffix(err.Error(), "available: client, operator, observer, submit") {
+	if _, err := pickRole(command("grant <device> <role>"), nil, []string{"mac"}, []api.Role{api.RoleAgent}); err == nil || !strings.HasSuffix(err.Error(), "available: client, operator, observer, submit, admin") {
 		t.Fatalf("%v", err)
 	}
 }

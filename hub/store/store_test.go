@@ -275,14 +275,14 @@ func TestRevokedSerial(t *testing.T) {
 	s, _ := openTest(t)
 	s.RegisterDevice("pc", []api.Role{api.RoleAgent})
 	s.RecordCert("pc", "01ab", time.Now().Add(time.Hour))
-	if s.CertRevoked("01ab") {
+	if certRevoked(s, "01ab") {
 		t.Fatal("fresh cert revoked")
 	}
-	if !s.CertRevoked("ffff") {
+	if !certRevoked(s, "ffff") {
 		t.Fatal("unknown serial accepted")
 	}
 	s.Revoke("pc")
-	if !s.CertRevoked("01ab") {
+	if !certRevoked(s, "01ab") {
 		t.Fatal("revoked cert accepted")
 	}
 }
@@ -329,7 +329,7 @@ func TestGrantFixesProjectsAndTags(t *testing.T) {
 	if err := s.Enroll("vps", g); err != nil {
 		t.Fatal(err)
 	}
-	if !s.CertRevoked("old") {
+	if !certRevoked(s, "old") {
 		t.Fatal("old certificate still valid after re-enrollment")
 	}
 }
@@ -483,4 +483,9 @@ func TestComparisonStaysWithTheJob(t *testing.T) {
 	if a, err := s.Assign(j.ID, "pc", 0, 0, nil); err != nil || a.Comparison != nil {
 		t.Fatalf("assigned without figures: %v %+v", err, a.Comparison)
 	}
+}
+
+func certRevoked(s *Store, serial string) bool {
+	_, err := s.CertRoles(serial)
+	return errors.Is(err, ErrNotFound)
 }

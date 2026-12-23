@@ -37,11 +37,15 @@ func (s *Server) auth(allowed []api.Role, h http.HandlerFunc) http.Handler {
 		}
 		cert := r.TLS.PeerCertificates[0]
 		serial := pki.SerialString(cert.SerialNumber)
-		if s.Store.CertRevoked(serial) {
+		stored, err := s.Store.CertRoles(serial)
+		if err != nil {
 			writeError(w, http.StatusUnauthorized, api.ErrCodeUnauthorized, "certificate revoked or unknown")
 			return
 		}
-		id := Identity{Name: cert.Subject.CommonName, Roles: pki.RolesFromCert(cert), Serial: serial}
+		// A role counts when the certificate and the hub's own list have it: taken away it ends at once,
+		// granted it comes with the next certificate.
+		roles := slices.DeleteFunc(pki.RolesFromCert(cert), func(r api.Role) bool { return !slices.Contains(stored, r) })
+		id := Identity{Name: cert.Subject.CommonName, Roles: roles, Serial: serial}
 		ok := false
 		for _, role := range allowed {
 			if id.Has(role) {

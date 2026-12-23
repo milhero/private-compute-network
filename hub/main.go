@@ -169,7 +169,7 @@ func main() {
 				return err
 			}
 			codeName, codeRoles, codeProjects, codeTags = req.Name, req.Roles, req.Projects, req.Tags
-			if !server.ValidDeviceName(codeName) {
+			if !api.ValidDeviceName(codeName) {
 				return errors.New("--name must be lowercase letters, digits and dashes")
 			}
 			roles, err := parseRoles(codeRoles, codeProjects)
@@ -210,7 +210,7 @@ func main() {
 		},
 	}
 	codeCmd.Flags().StringVar(&codeName, "name", "", "device name")
-	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer, operator, submit (a computer with the desktop app: agent,operator)")
+	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer, operator, submit, admin (a computer with the desktop app: agent,operator)")
 	codeCmd.Flags().StringSliceVar(&codeProjects, "projects", nil, "limit the device to these projects: it submits and runs only their jobs and gets only their secrets")
 	codeCmd.Flags().StringSliceVar(&codeTags, "tags", nil, "tags the hub sets for the device; it cannot drop them (e.g. vps)")
 	codeCmd.Flags().DurationVar(&codeTTL, "ttl", 15*time.Minute, "validity")
@@ -281,9 +281,10 @@ func main() {
 		},
 	}
 
+	var takeBack bool
 	grantCmd := &cobra.Command{
 		Use:   "grant <device> <role>",
-		Short: "Give an enrolled device another role; it arrives with the device's next renewal",
+		Short: "Give an enrolled device another role, or take one away",
 		Args:  upTo(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadConfig(configPath)
@@ -310,6 +311,12 @@ func main() {
 			if err != nil {
 				return err
 			}
+			if takeBack {
+				if len(args) < 2 {
+					return missing(cmd, "the role", strings.Split(joinRoles(have), ",")...)
+				}
+				return takeRole(st, name, api.Role(args[1]))
+			}
 			role, err := pickRole(cmd, ask, args, have)
 			if err != nil {
 				return err
@@ -330,7 +337,9 @@ func main() {
 		},
 	}
 
-	root.AddCommand(initCmd, serveCmd, codeCmd, grantCmd, revokeCmd, devicesCmd, backupCmd(&configPath), restoreCmd(&configPath, home.Data), serviceCmd(&configPath))
+	grantCmd.Flags().BoolVar(&takeBack, "remove", false, "take the role away instead; that counts at once")
+
+	root.AddCommand(initCmd, serveCmd, inviteCmd(&configPath, ask), confirmCmd(&configPath, ask), codeCmd, grantCmd, revokeCmd, devicesCmd, backupCmd(&configPath), restoreCmd(&configPath, home.Data), serviceCmd(&configPath))
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if ask == nil {
 			return cmd.Help()
@@ -473,23 +482,9 @@ func needsServerRenewal(certPEM []byte, hosts []string) bool {
 func parseRoles(list string, projects []string) ([]api.Role, error) {
 	var roles []api.Role
 	for _, r := range strings.Split(list, ",") {
-		switch api.Role(r) {
-		case api.RoleAgent, api.RoleClient, api.RoleObserver, api.RoleOperator, api.RoleSubmit:
-			roles = append(roles, api.Role(r))
-		default:
-			return nil, fmt.Errorf("unknown role %q", r)
-		}
+		roles = append(roles, api.Role(r))
 	}
-	if slices.Contains(roles, api.RoleSubmit) && len(projects) == 0 {
-		return nil, errors.New("the submit role needs --projects")
-	}
-	if slices.Contains(roles, api.RoleClient) && len(projects) > 0 {
-		return nil, errors.New("--projects limits a device, but the client role may do everything; use submit")
-	}
-	if slices.Contains(roles, api.RoleOperator) && len(projects) > 0 {
-		return nil, errors.New("--projects limits a device, but the operator role sees every job")
-	}
-	return roles, nil
+	return roles, server.CheckGrant(roles, projects, nil)
 }
 
 func joinRoles(roles []api.Role) string {
