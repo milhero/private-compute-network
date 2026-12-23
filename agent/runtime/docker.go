@@ -122,7 +122,7 @@ func (d *Docker) PullImage(ctx context.Context, ref string) error {
 // InspectImage takes digests only from the repository the reference names: a reference can also be
 // the ID of any image on the machine.
 func (d *Docker) InspectImage(ctx context.Context, ref string) (Image, error) {
-	out, err := d.out(ctx, "image", "inspect", "--format", "{{.Id}}\n{{join .RepoDigests \"\\n\"}}", ref)
+	out, err := d.out(ctx, "image", "inspect", "--format", "{{.Id}}\n{{range .RepoDigests}}{{println .}}{{end}}", ref)
 	if err != nil {
 		return Image{}, err
 	}
