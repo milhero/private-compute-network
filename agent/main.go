@@ -25,6 +25,7 @@ import (
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/invite"
 	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/prompt"
@@ -41,6 +42,7 @@ func main() {
 	}
 	root.AddCommand(
 		&cobra.Command{Use: "run", Short: "Run the agent (default)", RunE: func(cmd *cobra.Command, args []string) error { return run() }},
+		joinCmd(),
 		enrollCmd(),
 		checkCmd(),
 		&cobra.Command{Use: "version", Short: "Print the version", Run: func(cmd *cobra.Command, args []string) { fmt.Println(version.Version) }},
@@ -56,9 +58,7 @@ func main() {
 
 func enrollCmd() *cobra.Command {
 	var hub, name, code, ca string
-	var tags, dns, probes []string
-	var surfaceProbes bool
-	var pool string
+	var d device
 	cmd := &cobra.Command{
 		Use:   "enroll",
 		Short: "Join the hub with a one-time code from 'pcn-hub code'",
@@ -87,54 +87,162 @@ func enrollCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := id.SaveEnrollment(keyPEM, resp); err != nil {
-				return err
-			}
-			cfg, err := config.LoadAgentFile(p.Config)
-			switch {
-			case errors.Is(err, os.ErrNotExist):
-				cfg = config.AgentDefaults()
-				cfg.Limits.Memory = config.SuggestMemory((&daemon.LoadProbe{Dir: p.Config}).Read().MemTotal)
-			case err != nil:
-				fmt.Fprintln(os.Stderr, "note: existing agent.yml has problems, keeping what could be read:", err)
-			}
-			cfg.Hub, cfg.Name = hub, name
-			if len(tags) > 0 {
-				cfg.Tags = tags
-			}
-			if len(dns) > 0 {
-				cfg.DNS = dns
-			}
-			if len(probes) > 0 {
-				cfg.ProbeTargets = probes
-			}
-			if surfaceProbes {
-				cfg.Probes = true
-			}
-			if pool != "" {
-				cfg.NetworkPool = pool
-			}
-			if err := cfg.Validate(); err != nil {
-				return fmt.Errorf("settings: %w", err)
-			}
-			if err := config.SaveAgent(p.Config, cfg); err != nil {
-				return err
-			}
-			fmt.Printf("enrolled %q with roles %v\njobs may use %g CPUs and %s of memory\nsettings: %s\n", name, resp.Roles,
-				cfg.Limits.CPUs, cfg.Limits.Memory, filepath.Join(p.Config, "agent.yml"))
-			return nil
+			return d.save(id, keyPEM, resp)
 		},
 	}
 	cmd.Flags().StringVar(&hub, "hub", "", "hub URL, e.g. https://10.86.0.1:7443")
 	cmd.Flags().StringVar(&name, "name", "", "device name")
 	cmd.Flags().StringVar(&code, "code", "", "one-time code")
 	cmd.Flags().StringVar(&ca, "ca", "", "hub CA fingerprint (sha256:...)")
-	cmd.Flags().StringSliceVar(&tags, "tag", nil, "device tags: vps, away")
-	cmd.Flags().StringSliceVar(&dns, "dns", nil, "public resolvers for job containers, when this device's own resolver is on a private network")
-	cmd.Flags().StringSliceVar(&probes, "probe-target", nil, "host:port on the home network that jobs must not reach (checked regularly)")
-	cmd.Flags().StringVar(&pool, "pool", "", "address range for job networks; must match the --pool given to the installer")
-	cmd.Flags().BoolVar(&surfaceProbes, "surface-probes", false, "let the hub check open ports of public addresses from here, for the attack surface report (only for a device outside the home network)")
+	d.flags(cmd)
 	return cmd
+}
+
+func joinCmd() *cobra.Command {
+	var d device
+	j := invite.Joining{Agent: true}
+	cmd := &cobra.Command{
+		Use:   "join <code>",
+		Short: "Join a network with a code from pcn invite, to run its jobs",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p, err := paths.ForOS()
+			if err != nil {
+				return err
+			}
+			if goruntime.GOOS == "linux" && p.Config != paths.SystemConfig && serviceInstalled() {
+				return errors.New("the agent runs as the user pcn here; join with: sudo -u pcn pcn-agent join CODE")
+			}
+			id := config.Identity{Dir: p.Config, Role: "agent"}
+			if id.Exists() {
+				return fmt.Errorf("this device is already in a network (%s exists); remove that file first to join another", id.CertPath())
+			}
+			// What cannot work should show before the code is used up.
+			if err := writable(p.Config); err != nil {
+				return err
+			}
+			if _, err := d.settings(p.Config, "https://hub", "device"); err != nil {
+				return err
+			}
+			if len(args) > 0 {
+				j.Code = args[0]
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+			done, err := j.Join(ctx, os.Stdout, prompt.Terminal(os.Stdin, os.Stderr))
+			if err != nil {
+				return err
+			}
+			id.Hub, id.Name = done.Hub, done.Name
+			if err := d.save(id, done.KeyPEM, done.Response); err != nil {
+				return err
+			}
+			fmt.Println("start it with:", startCommand())
+			return nil
+		},
+	}
+	j.Flags(cmd)
+	d.flags(cmd)
+	return cmd
+}
+
+// writable makes sure that the identity can be saved in dir.
+func writable(dir string) error {
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		var f *os.File
+		if f, err = os.CreateTemp(dir, ".join-*"); err == nil {
+			f.Close()
+			return os.Remove(f.Name())
+		}
+	}
+	return fmt.Errorf("cannot save the settings: %w", err)
+}
+
+// startCommand starts the agent the way it is installed here.
+func startCommand() string {
+	switch {
+	case !serviceInstalled():
+		return "pcn-agent run"
+	case goruntime.GOOS == "darwin":
+		return "launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pcn.agent.plist"
+	}
+	return "sudo systemctl start pcn-agent"
+}
+
+// serviceInstalled reports whether the installer has set the agent up as a service.
+func serviceInstalled() bool {
+	file := "/etc/systemd/system/pcn-agent.service"
+	if goruntime.GOOS == "darwin" {
+		home, _ := os.UserHomeDir()
+		file = filepath.Join(home, "Library", "LaunchAgents", "pcn.agent.plist")
+	}
+	_, err := os.Stat(file)
+	return err == nil
+}
+
+// device is what the person setting a device up says about it.
+type device struct {
+	tags, dns, probes []string
+	surfaceProbes     bool
+	pool              string
+}
+
+func (d *device) flags(cmd *cobra.Command) {
+	cmd.Flags().StringSliceVar(&d.tags, "tag", nil, "device tags: vps, away")
+	cmd.Flags().StringSliceVar(&d.dns, "dns", nil, "public resolvers for job containers, when this device's own resolver is on a private network")
+	cmd.Flags().StringSliceVar(&d.probes, "probe-target", nil, "host:port on the home network that jobs must not reach (checked regularly)")
+	cmd.Flags().StringVar(&d.pool, "pool", "", "address range for job networks; must match the --pool given to the installer")
+	cmd.Flags().BoolVar(&d.surfaceProbes, "surface-probes", false, "let the hub check open ports of public addresses from here, for the attack surface report (only for a device outside the home network)")
+}
+
+// settings are the agent.yml this device had before, or defaults, with the flags on top.
+func (d device) settings(dir, hub, name string) (config.Agent, error) {
+	cfg, err := config.LoadAgentFile(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		cfg = config.AgentDefaults()
+		cfg.Limits.Memory = config.SuggestMemory((&daemon.LoadProbe{Dir: dir}).Read().MemTotal)
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "note: existing agent.yml has problems, keeping what could be read:", err)
+	}
+	cfg.Hub, cfg.Name = hub, name
+	if len(d.tags) > 0 {
+		cfg.Tags = d.tags
+	}
+	if len(d.dns) > 0 {
+		cfg.DNS = d.dns
+	}
+	if len(d.probes) > 0 {
+		cfg.ProbeTargets = d.probes
+	}
+	if d.surfaceProbes {
+		cfg.Probes = true
+	}
+	if d.pool != "" {
+		cfg.NetworkPool = d.pool
+	}
+	if err := cfg.Validate(); err != nil {
+		return cfg, fmt.Errorf("settings: %w", err)
+	}
+	return cfg, nil
+}
+
+// save writes the new identity and the settings.
+func (d device) save(id config.Identity, keyPEM []byte, resp api.EnrollResponse) error {
+	if err := id.SaveEnrollment(keyPEM, resp); err != nil {
+		return err
+	}
+	cfg, err := d.settings(id.Dir, id.Hub, id.Name)
+	if err != nil {
+		return err
+	}
+	if err := config.SaveAgent(id.Dir, cfg); err != nil {
+		return err
+	}
+	fmt.Printf("enrolled %q with roles %v\njobs may use %g CPUs and %s of memory\nsettings: %s\n", id.Name, resp.Roles,
+		cfg.Limits.CPUs, cfg.Limits.Memory, filepath.Join(id.Dir, "agent.yml"))
+	return nil
 }
 
 type setup struct {

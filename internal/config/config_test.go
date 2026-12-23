@@ -62,7 +62,7 @@ func TestAgentValidation(t *testing.T) {
 }
 
 func TestClientIdentityMissing(t *testing.T) {
-	if _, err := ClientIdentity(t.TempDir()); err == nil || !strings.Contains(err.Error(), "pcn enroll") {
+	if _, err := ClientIdentity(t.TempDir()); err == nil || !strings.Contains(err.Error(), "pcn join") {
 		t.Fatalf("err %v", err)
 	}
 }

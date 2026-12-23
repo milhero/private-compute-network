@@ -115,6 +115,12 @@ func (a *Agent) localHandler(token string) http.Handler {
 		"PUT /v1/devices/{name}/wake",
 		"PUT /v1/devices/{name}/appearance",
 		"POST /v1/jobs/{id}/cancel",
+		"POST /v1/invitations",
+		"GET /v1/invitations",
+		"GET /v1/invitations/{id}",
+		"POST /v1/invitations/{id}/confirm",
+		"DELETE /v1/invitations/{id}",
+		"DELETE /v1/devices/{name}",
 	} {
 		mux.HandleFunc(route, a.forward)
 	}

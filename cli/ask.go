@@ -93,6 +93,41 @@ func (a *App) pickDevice(cmd *cobra.Command, c *client.Client, args []string, ti
 	return devices[i], true, nil
 }
 
+// pickMember is one of the other devices, also those that only send jobs, confirmed once more.
+func (a *App) pickMember(cmd *cobra.Command, c *client.Client) (string, error) {
+	devices, err := c.Devices(cmd.Context())
+	if err != nil {
+		return "", err
+	}
+	self, err := a.identity()
+	if err != nil {
+		return "", err
+	}
+	var options []prompt.Option
+	for _, d := range devices {
+		if d.Name == self.Name {
+			continue
+		}
+		detail := "sends jobs"
+		if hasRole(d.Roles, api.RoleAgent) {
+			detail = deviceStatus(d)
+		}
+		options = append(options, prompt.Option{Value: d.Name, Detail: detail})
+	}
+	if len(options) == 0 {
+		return "", nothingError("this is the only device")
+	}
+	name, err := a.choose(cmd, "the device", "Remove which device?", options)
+	if err != nil {
+		return "", err
+	}
+	yes, err := a.confirm(cmd.Context(), "Remove "+name+"? It needs a new invitation to come back.", "Remove it", "Leave it")
+	if err == nil && !yes {
+		err = prompt.ErrCanceled
+	}
+	return name, err
+}
+
 // pickJob is the job with the given ID, or one picked from the recent jobs; open leaves only
 // those that still run or wait.
 func (a *App) pickJob(cmd *cobra.Command, c *client.Client, args []string, title string, open bool) (j api.Job, picked bool, err error) {

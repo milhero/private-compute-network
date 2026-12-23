@@ -84,7 +84,7 @@ func ClientIdentity(dir string) (Identity, error) {
 			return a, nil
 		}
 	}
-	return Identity{}, errors.New("this device is not enrolled; run: pcn enroll --hub URL --name NAME --code CODE --ca FINGERPRINT")
+	return Identity{}, errors.New("this device is in no network yet; make a code with pcn invite on one that is, then run pcn join here")
 }
 
 // SaveClient writes client.yml.

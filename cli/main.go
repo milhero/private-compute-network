@@ -109,7 +109,7 @@ func (a *App) root() *cobra.Command {
 	root.SetErr(a.Err)
 	root.SetIn(a.In)
 	root.AddCommand(
-		a.enrollCmd(), a.runCmd(), a.estimateCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
+		a.inviteCmd(), a.confirmCmd(), a.joinCmd(), a.removeCmd(), a.enrollCmd(), a.runCmd(), a.estimateCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
 		a.pauseCmd(), a.wakeCmd(), a.sensorsCmd(), a.verifyCmd(), a.surfaceCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
 	)
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
