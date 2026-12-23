@@ -1,85 +1,135 @@
 # Private Compute Network
 
-A private compute pool for test suites, builds and video renders. Jobs are queued on a small hub at home and run on whichever owned device will finish them first, each in a fresh, isolated container that is removed afterwards.
+Run tests, builds and renders on the computers you already own.
 
+```sh
+pcn run test --wait
 ```
-pcn run e2e --wait
-```
 
-sends the current project to the hub, splits the suite over the free devices if `.pcn.yml` allows it, streams the logs and writes the results back into the working copy. When the hub is away, the job runs where it was started.
+packs the project you are in, runs the job in a fresh container on whichever of your computers finishes it
+first, shows its log as it is written and brings the results back into the folder. So the suite that keeps
+your laptop busy for ten minutes runs on the PC in the next room instead.
 
-- **pcn-hub**: queue, scheduler with forecasts, certificate authority, API, wake-on-LAN
-- **pcn-agent**: runs jobs on Linux, WSL2 and macOS, kept away from the home network
-- **pcn**: CLI, terminal UI, pages in the browser and MCP server for coding agents
-- **Apps**: macOS menu bar, Windows tray, Home Assistant integration
-
-## What it looks like
-
-`pcn top` in a terminal:
-
-![pcn top with three devices, three running and two queued jobs](docs/images/top.svg)
-
-`pcn ui` in the browser, on every system ([docs/browser.md](docs/browser.md)):
+Two computers are enough, for example two laptops. There is no server to rent, no account to make and no port
+to open.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-dark.png">
   <img src="docs/images/ui-light.png" alt="The overview of pcn ui with running jobs, compute time by hour and the jobs of the day">
 </picture>
 
-`pcn demo` opens the same pages with a made-up network, for a look around before there is a second computer.
+## Getting started
 
-The menu bar app on a Mac:
+1. Install pcn on both computers.
 
-<img src="apps/macos/docs/screenshot.png" alt="The menu bar window with devices, running jobs and the queue" width="406">
+   | | |
+   |---|---|
+   | Mac | [Private-Compute-Network.dmg](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network.dmg), with a menu bar app |
+   | Windows | [Private-Compute-Network-Setup.exe](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network-Setup.exe), with a tray app |
+   | Linux, or a Mac without the app | `curl -fsSL https://raw.githubusercontent.com/milhero/private-compute-network/main/install.sh \| sh` |
 
-Home Assistant gets one device per machine with its state and current job, a pause switch and a wake button, plus the hub's queue, the attack surface report and events for automations ([docs/home-assistant.md](docs/home-assistant.md)).
+   Packages for Debian, Ubuntu and Fedora and the other downloads are in [Setup](docs/setup.md).
+2. On the first one, run `pcn setup` or click *Set up…* in the app. It makes the network and runs a small
+   first job.
+3. `pcn invite` shows a code. On the second one, run `pcn setup CODE` and type the number it shows on the
+   first.
+4. In a project of yours, `pcn init` writes a `.pcn.yml` with a job for the tests and one for the build. Then
+   `pcn run test --wait`.
+
+A computer that runs jobs needs Docker on Linux, WSL on Windows (`pcn setup` installs it) or
+[Apple container](https://github.com/apple/container) on a Mac with Apple silicon and macOS 26. One that only
+sends them needs nothing.
+
+To look around first, `pcn demo` opens the pages above with a network that is made up.
+
+## A job
+
+```yaml
+version: 1
+jobs:
+  test:
+    image: node:22
+    run: |
+      npm ci
+      npm test
+    cache: [npm]
+  e2e:
+    toolbox: browser
+    run: |
+      npm ci
+      npx playwright test --shard=$PCN_SHARD/$PCN_SHARDS
+    shards: 4
+    services:
+      db:
+        image: postgres:18
+        env: {POSTGRES_PASSWORD: test}
+        ready: pg_isready
+```
+
+`pcn init` knows Node.js, Python, Go, Rust, Java and .NET. All keys are in [Project file](docs/project-file.md).
+
+## What it does
+
+- **Picks the computer.** pcn learns how long each job takes on each device, and counts in what is running
+  there and how much two jobs slow each other down. `pcn estimate test` shows the numbers.
+- **Splits a suite.** With `shards: 4` four parts run at the same time, on one computer or on several.
+- **Keeps jobs apart.** Each gets a container of its own that is deleted afterwards. It reaches the internet,
+  but neither your home network nor the computer it runs on, and every device tests that before it takes
+  jobs.
+- **Leaves you your computer.** A laptop takes no jobs on battery and a PC none while a game runs. Each stays
+  within the limits you set, and a click pauses it.
+- **Goes on without the network.** Away from home, `pcn run --wait` runs the job on the machine you are on.
+- **Wakes a PC** that sleeps, and shuts it down again if nobody uses it.
+- **Signs results**, so that a server can check what it deploys.
+
+It has an app for the [Mac](apps/macos/README.md) and for [Windows](apps/windows/README.md),
+`pcn ui` [in the browser](docs/browser.md) on every system, `pcn top` in the terminal, and an integration for
+[Home Assistant](docs/home-assistant.md). Editors, Git hooks, scripts and coding agents (over MCP) are in
+[Integrations](docs/integrations.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+    you["pcn run<br/>on your laptop"] -- "files, job" --> hub["Hub<br/>on one of the computers"]
+    hub --> a["Agent on the PC"]
+    hub --> b["Agent on the other laptop"]
+    a & b -- "log, results" --> hub
+    hub -- "signed" --> you
+```
+
+The hub keeps the queue and decides where a job runs. It is a small program on one of your computers, or on a
+machine that is always on if you have one. The agents run the jobs. They find the hub by themselves on the
+local network, and every connection uses certificates that only your hub issues.
+[Architecture](docs/architecture.md) has the details.
+
+## When something else fits better
+
+- Only compiling C, C++ or Rust: [sccache](https://github.com/mozilla/sccache) or
+  [distcc](https://github.com/distcc/distcc) share the work file by file.
+- A build in Bazel or Buck2: remote execution knows its steps, pcn only knows the whole job.
+- Code from people you do not trust: use a hosted CI. Containers share the kernel of the computer they run
+  on.
+- Services that keep running: [Nomad](https://github.com/hashicorp/nomad) or Kubernetes. A pcn job ends.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md): components, network, jobs, isolation
-- [Setup](docs/setup.md): hub, server, Mac, PC, Home Assistant
-- [Project file](docs/project-file.md): `.pcn.yml`, jobs, parts, services
-- [In the browser](docs/browser.md): `pcn ui` and `pcn demo`
-- [Configuration](docs/configuration.md): `agent.yml` and `hub.yml`
-- [Power](docs/power.md): waking the PC, shutting it down, presence
-- [Signing](docs/signing.md): signed results and `pcn verify`
-- [Attack surface](docs/surface.md): open ports at home and on the server
-- [Failures](docs/failures.md): what happens when a part goes away
-- [Integrations](docs/integrations.md): editors, Git, scripts, coding agents
-- [API](docs/api.md): the hub's HTTP API
-- [Releasing](docs/releasing.md): what a tag builds, signing, package managers
+[Setup](docs/setup.md) ·
+[Project file](docs/project-file.md) ·
+[Terminal](docs/terminal.md) ·
+[Browser](docs/browser.md) ·
+[Integrations](docs/integrations.md) ·
+[Home Assistant](docs/home-assistant.md) ·
+[Configuration](docs/configuration.md) ·
+[Waking and sharing a PC](docs/power.md) ·
+[Signed results](docs/signing.md) ·
+[Open ports](docs/surface.md) ·
+[When something fails](docs/failures.md) ·
+[Architecture](docs/architecture.md) ·
+[API](docs/api.md)
 
-## Repository layout
-
-```
-api/            wire types of the v1 API and the .pcn.yml format
-hub/            pcn-hub
-agent/          pcn-agent
-cli/            pcn (CLI, MCP server, terminal UI)
-internal/       shared packages (pki, snapshot, redaction, paths, client)
-images/         toolbox images
-deploy/         installation per device
-apps/           native desktop apps
-custom_components/pcn/
-                Home Assistant integration
-docs/           documentation and plans
-schema/         JSON schema of .pcn.yml for editors
-```
-
-## Development
-
-```
-make test
-make build
-```
-
-The picture of `pcn top` is drawn from demo data:
-
-```
-PCN_TOP_SVG=$PWD/docs/images/top.svg go test ./cli -run TestTopPicture
-```
-
-More in [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md).
+Bug reports, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Please report
+security problems [in private](SECURITY.md).
 
 ## License
 

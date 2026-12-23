@@ -29,6 +29,6 @@ network.
 - Whoever controls the hub controls the network: it issues the certificates and keeps the secrets.
 - Containers share the kernel of the device on Linux and in WSL. Do not send jobs you do not trust.
 - Someone who knows an invitation code while it is valid, and answers in place of the hub, can pull the
-  new device into a network of their own ([setup](docs/setup.md#adding-devices)).
+  new device into a network of their own ([setup](docs/setup.md#2-adding-devices)).
 
 How it works: [architecture](docs/architecture.md), [signing](docs/signing.md).

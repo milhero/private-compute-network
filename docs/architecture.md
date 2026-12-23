@@ -17,22 +17,29 @@ The hub never runs jobs itself.
 
 ## Network
 
+The smallest network is two computers. One of them runs the hub next to its agent:
+
 ```
-                Internet
-  server ─────────────────────────── laptop (remote, existing home VPN)
-  pcn-agent (capped), pcn                pcn-agent, Mac app, pcn
-       │  WireGuard tunnel opened              │
-       │  from home to the server              │
-  ─────┼──────────────── home network ─────────┼─────────
-       │                                       │
-  pcn-hub ◄────────────────────────────────────┘
-     ▲  ▲
-     │  └── Home Assistant
-     └───── desktop PC: pcn-agent (service), tray app, woken by the hub
+  first computer                      second computer
+  pcn-hub, pcn-agent, pcn  ◄────────  pcn-agent, pcn
 ```
 
-- The hub dials a dedicated WireGuard tunnel to the server. Through it the server reaches only the hub API port; nothing is routed into the home network. No port is opened at home.
-- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#adding-devices)). Certificates renew automatically and can be revoked.
+- The hub has a name on the local network, `pcn-<id>.local`, and the devices look it up over multicast DNS each time they connect. So it may move to another address, or another Wi-Fi.
+- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#2-adding-devices)). Certificates renew automatically and can be revoked.
+
+A hub on a machine that is always on, and a rented server as one more device, look like this:
+
+```
+  rented server: pcn-agent (capped), pcn
+       │
+       │  WireGuard tunnel, opened by the hub
+       │
+  ─────┼──────────────── home network ────────────────
+       │
+    pcn-hub ◄───── laptop, desktop PC (woken by the hub), Home Assistant
+```
+
+- Through the tunnel the server reaches only the port of the hub's API; nothing is routed into the home network, and no port is opened at home.
 
 ## Jobs side by side
 
@@ -138,16 +145,35 @@ Lifecycle:
 | System | Location |
 |---|---|
 | macOS | `~/Library/Application Support/Private Compute Network/` |
-| Windows | `C:\ProgramData\Private Compute Network\` |
-| Linux | config `/etc/pcn/`, data `/var/lib/pcn/` |
+| Windows | `%LOCALAPPDATA%\Private Compute Network\`; the agent's are in the WSL distribution, as on Linux |
+| Linux | `/etc/pcn/` and `/var/lib/pcn/` for the agent, `~/.config/pcn/` and `~/.local/share/pcn/` for you and a hub of your own |
 
 Inside: `config` (device config, certificate), `cache` (bounded, LRU), `jobs` (only while a job runs), `logs` (rotated). Toolbox images live in the container runtime's own storage. `pcn doctor` shows what is where and how much space it takes.
 
-## Roadmap
+## What a job costs on top
 
-1. Core: hub, Linux agent, CLI, MCP, toolboxes `base` and `node`, tunnel, first real project.
-2. macOS agent (Apple container) and menu bar app.
-3. Learning forecast, `pcn estimate`, terminal UI, further projects, jobs split into parts.
-4. Home Assistant integration, wake-on-LAN and shutdown, game and GPU lock on the PC.
-5. Windows app, video jobs (NVENC), signed production artifacts, attack surface report.
-6. Hardening: failure tests, long-run cleanup checks, documentation.
+Measured on a home network with a desktop PC, a MacBook and a rented server:
+
+| | |
+|---|---|
+| Queue | about 0.2 s when a device is free |
+| Files | 0.06 s for 0.5 MB, 0.9 s for 19 MB within the home network |
+| Container | about 0.1 s with Docker, 1.1 s with Apple container, where a virtual machine starts |
+
+So a job of a few seconds is not worth sending away, and one of a few minutes is. `pcn estimate <job>` shows
+the forecast without running it.
+
+## Where to look for holes
+
+For a security review, these are the promises to break:
+
+- A job reaches nothing at home: not the router, the hub, other devices or the one it runs on, over IPv4, IPv6 or DNS.
+- It reaches no other job, none of its services and files, and nothing of it is left when it ends.
+- A certificate allows what its roles say, and nobody gets one without a person who lets them in.
+- A server on the tunnel, taken over completely, reaches the hub's API and nothing else at home.
+- A secret does not show up in a log, a result, a cache or another job.
+- A result that somebody changed after the hub signed it does not pass `pcn verify`.
+
+Running devices can be compared with this repository through `nft list ruleset`, on a Mac `sudo pfctl -a com.apple/pcn -sr`, and
+`pcn surface`. A certificate with the role `submit` is enough to try all this from inside of a job. [SECURITY.md](../SECURITY.md)
+says where to report what you find.

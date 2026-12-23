@@ -42,7 +42,7 @@ Assistant configuration by any means (Samba, File editor) and restart.
 
 ## Joining the network
 
-Home Assistant joins like any device, with a code and a number ([setup.md](setup.md#adding-devices)):
+Home Assistant joins like any device, with a code and a number ([setup.md](setup.md#2-adding-devices)):
 
 1. Make an invitation for Home Assistant: `pcn invite` on a computer that may manage devices,
    `pcn-hub invite` on the hub, or Settings, Network, Manage devices in the desktop apps. It shows a code.

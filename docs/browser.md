@@ -46,4 +46,4 @@ Only you, on this computer:
 - Everything is part of `pcn`. The pages load nothing from the internet, and the browser is told to
   refuse it.
 - The hub decides what is allowed, as it does for every other command: `pcn ui` uses the certificate of
-  this computer. Adding and removing devices needs the role `admin` ([setup](setup.md#adding-devices)).
+  this computer. Adding and removing devices needs the role `admin` ([setup](setup.md#2-adding-devices)).
