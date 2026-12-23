@@ -561,6 +561,7 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 		log.Warn("could not start job", "err", err)
 		return
 	}
+	l.Job.Attempt++ // the hub counts it since the start
 	log.Info("job started", "attempt", l.Job.Attempt)
 	ship := newShipper(a.Client, id, gen, log, cancel)
 

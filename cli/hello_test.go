@@ -33,7 +33,7 @@ func TestHello(t *testing.T) {
 	if code := app.call("hello", "box"); code != 0 {
 		t.Fatalf("%d %s", code, app.err)
 	}
-	if out := app.out.String(); !strings.Contains(out, "Hello from a container\n") || !strings.Contains(out, "box works.") {
+	if out := app.out.String(); !strings.Contains(out, "(attempt 1)\n") || !strings.Contains(out, "Hello from a container\n") || !strings.Contains(out, "box works.") {
 		t.Fatal(out)
 	}
 	for device, why := range map[string]string{"laptop": "only sends jobs", "nobody": "no device"} {
