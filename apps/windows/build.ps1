@@ -102,10 +102,13 @@ if ($running) {
     $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 }
 
+# What the installer put there beside the app: the programs, which the hub and the agent run, and its uninstaller.
+$kept = 'bin', 'unins000.exe', 'unins000.dat'
 # Windows releases the files of a stopped process a moment after it has exited.
 for ($try = 1; Test-Path $target; $try++) {
     try {
-        Remove-Item $target -Recurse -Force -ErrorAction Stop
+        Get-ChildItem $target -Force | Where-Object Name -notin $kept | Remove-Item -Recurse -Force -ErrorAction Stop
+        break
     } catch {
         if ($try -ge 10) { throw }
         Start-Sleep -Milliseconds 500

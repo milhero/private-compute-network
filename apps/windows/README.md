@@ -72,7 +72,8 @@ computing, paused, not taking jobs (for example while a game runs), hub
 unreachable, or agent not running. It comes in a light and a dark variant and
 follows the taskbar colour; while computing it uses the accent colour. Hovering
 shows the state as text. A left click opens the window; the right-click menu
-has Open, Pause this PC (now or after the job) or Resume, and Quit.
+has Open, Pause this PC (now or after the job) or Resume, and Quit. While this
+PC is in no network, *Set up…* takes the place of Pause.
 
 ### In the background
 
@@ -90,9 +91,12 @@ has Open, Pause this PC (now or after the job) or Resume, and Quit.
 - **Notifications**: Windows notifications for jobs that finish (quietly) or
   fail (with a sound), as chosen in the settings. Clicking one opens the
   window.
-- **Quiet failures**: a missing setup, a stopped agent or an unreachable hub
-  each show a calm line in plain words with a button to try again. The app
-  keeps trying in the background and recovers by itself.
+- **Setting up**: while this PC is in no network, *Set up…* in the overview and
+  in the tray menu opens a terminal with `pcn setup`. That takes the programs
+  the installer puts next to the app.
+- **When something is missing**, a stopped agent or an unreachable hub, the app
+  says so in one line with a button to try again. It keeps trying in the
+  background and recovers by itself.
 - **One copy**: starting the app again opens the window of the copy that
   already runs. A copy started with another `PCN_CONFIG_DIR` (see below) is a
   copy of its own, which helps when trying the app against a test agent.
@@ -138,6 +142,22 @@ cd apps\windows
 | `-Output` | `apps\windows\publish\<runtime>` |
 | `-SkipTests` | off |
 | `-Install` | off |
+
+### The installer
+
+`installer.iss` packs a published app and the programs for the command line with
+[Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or later. From the
+repository root `make build` makes the programs, on any system; then on the PC:
+
+```powershell
+ISCC /DVersion=1.2.3 /DArch=x64 /DApp=publish\win-x64 /DPrograms=..\..\dist\windows-amd64 installer.iss
+```
+
+It installs for the current user, to the folder `build.ps1 -Install` uses, with
+the programs in `bin`, and adds that to the user's `PATH`. An update leaves
+running programs alone and starts the hub and the agent again.
+`tests/setup/installer.ps1` tries installing, updating and removing on a
+throwaway PC.
 
 If PowerShell refuses to run the script, allow it for this window only:
 `Set-ExecutionPolicy -Scope Process Bypass`.
@@ -223,7 +243,7 @@ How it reacts when something is missing:
 
 | Situation | What the window shows |
 |---|---|
-| No `local-api.json` | "No agent found" |
+| No `local-api.json` | "Not set up", with *Set up…* when the programs are next to the app; "Only sends jobs" when this PC is in the network without an agent |
 | Agent not answering | "Agent not running"; pages say the agent on this PC is not answering |
 | Token refused, also after reading the file again | "Access denied" |
 | `/v1/local/status` reports `hub_reachable: false`, or a forwarded route answers `502 hub_unreachable` | "Hub unreachable" at the bottom of the sidebar; pages show what this PC knows and say that the hub cannot be reached |
