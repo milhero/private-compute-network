@@ -1,0 +1,35 @@
+name: apps
+
+on:
+  push:
+    branches: [shared-core]
+    paths: ["apps/**", .github/workflows/apps.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift test
+        working-directory: apps/macos
+      - run: ./build.sh
+        working-directory: apps/macos
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Runs the tests, then publishes the app.
+      - run: ./build.ps1
+        shell: pwsh
+        working-directory: apps/windows
