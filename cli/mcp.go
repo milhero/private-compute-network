@@ -30,7 +30,7 @@ const mcpInstructions = `pcn (Private Compute Network) runs tests, builds and vi
 
 When to use it:
 - A project with a .pcn.yml at its repository root declares its jobs there. Run full test suites, builds and renders with pcn_run (wait: true returns the exit code and the end of the log) instead of on this machine. Single quick tests while editing may still run locally.
-- A job lists under replaces the commands it stands for. When you start one of them on this machine and another device would be about as fast, a hook holds the command back and names the job: run that job then. A command held back has not run at all.
+- A job lists under replaces the commands it stands for: run the job, not them. In Claude Code a hook holds such a command back when another device would be about as fast, and names the job: run that job then. A command held back has not run at all.
 - pcn_estimate shows where a job would run and how long it takes. pcn_devices shows which machines are online and busy.
 - Exit codes are the job's own; 124 means timeout, 125 a pcn problem, 130 cancelled. Files listed under outputs in .pcn.yml come back into the project folder, also after a failure.
 - If the user has a server (tagged vps), deploy steps that need its credentials stay there (locality: vps-only); builds can run anywhere, and the hub signs their results.
@@ -91,22 +91,22 @@ func (a *App) mcpCmd() *cobra.Command {
 			return a.mcpServer().Run(cmd.Context(), &mcp.StdioTransport{})
 		},
 	}
-	cmd.AddCommand(a.mcpInstallCmd(), a.mcpHookCmd())
+	cmd.AddCommand(a.mcpInstallCmd(), a.mcpUninstallCmd(), a.mcpHookCmd())
 	return cmd
 }
 
-const mcpExplained = `pcn mcp is not meant to be started by hand: a coding agent such as Claude Code starts it in the
-background and talks to it, so nothing appears here.
+const mcpExplained = `pcn mcp is not meant to be started by hand: a coding agent starts it in the background and talks to
+it, so nothing appears here.
 `
 
 func (a *App) explainMCP(cmd *cobra.Command) error {
 	fmt.Fprint(a.Err, mcpExplained)
 	if a.Prompt == nil {
-		return errors.New("run pcn mcp install to register it with Claude Code")
+		return errors.New("run pcn mcp install to set it up in the coding agents on this computer")
 	}
 	fmt.Fprintln(a.Err)
 	v, err := a.Prompt.Choose(cmd.Context(), "What do you want to do?", []prompt.Option{
-		{Value: "install", Label: "Register it with Claude Code", Detail: "pcn mcp install; safe to repeat"},
+		{Value: "install", Label: "Set it up in the coding agents on this computer", Detail: "pcn mcp install; safe to repeat"},
 		{Value: "top", Label: "Watch devices and jobs instead", Detail: "pcn top"},
 		{Value: "leave", Label: "Nothing, back to the command line"},
 	})

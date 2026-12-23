@@ -300,6 +300,13 @@ func TestInstallKeepsOtherSettings(t *testing.T) {
 	if z, h, a := strings.Index(s, `"z"`), strings.Index(s, `"hooks"`), strings.Index(s, `"a"`); !(z < h && h < a) || strings.Index(s, `"y"`) > strings.Index(s, `"b"`) {
 		t.Fatalf("order changed:\n%s", s)
 	}
+	if err := removeClaudeHook(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(path)
+	if s := string(b); strings.Contains(s, "mcp hook") || strings.Contains(s, "PostToolUse") || !strings.Contains(s, "mine ") || !strings.Contains(s, "Stop") {
+		t.Fatalf("settings after removing the hook:\n%s", s)
+	}
 	os.WriteFile(path, []byte("{ // comment\n}"), 0o644)
 	if err := writeClaudeHook(path, "/usr/local/bin/pcn"); err == nil {
 		t.Fatal("rewrote a file it cannot read")

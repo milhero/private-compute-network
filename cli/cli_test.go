@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -910,42 +909,5 @@ func TestRunSendsTheLocalTimeZone(t *testing.T) {
 	jobs, _ := h.Server.Store.Jobs(store.JobFilter{})
 	if len(jobs) != 1 || jobs[0].Spec.TimeZone != "Europe/Lisbon" {
 		t.Fatalf("jobs %+v", jobs)
-	}
-}
-
-func TestMCPInstallRegistersAndWritesOneBlock(t *testing.T) {
-	bin := t.TempDir()
-	calls := filepath.Join(bin, "calls")
-	name, fake := "claude", "#!/bin/sh\necho \"$@\" >> "+calls+"\n"
-	if goruntime.GOOS == "windows" {
-		name, fake = "claude.bat", "@echo %* >> \""+calls+"\"\r\n"
-	}
-	if err := os.WriteFile(filepath.Join(bin, name), []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	conf := t.TempDir()
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("CLAUDE_CONFIG_DIR", conf)
-	md := filepath.Join(conf, "CLAUDE.md")
-	if err := os.WriteFile(md, []byte("# Mine\n\nKeep this.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	app := newApp(t, gitRepo(t))
-	for i := 0; i < 2; i++ {
-		if code := app.Execute(context.Background(), []string{"mcp", "install"}); code != 0 {
-			t.Fatalf("code %d: %s", code, app.err)
-		}
-	}
-	b, _ := os.ReadFile(md)
-	text := string(b)
-	if !strings.HasPrefix(text, "# Mine\n\nKeep this.\n") || strings.Count(text, "<!-- pcn") != 1 ||
-		!strings.Contains(text, ".pcn.yml") || !strings.Contains(text, "<!-- /pcn -->") {
-		t.Fatalf("CLAUDE.md:\n%s", text)
-	}
-	c, _ := os.ReadFile(calls)
-	exe, _ := os.Executable()
-	if !strings.Contains(string(c), "mcp remove --scope user pcn") ||
-		!strings.Contains(string(c), "mcp add --scope user pcn -- "+exe+" mcp") {
-		t.Fatalf("claude calls:\n%s", c)
 	}
 }

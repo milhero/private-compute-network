@@ -45,7 +45,7 @@ Home Assistant gets one device per machine with its state and current job, a pau
 - [Signing](docs/signing.md): signed results and `pcn verify`
 - [Attack surface](docs/surface.md): open ports at home and on the server
 - [Failures](docs/failures.md): what happens when a part goes away
-- [Coding agents](docs/coding-agents.md): `pcn mcp` and the JSON output
+- [Integrations](docs/integrations.md): editors, Git, scripts, coding agents
 - [API](docs/api.md): the hub's HTTP API
 
 ## Repository layout

@@ -117,7 +117,7 @@ update".
 ## Commands a job stands for
 
 `replaces` lists the commands that do on this machine what the job does on the network. A coding agent
-that starts one of them is pointed to the job instead ([coding-agents.md](coding-agents.md)). List a
+that starts one of them is pointed to the job instead ([integrations.md](integrations.md)). List a
 command only when the job tests or builds exactly the same: a job for the whole project must not
 stand for the suite of one package.
 
@@ -229,7 +229,7 @@ Scripts that have their own fallback use `pcn run <job> --wait --no-fallback` an
 on another device, and pcn exits with 125 right away when none can take it, or after `--queue-timeout`
 (default 2 minutes, plus twice the boot time when the hub may have to wake a device) when none started
 it. A sleeping device counts only with automatic waking on, and only when starting it pays off by the
-hub's rule ([coding-agents.md](coding-agents.md)): once earlier runs show how long the job takes on the
+hub's rule ([integrations.md](integrations.md)): once earlier runs show how long the job takes on the
 server, a short one exits with 125 right away instead of waking anything. Without `--no-fallback`, `--wait` runs the job on this machine when the hub
 cannot be reached and reports it to the hub later.
 
