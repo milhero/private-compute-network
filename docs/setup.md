@@ -27,8 +27,9 @@ pcn-hub invite            # shows a code for the first computer, see "Adding dev
 The address is a name such as `https://pcn-1a2b3c4d.local:7443`. It comes from the certificate
 authority, so it stays the same when the computer gets another address or the hub moves to another
 machine. Devices on the same network find the hub by it with multicast DNS and accept the answer only
-with the hub's certificate. Networks that keep their devices apart, as guest Wi-Fi often does, block
-that; give the hub fixed addresses there: `pcn-hub init --hosts 192.168.1.20`.
+with the hub's certificate. Where multicast does not get through, for example into containers or a WSL
+distribution, give a device the address instead: `--hub https://192.168.1.20:7443`. It has to stay the
+same then. `pcn-hub init --hosts 192.168.1.20` makes a hub with fixed addresses from the start.
 
 A hub in your user account keeps its files in `~/Library/Application Support/Private Compute Network`
 on a Mac, below `%LOCALAPPDATA%\Private Compute Network` on Windows and in `~/.config/pcn/hub` and
@@ -98,15 +99,16 @@ both.
 On a Mac one invitation covers running and sending jobs. On Linux and Windows the agent has an
 identity of its own, so such a computer is invited twice, for example as `pc` and `pc-cli`.
 
-In scripts, `--for run|send|both` answers the question and `pcn confirm NUMBER` lets the device in.
-On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.
+In scripts, `--for run|send|both|home-assistant` answers the question and `pcn confirm NUMBER` lets
+the device in. On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.
 
+Home Assistant joins the same way, see [home-assistant.md](home-assistant.md#joining-the-network).
 `pcn-hub code` makes a code that needs no number, bound to one name, for programs that join by
-themselves such as Home Assistant.
+themselves.
 
 Roles: `agent` runs jobs, `client` may do everything (your own computers), `observer` reads state
-without logs and may pause devices (Home Assistant), `operator` may in addition read every job with
-its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
+without logs and may pause and wake devices (Home Assistant), `operator` may in addition read every
+job with its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
 `submit` may only submit and follow its own jobs, `admin` may add and remove devices.
 A computer with the menu bar or tray app needs `operator` (or `client`) next to `agent`: the app sees
 what the agent's certificate may see. `--for run --app` invites such a device; without `--app` it gets

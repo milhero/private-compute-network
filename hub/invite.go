@@ -130,7 +130,7 @@ The first computer that sends jobs may also add and remove devices, with pcn inv
 			if err := u.Ask(cmd.Context(), p); err != nil {
 				return err
 			}
-			if u.For == invite.Run {
+			if !u.Personal() {
 				u.Admin = asked
 			}
 			req, err := u.Request()

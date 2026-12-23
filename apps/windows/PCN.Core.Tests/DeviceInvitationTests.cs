@@ -156,12 +156,23 @@ public class DeviceInvitationTests
     }
 
     [Fact]
+    public async Task HomeAssistantGetsTheCodeAlone()
+    {
+        var invitation = Invitation("https://10.0.0.1:7443");
+        invitation.Purpose = DevicePurpose.HomeAssistant;
+        await invitation.StartAsync();
+        Assert.Equal("U43A-E37M-YF3U-IAM5", invitation.Command);
+        Assert.Equal("https://10.0.0.1:7443", invitation.Address);
+    }
+
+    [Fact]
     public void OnlyComputersToWorkOnMayManage()
     {
         Assert.Equal(["agent"], DevicePurpose.Run.Roles(managing: true));
         Assert.Equal(["agent", "operator"], DevicePurpose.RunApp.Roles(managing: true));
         Assert.Equal(["client", "admin"], DevicePurpose.Send.Roles(managing: true));
         Assert.Equal(["agent", "client"], DevicePurpose.Both.Roles(managing: false));
+        Assert.Equal(["observer"], DevicePurpose.HomeAssistant.Roles(managing: true));
     }
 
     [Theory]

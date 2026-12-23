@@ -153,11 +153,20 @@ struct DeviceInvitationTests {
         }
     }
 
+    @Test func homeAssistantGetsTheCodeAlone() async {
+        let invitation = invitation(at: "https://10.0.0.1:7443")
+        invitation.purpose = .homeAssistant
+        await invitation.start()
+        #expect(invitation.command == "U43A-E37M-YF3U-IAM5")
+        #expect(invitation.address == "https://10.0.0.1:7443")
+    }
+
     @Test func onlyComputersToWorkOnMayManage() {
         #expect(DevicePurpose.run.roles(managing: true) == ["agent"])
         #expect(DevicePurpose.runApp.roles(managing: true) == ["agent", "operator"])
         #expect(DevicePurpose.send.roles(managing: true) == ["client", "admin"])
         #expect(DevicePurpose.both.roles(managing: false) == ["agent", "client"])
+        #expect(DevicePurpose.homeAssistant.roles(managing: true) == ["observer"])
     }
 
     @Test func aNumberHasSixDigits() {

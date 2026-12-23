@@ -18,6 +18,7 @@ internal sealed class InviteDialog
         (DevicePurpose.Run, TextKeys.InviteRun, TextKeys.InviteRunDetail),
         (DevicePurpose.RunApp, TextKeys.InviteRunApp, TextKeys.InviteRunAppDetail),
         (DevicePurpose.Send, TextKeys.InviteSend, TextKeys.InviteSendDetail),
+        (DevicePurpose.HomeAssistant, TextKeys.InviteHomeAssistant, TextKeys.InviteHomeAssistantDetail),
     ];
 
     private readonly Palette p;
@@ -196,15 +197,23 @@ internal sealed class InviteDialog
         line.ColumnSpacing = 12;
         line.Children.Add(text);
         line.Children.Add(copy.At(1));
-        var until = invitation.Invitation?.Expires is { } expires ? t.TimeOfDay(expires) : "–";
-        return
+        var home = invitation.Purpose == DevicePurpose.HomeAssistant;
+        List<UIElement> parts =
         [
-            Parts.Wrapping(t[TextKeys.InviteCommand], 14, p.Text),
+            Parts.Wrapping(t[home ? TextKeys.InviteHomeAssistantCode : TextKeys.InviteCommand], 14, p.Text),
             Parts.Card(p, line, new Thickness(14, 10, 10, 10)),
-            Parts.Stack(10, Orientation.Horizontal,
-                new ProgressRing { IsActive = true, Width = 16, Height = 16 },
-                Parts.Text(Format(TextKeys.InviteWaiting, until), 13, brush: p.SecondaryText)),
         ];
+        if (home && invitation.Address is { } address)
+        {
+            var where = Parts.Wrapping(Format(TextKeys.InviteHubAddress, address), 14, p.Text);
+            where.IsTextSelectionEnabled = true;
+            parts.Add(where);
+        }
+        var until = invitation.Invitation?.Expires is { } expires ? t.TimeOfDay(expires) : "–";
+        parts.Add(Parts.Stack(10, Orientation.Horizontal,
+            new ProgressRing { IsActive = true, Width = 16, Height = 16 },
+            Parts.Text(Format(TextKeys.InviteWaiting, until), 13, brush: p.SecondaryText)));
+        return parts;
     }
 
     private string Format(string key, params object[] args) => string.Format(t.Culture, t[key], args);

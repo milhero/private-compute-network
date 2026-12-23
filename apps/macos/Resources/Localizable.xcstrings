@@ -2657,6 +2657,70 @@
         }
       }
     },
+    "Invite_HomeAssistant": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant"
+          }
+        }
+      }
+    },
+    "Invite_HomeAssistantCode": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Home Assistant unter Einstellungen, Geräte & Dienste die Integration Private Compute Network hinzufügen. Dort diesen Code eingeben:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Home Assistant, under Settings, Devices & services, add the integration Private Compute Network. Type this code there:"
+          }
+        }
+      }
+    },
+    "Invite_HomeAssistantDetail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sieht Geräte und Jobs, ohne Protokolle. Kann Geräte pausieren und wecken."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It sees devices and jobs, without logs. It can pause and wake devices."
+          }
+        }
+      }
+    },
+    "Invite_HubAddress": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse des Hubs: {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hub address: {0}"
+          }
+        }
+      }
+    },
     "Invite_LetIn": {
       "localizations": {
         "de": {

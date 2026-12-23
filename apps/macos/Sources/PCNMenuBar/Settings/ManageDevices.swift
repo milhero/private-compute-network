@@ -136,7 +136,7 @@ private struct InviteSheet: View {
                 Toggle(texts[.inviteAdmin], isOn: $invitation.managing)
             }
         case .code(let made):
-            Text(texts[.inviteCommand])
+            wrapping(texts[invitation.purpose == .homeAssistant ? .inviteHomeAssistantCode : .inviteCommand])
             if let command = invitation.command {
                 HStack(alignment: .top, spacing: 8) {
                     wrapping(command)
@@ -150,6 +150,9 @@ private struct InviteSheet: View {
                 }
                 .padding(12)
                 .background(.quaternary, in: .rect(cornerRadius: 8))
+            }
+            if invitation.purpose == .homeAssistant, let address = invitation.address {
+                wrapping(texts.format(.inviteHubAddress, address)).textSelection(.enabled)
             }
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -220,6 +223,7 @@ private struct InviteSheet: View {
         case .run: texts[.inviteRun]
         case .runApp: texts[.inviteRunApp]
         case .send: texts[.inviteSend]
+        case .homeAssistant: texts[.inviteHomeAssistant]
         }
     }
 
@@ -229,6 +233,7 @@ private struct InviteSheet: View {
         case .run: texts[.inviteRunDetail]
         case .runApp: texts[.inviteRunAppDetail]
         case .send: texts[.inviteSendDetail]
+        case .homeAssistant: texts[.inviteHomeAssistantDetail]
         }
     }
 }

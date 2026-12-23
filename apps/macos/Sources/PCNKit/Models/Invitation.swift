@@ -47,15 +47,21 @@ extension Invitation: Decodable {
 
 /// What a new device is for. The roles are those of `pcn invite` (internal/invite).
 public enum DevicePurpose: String, Sendable, CaseIterable, Identifiable {
-    case both, run, runApp, send
+    case both, run, runApp, send, homeAssistant
 
     public var id: String { rawValue }
 
     /// Only a computer somebody works on may add and remove devices.
     public var mayManage: Bool { self == .both || self == .send }
 
-    /// The program that joins: the agent where jobs run, else the command line.
-    public var program: String { self == .send ? "pcn" : "pcn-agent" }
+    /// The program that joins: the agent where jobs run, else the command line. Home Assistant asks for the code itself.
+    public var program: String? {
+        switch self {
+        case .both, .run, .runApp: "pcn-agent"
+        case .send: "pcn"
+        case .homeAssistant: nil
+        }
+    }
 
     public func roles(managing: Bool) -> [String] {
         let roles = switch self {
@@ -63,6 +69,7 @@ public enum DevicePurpose: String, Sendable, CaseIterable, Identifiable {
         case .run: ["agent"]
         case .runApp: ["agent", "operator"]
         case .send: ["client"]
+        case .homeAssistant: ["observer"]
         }
         return managing && mayManage ? roles + ["admin"] : roles
     }

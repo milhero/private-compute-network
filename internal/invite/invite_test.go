@@ -221,6 +221,25 @@ func TestJoinAsksEveryHubNearby(t *testing.T) {
 	}
 }
 
+func TestHomeAssistantGetsTheCodeAlone(t *testing.T) {
+	h := testhub.New(t)
+	for hub, address := range map[string]bool{h.URL: true, "https://pcn-1a2b3c4d.local:7443": false} {
+		var out bytes.Buffer
+		d := adminDesk(t, h, &out, nil)
+		d.Hub = hub
+		req, err := Purpose{For: HomeAssistant}.Request()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Invite(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		if s := out.String(); strings.Contains(s, "pcn join") || !strings.Contains(s, "add the integration") || strings.Contains(s, hub) != address {
+			t.Errorf("at %s:\n%s", hub, s)
+		}
+	}
+}
+
 func TestPurpose(t *testing.T) {
 	for _, c := range []struct {
 		p    Purpose
@@ -228,7 +247,7 @@ func TestPurpose(t *testing.T) {
 	}{
 		{Purpose{For: Run}, "[agent]"}, {Purpose{For: Run, App: true}, "[agent operator]"},
 		{Purpose{For: Send}, "[client]"}, {Purpose{For: Send, Projects: []string{"web"}}, "[submit]"},
-		{Purpose{For: Both, Admin: true}, "[agent client admin]"},
+		{Purpose{For: Both, Admin: true}, "[agent client admin]"}, {Purpose{For: HomeAssistant}, "[observer]"},
 	} {
 		req, err := c.p.Request()
 		if got := fmt.Sprint(req.Roles); err != nil || got != c.want {

@@ -976,6 +976,18 @@
   <data name="Invite_SendDetail" xml:space="preserve">
     <value>A computer to work on. It sees every job.</value>
   </data>
+  <data name="Invite_HomeAssistant" xml:space="preserve">
+    <value>Home Assistant</value>
+  </data>
+  <data name="Invite_HomeAssistantDetail" xml:space="preserve">
+    <value>It sees devices and jobs, without logs. It can pause and wake devices.</value>
+  </data>
+  <data name="Invite_HomeAssistantCode" xml:space="preserve">
+    <value>In Home Assistant, under Settings, Devices &amp; services, add the integration Private Compute Network. Type this code there:</value>
+  </data>
+  <data name="Invite_HubAddress" xml:space="preserve">
+    <value>Hub address: {0}</value>
+  </data>
   <data name="Invite_Admin" xml:space="preserve">
     <value>May add and remove devices</value>
   </data>

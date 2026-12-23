@@ -347,6 +347,10 @@ public static class TextKeys
     public const string InviteRunAppDetail = "Invite_RunAppDetail";
     public const string InviteSend = "Invite_Send";
     public const string InviteSendDetail = "Invite_SendDetail";
+    public const string InviteHomeAssistant = "Invite_HomeAssistant";
+    public const string InviteHomeAssistantDetail = "Invite_HomeAssistantDetail";
+    public const string InviteHomeAssistantCode = "Invite_HomeAssistantCode";
+    public const string InviteHubAddress = "Invite_HubAddress";
     public const string InviteAdmin = "Invite_Admin";
     public const string InviteNext = "Invite_Next";
     public const string InviteCommand = "Invite_Command";

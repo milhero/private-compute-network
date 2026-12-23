@@ -275,7 +275,11 @@ func main() {
 			tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 			fmt.Fprintln(tw, "NAME\tROLES\tONLINE\tLAST SEEN")
 			for _, d := range devs {
-				fmt.Fprintf(tw, "%s\t%v\t%v\t%s\n", d.Name, d.Roles, d.Online, d.LastSeen.Format(time.RFC3339))
+				seen := "-" // only agents report
+				if !d.LastSeen.IsZero() {
+					seen = d.LastSeen.Format(time.RFC3339)
+				}
+				fmt.Fprintf(tw, "%s\t%v\t%v\t%s\n", d.Name, d.Roles, d.Online, seen)
 			}
 			return tw.Flush()
 		},

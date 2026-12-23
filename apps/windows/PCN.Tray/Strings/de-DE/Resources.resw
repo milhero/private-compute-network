@@ -976,6 +976,18 @@
   <data name="Invite_SendDetail" xml:space="preserve">
     <value>Ein Rechner zum Arbeiten. Er sieht alle Jobs.</value>
   </data>
+  <data name="Invite_HomeAssistant" xml:space="preserve">
+    <value>Home Assistant</value>
+  </data>
+  <data name="Invite_HomeAssistantDetail" xml:space="preserve">
+    <value>Sieht Geräte und Jobs, ohne Protokolle. Kann Geräte pausieren und wecken.</value>
+  </data>
+  <data name="Invite_HomeAssistantCode" xml:space="preserve">
+    <value>In Home Assistant unter Einstellungen, Geräte &amp; Dienste die Integration Private Compute Network hinzufügen. Dort diesen Code eingeben:</value>
+  </data>
+  <data name="Invite_HubAddress" xml:space="preserve">
+    <value>Adresse des Hubs: {0}</value>
+  </data>
   <data name="Invite_Admin" xml:space="preserve">
     <value>Darf Geräte hinzufügen und entfernen</value>
   </data>

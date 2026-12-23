@@ -34,6 +34,7 @@ public enum DevicePurpose
     Run,
     RunApp,
     Send,
+    HomeAssistant,
 }
 
 public static class DevicePurposes
@@ -41,8 +42,13 @@ public static class DevicePurposes
     /// <summary>Only a computer somebody works on may add and remove devices.</summary>
     public static bool MayManage(this DevicePurpose purpose) => purpose is DevicePurpose.Both or DevicePurpose.Send;
 
-    /// <summary>The program that joins: the agent where jobs run, else the command line.</summary>
-    public static string Program(this DevicePurpose purpose) => purpose == DevicePurpose.Send ? "pcn" : "pcn-agent";
+    /// <summary>The program that joins: the agent where jobs run, else the command line. Home Assistant asks for the code itself.</summary>
+    public static string? Program(this DevicePurpose purpose) => purpose switch
+    {
+        DevicePurpose.HomeAssistant => null,
+        DevicePurpose.Send => "pcn",
+        _ => "pcn-agent",
+    };
 
     public static IReadOnlyList<string> Roles(this DevicePurpose purpose, bool managing)
     {
@@ -51,6 +57,7 @@ public static class DevicePurposes
             DevicePurpose.Run => ["agent"],
             DevicePurpose.RunApp => ["agent", "operator"],
             DevicePurpose.Send => ["client"],
+            DevicePurpose.HomeAssistant => ["observer"],
             _ => ["agent", "client"],
         };
         return managing && purpose.MayManage() ? [.. roles, "admin"] : roles;
