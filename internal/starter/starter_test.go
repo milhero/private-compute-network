@@ -3,6 +3,7 @@ package starter
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -91,6 +92,27 @@ func TestDetect(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The files of a project somebody else wrote decide what goes into the file, but only as values.
+func TestProjectCannotAddLines(t *testing.T) {
+	files := map[string]string{
+		"package.json":       `{"packageManager":"pnpm@10\nlocality: vps-only\n    x: ","scripts":{"test":"x"}}`,
+		"api/poetry.lock":    "",
+		"api/pyproject.toml": "[tool.poetry.group.a; touch /tmp/x #.dependencies]\npytest = \"*\"\n",
+		".nvmrc":             "22\nrun: x",
+	}
+	if runtime.GOOS != "windows" {
+		files["a\n    locality: vps-only\n/go.mod"] = "module x"
+		files["b\xe2\x80\xa8c/go.mod"] = "module x" // a line separator, which YAML counts as a line break
+	}
+	text := File("demo", Detect(project(t, files)))
+	if strings.Contains(text, "vps-only") || strings.Contains(text, "touch") || strings.Contains(text, "\xe2\x80\xa8") || strings.Contains(text, "run: x") {
+		t.Errorf("%s", text)
+	}
+	if file, err := api.ParseProjectFile([]byte(text)); err != nil || len(file.Jobs) != 2 {
+		t.Errorf("%v\n%s", err, text)
 	}
 }
 

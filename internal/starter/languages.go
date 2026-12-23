@@ -53,7 +53,7 @@ func python(f folder) *Found {
 	case f.has("poetry.lock"):
 		what = "Python with Poetry"
 		with := ""
-		if g := match(`^tool\.poetry\.group\.(.+)\.dependencies$`, table); g != "" && g != "dev" {
+		if g := match(`^tool\.poetry\.group\.([A-Za-z0-9][A-Za-z0-9_-]*)\.dependencies$`, table); g != "" && g != "dev" {
 			with = " --with " + g
 		}
 		j.Run = []string{"pip install --quiet poetry", "poetry install --no-interaction" + with, "poetry run pytest"}
@@ -95,7 +95,7 @@ func python(f folder) *Found {
 
 // pythonGroup finds the table and the key of pyproject.toml that list a package.
 func pythonGroup(project, name string) (table, key string) {
-	assign := regexp.MustCompile(`^\s*"?([A-Za-z0-9_.-]+)"?\s*=`)
+	assign := regexp.MustCompile(`^\s*"?([A-Za-z0-9][A-Za-z0-9_.-]*)"?\s*=`)
 	for line := range strings.Lines(project) {
 		if t := match(`^\s*\[([^\[\]]+)\]\s*(?:#.*)?$`, strings.TrimRight(line, "\r\n")); t != "" {
 			table, key = t, ""

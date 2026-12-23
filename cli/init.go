@@ -10,9 +10,24 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 	"github.com/milhero/private-compute-network/internal/starter"
 )
+
+// writeNew creates a file, or replaces it if told to. It never writes through a link a project brings
+// along.
+func writeNew(path, text string, replace bool) error {
+	if replace {
+		return pki.WriteFileAtomic(path, []byte(text), 0o644)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
+}
 
 func (a *App) initCmd() *cobra.Command {
 	var show, force bool
@@ -39,10 +54,9 @@ an example to change.`,
 				return nil
 			}
 			path := filepath.Join(root, api.ProjectFileName)
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) && !force {
+			if err := writeNew(path, text, force); errors.Is(err, os.ErrExist) {
 				return fmt.Errorf("%s is there already; --print shows what pcn init would write, --force replaces it", path)
-			}
-			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			} else if err != nil {
 				return err
 			}
 			var what []string

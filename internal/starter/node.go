@@ -28,7 +28,7 @@ func node(f folder) *Found {
 		return nil
 	}
 	name, version, _ := strings.Cut(p.PackageManager, "@")
-	version, _, _ = strings.Cut(version, "+")
+	version = match(`^(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.]+)?)(?:\+|$)`, version)
 	if name == "" {
 		switch {
 		case f.has("pnpm-lock.yaml"):

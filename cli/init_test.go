@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,24 @@ func TestInitWritesTheProjectFile(t *testing.T) {
 	}
 	if code, _ := run("init", "--force"); code != 0 {
 		t.Fatal("--force refused")
+	}
+
+	// A project can bring .pcn.yml as a link to a file of the user.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	other := filepath.Join(t.TempDir(), "profile")
+	os.Remove(path)
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := run("init"); code == 0 {
+		t.Error("wrote through a link")
+	}
+	if code, _ := run("init", "--force"); code != 0 {
+		t.Error("--force refused")
+	}
+	if _, err := os.Lstat(other); err == nil {
+		t.Error("wrote through a link")
 	}
 }

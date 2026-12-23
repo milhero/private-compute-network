@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Job is a job the project can start with.
@@ -50,11 +52,17 @@ func Detect(root string) []Found {
 	}
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !slices.Contains([]string{"node_modules", "vendor", "target", "dist", "build", "venv"}, e.Name()) {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && printable(e.Name()) && !slices.Contains([]string{"node_modules", "vendor", "target", "dist", "build", "venv"}, e.Name()) {
 			look(e.Name())
 		}
 	}
 	return out
+}
+
+// printable refuses folder names with line breaks and the like, which would add lines of their own to
+// the file.
+func printable(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 func language(what string) string {
