@@ -37,6 +37,7 @@ if [[ "$purpose" == both ]]; then
 	grep -q "isolation: ok" "$work/box.log" || fail "the isolation is not verified"
 	grep -q "the agent is running and takes jobs" "$work/box.log" || fail "the agent did not start by itself"
 	grep -q "box works" "$work/box.log" || fail "the first job did not run"
+	inside journalctl -u pcn-agent --no-pager | grep "cannot" && fail "the agent cannot do all it should"
 
 	step "jobs"
 	mkdir "$work/project"
@@ -63,6 +64,11 @@ YML
 	done
 	wait "$reach" || { cat "$work/reach.log"; fail "a job reaches too much or too little"; }
 	[[ "$awake" == *powershell.exe* ]] || { echo "$awake"; fail "Windows may go to sleep while a job runs"; }
+
+	step "what the desktop app sees"
+	settings="$(cygpath "$LOCALAPPDATA")/Private Compute Network/config"
+	field() { jq -r ".$1" "$settings/local-api.json" | tr -d '\r'; }
+	curl -fsS -H "Authorization: Bearer $(field token)" "$(field url)/v1/jobs" | grep -q '"name": *"reach"' || fail "it sees no jobs of others"
 
 	step "after WSL was shut down"
 	wsl --shutdown
@@ -99,7 +105,6 @@ if [[ "$purpose" == both ]]; then
 	step "a computer that runs jobs and sends them joins"
 	# This one once more, as if it were another: without identities, but the first may still invite.
 	mkdir -p "$work/first/config"
-	settings="$(cygpath "$LOCALAPPDATA")/Private Compute Network/config"
 	mv "$settings"/client.* "$settings/ca.crt" "$work/first/config/"
 	inside rm -rf /etc/pcn /var/lib/pcn
 	first="$work/first"

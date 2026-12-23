@@ -147,6 +147,15 @@ func TestSetupOnWindows(t *testing.T) {
 	if id, err := app.identity(); err != nil || id.Name != "pc-cli" {
 		t.Errorf("%+v %v", id, err)
 	}
+	// The desktop app works through the agent.
+	if want := []api.Role{api.RoleAgent, api.RoleClient, api.RoleAdmin}; !slices.Equal(pc.agent.Roles, want) {
+		t.Errorf("the agent may do %v", pc.agent.Roles)
+	}
+
+	_, laptop := secondComputer(t, testhub.New(t), "windows", "both", "--name", "laptop")
+	if want := []api.Role{api.RoleAgent, api.RoleClient}; !slices.Equal(laptop.agent.Roles, want) {
+		t.Errorf("the agent of the second one may do %v", laptop.agent.Roles)
+	}
 }
 
 func TestSetupOnAnIntelMac(t *testing.T) {

@@ -31,8 +31,8 @@ type Joining struct {
 	Code, Hub, Name string
 	// Agent is set for the program that runs jobs.
 	Agent bool
-	// Split asks for two identities, see api.JoinRequest.
-	Split bool
+	// Split asks for two identities and Desktop for an agent that may do all, see api.JoinRequest.
+	Split, Desktop bool
 }
 
 // Joined is a device that was let in.
@@ -199,7 +199,7 @@ func (j Joining) try(ctx context.Context, out io.Writer, code join.Code, hubs []
 	if done.KeyPEM, csrPEM, err = pki.NewKeyAndCSR(done.Subject); err != nil {
 		return Joined{}, err
 	}
-	req := api.JoinRequest{Name: j.Name, System: system(), Agent: j.Agent, Split: j.Split, CSRPEM: string(csrPEM)}
+	req := api.JoinRequest{Name: j.Name, System: system(), Agent: j.Agent, Split: j.Split, Desktop: j.Desktop, CSRPEM: string(csrPEM)}
 	done.Hub, err = first(hubs, func(hub string) (err error) {
 		done.Response, err = client.Join(ctx, hub, code, req, func(number string, _ []api.Role) {
 			fmt.Fprintf(out, "Type this number on the device that made the invitation:\n\n  %s %s\n\nWaiting to be let in.\n", number[:3], number[3:])

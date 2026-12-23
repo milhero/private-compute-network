@@ -34,6 +34,7 @@ CREATE TABLE invitations (
 // schemaV21 is for computers with two identities, see api.JoinRequest.Split and Grant.Sender.
 const schemaV21 = `
 ALTER TABLE invitations ADD COLUMN split INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invitations ADD COLUMN desktop INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE devices ADD COLUMN sender TEXT NOT NULL DEFAULT '';
 ALTER TABLE codes ADD COLUMN sender TEXT NOT NULL DEFAULT '';
 `
@@ -56,8 +57,8 @@ type Invitation struct {
 	api.Invitation
 	Key                               []byte
 	CSRPEM, Commitment, Nonce, Number string
-	// Split is set when the device sends jobs under a name of its own.
-	Split bool
+	// Split is set when the device sends jobs under a name of its own, Desktop when its agent may do so, too.
+	Split, Desktop bool
 }
 
 // identities are the names the device gets and what each may do. The one that asks for a certificate
@@ -68,7 +69,10 @@ func (inv Invitation) identities() (names []string, grants []Grant) {
 		return []string{inv.Device}, []Grant{all}
 	}
 	runs, sends := all, all
-	runs.Roles, runs.Sender = []api.Role{api.RoleAgent}, api.SenderName(inv.Device)
+	runs.Sender = api.SenderName(inv.Device)
+	if !inv.Desktop {
+		runs.Roles = []api.Role{api.RoleAgent}
+	}
 	sends.Roles = slices.DeleteFunc(slices.Clone(all.Roles), func(r api.Role) bool { return r == api.RoleAgent })
 	return []string{inv.Device, runs.Sender}, []Grant{runs, sends}
 }
@@ -124,7 +128,7 @@ func (s *Store) Invitations() ([]api.Invitation, error) {
 }
 
 func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
-	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries, split
+	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries, split, desktop
 		FROM invitations WHERE expires >= ? `+where, slices.Concat([]any{ms(s.Now())}, args)...)
 	if err != nil {
 		return nil, err
@@ -137,7 +141,7 @@ func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
 		var expires int64
 		var tries int
 		if err := rows.Scan(&inv.ID, &inv.Key, &roles, &projects, &tags, &inv.CreatedBy, &expires, &state, &inv.Device, &inv.System, &inv.CSRPEM,
-			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Split); err != nil {
+			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Split, &inv.Desktop); err != nil {
 			return nil, err
 		}
 		inv.Roles, inv.Projects, inv.Tags = splitList[api.Role](roles), splitList[string](projects), splitList[string](tags)
@@ -168,19 +172,19 @@ func (s *Store) AnswerInvitation(id string, r api.JoinRequest, nonce string) (In
 		return inv, err
 	}
 	if inv.CSRPEM == "" {
-		inv.Device, inv.Split = r.Name, r.Split
+		inv.Device, inv.Split, inv.Desktop = r.Name, r.Split, r.Desktop
 		if err := s.namesFree(inv); err != nil {
 			return inv, err
 		}
-		if _, err := s.db.Exec(`UPDATE invitations SET device = ?, system = ?, csr = ?, commitment = ?, nonce = ?, split = ? WHERE id = ? AND csr = ''`,
-			r.Name, r.System, r.CSRPEM, r.Commitment, nonce, r.Split, id); err != nil {
+		if _, err := s.db.Exec(`UPDATE invitations SET device = ?, system = ?, csr = ?, commitment = ?, nonce = ?, split = ?, desktop = ? WHERE id = ? AND csr = ''`,
+			r.Name, r.System, r.CSRPEM, r.Commitment, nonce, r.Split, r.Desktop, id); err != nil {
 			return inv, err
 		}
 		if inv, err = s.Invitation(id); err != nil {
 			return inv, err
 		}
 	}
-	if inv.CSRPEM != r.CSRPEM || inv.Commitment != r.Commitment || inv.Split != r.Split {
+	if inv.CSRPEM != r.CSRPEM || inv.Commitment != r.Commitment || inv.Split != r.Split || inv.Desktop != r.Desktop {
 		return inv, ErrAlreadyAnswered
 	}
 	return inv, nil

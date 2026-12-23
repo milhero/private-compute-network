@@ -78,6 +78,9 @@ func proof(key []byte, from, ca string, r api.JoinRequest, hubNonce string) stri
 	if r.Split {
 		parts = append(parts, "split")
 	}
+	if r.Desktop {
+		parts = append(parts, "desktop")
+	}
 	return hex.EncodeToString(mac(key, parts...))
 }
 

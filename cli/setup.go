@@ -115,8 +115,11 @@ func (s *setup) start(ctx context.Context) error {
 	if sends {
 		sender = []api.Role{api.RoleClient, api.RoleAdmin}
 	}
+	if runs && (s.shared() || s.desktop()) {
+		agent = append(agent, sender...)
+	}
 	if runs && s.shared() {
-		agent, sender = append(agent, sender...), nil
+		sender = nil
 	}
 	if len(agent) > 0 {
 		code, err := s.code(ctx, s.Name, agent)
@@ -216,7 +219,7 @@ func (s *setup) join(ctx context.Context) error {
 		}
 		return s.agent(ctx, nil, args...)
 	}
-	s.Agent, s.Split = true, true
+	s.Agent, s.Split, s.Desktop = true, true, s.desktop()
 	done, err := s.Joining.Join(ctx, s.Out, s.Prompt)
 	if err != nil {
 		return err
@@ -259,6 +262,10 @@ func (a *App) save(done invite.Joined) error {
 
 // shared reports whether the agent and pcn use the same identity. On a Mac both run as the user.
 func (s *setup) shared() bool { return s.system == "darwin" }
+
+// desktop reports whether a desktop app works through an agent with an identity of its own. The agent then
+// may do what the user may, which the app needs to show all jobs and to manage devices.
+func (s *setup) desktop() bool { return s.system == "windows" }
 
 func (s *setup) installAgent(ctx context.Context) error {
 	if name := s.askAgent(ctx); name != "" {

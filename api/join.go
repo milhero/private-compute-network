@@ -84,6 +84,9 @@ type JoinRequest struct {
 	// gets two identities: the certificate is for sending and names SenderName(Name), and with AgentCode
 	// from the answer pcn-agent enrolls as Name.
 	Split bool `json:"split,omitempty"`
+	// Desktop goes with Split where the desktop app works through the agent, so that one may do all the
+	// invitation is for.
+	Desktop bool `json:"desktop,omitempty"`
 	// Commitment fixes the device's Nonce before the hub has sent its own.
 	Commitment string `json:"commitment"`
 	Nonce      string `json:"nonce,omitempty"`

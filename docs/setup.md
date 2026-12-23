@@ -77,8 +77,9 @@ lets devices in could also let one in that may do everything; `pcn-hub grant DEV
 both.
 
 Where the agent has an account of its own, on Linux and in WSL, a computer that runs jobs and sends them
-gets two identities from one invitation: `pc` for the agent, which may only run jobs, and `pc-cli` for
-you. `pcn remove` with either name removes both. On a Mac one identity does both.
+gets two identities from one invitation: `pc` for the agent and `pc-cli` for you. `pcn remove` with either
+name removes both. On Linux the agent may only run jobs. On Windows it may do what you may, because the
+desktop app works through it. On a Mac one identity does both.
 
 In scripts, `--for run|send|both|home-assistant` answers the question and `pcn confirm NUMBER` lets
 the device in. On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.

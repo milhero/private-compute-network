@@ -32,6 +32,28 @@ func letIn(t *testing.T, s *Store, id, name string) Invitation {
 	return inv
 }
 
+// The desktop app of such a computer works through its agent, which therefore may do everything.
+func TestSplitDeviceWithADesktopApp(t *testing.T) {
+	s, _ := openTest(t)
+	all := []api.Role{api.RoleAgent, api.RoleClient}
+	if _, err := s.Invite("a", []byte("key"), Grant{Roles: all}, "mac", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	r := api.JoinRequest{Name: "pc", System: "Windows", CSRPEM: "csr", Commitment: "c", Split: true, Desktop: true}
+	inv, err := s.AnswerInvitation("a", r, "nonce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, grants := inv.identities()
+	if !slices.Equal(names, []string{"pc", "pc-cli"}) || !slices.Equal(grants[0].Roles, all) || !slices.Equal(grants[1].Roles, []api.Role{api.RoleClient}) {
+		t.Errorf("%v %+v", names, grants)
+	}
+	r.Desktop = false
+	if _, err := s.AnswerInvitation("a", r, "nonce"); !errors.Is(err, ErrAlreadyAnswered) {
+		t.Errorf("another answer: %v", err)
+	}
+}
+
 func TestSplitDevice(t *testing.T) {
 	s, _ := openTest(t)
 	inv := letIn(t, s, "a", "pc")
