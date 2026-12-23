@@ -171,10 +171,9 @@ const (
 
 // AgentDefaults are used for every field agent.yml leaves out.
 func AgentDefaults() Agent {
-	cpus := float64(goruntime.NumCPU()) / 2
-	if cpus < 1 {
-		cpus = 1
-	}
+	// A job asks for 2 CPUs unless it says otherwise, so a small machine offers those too.
+	cores := float64(goruntime.NumCPU())
+	cpus := max(cores/2, min(cores, 2))
 	return Agent{
 		Limits:        api.Limits{CPUs: cpus, Memory: 4 * api.GiB},
 		CacheLimit:    20 * api.GiB,

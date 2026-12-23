@@ -15,7 +15,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `name` | from enrollment | device name |
 | `tags` | none | free labels, e.g. `vps`; tags fixed by the hub at enrollment cannot be dropped |
 | `limits.max_jobs` | 0 | jobs at the same time; `0` is automatic: as many as there is room for, see [jobs side by side](architecture.md#jobs-side-by-side) |
-| `limits.cpus` | half the cores | CPUs all jobs together may use |
+| `limits.cpus` | half the cores, at least 2 | CPUs all jobs together may use |
 | `limits.memory` | half the memory | memory all jobs together may use; `pcn-agent enroll` writes the value for this machine into a new `agent.yml`, `4G` where the line is missing |
 | `limits.gpu` | false | the device offers its GPU; video jobs then use it |
 | `cache_limit` | `20G` | size of the dependency caches; the oldest are removed beyond it |
