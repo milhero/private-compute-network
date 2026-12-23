@@ -3,6 +3,7 @@ package ui_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
@@ -205,6 +207,11 @@ func TestScripts(t *testing.T) {
 	node(t, nil, "dom.test.js", "read.test.js", "model.test.js", "net.test.js")
 }
 
+// afternoon is a time zone where it is past two now, so that there is always something from today to show.
+func afternoon() string {
+	return fmt.Sprintf("Etc/GMT%+d", time.Now().UTC().Hour()-14)
+}
+
 func TestPages(t *testing.T) {
 	for _, language := range []string{"en-US", "de-DE"} {
 		t.Run(language, func(t *testing.T) {
@@ -218,7 +225,7 @@ func TestPages(t *testing.T) {
 			s := httptest.NewServer(pages)
 			defer s.Close()
 			defer s.CloseClientConnections()
-			node(t, []string{"PCN_UI=" + pages.Address(strings.TrimPrefix(s.URL, "http://")), "PCN_UI_LANGUAGE=" + language}, "pages.test.js")
+			node(t, []string{"PCN_UI=" + pages.Address(strings.TrimPrefix(s.URL, "http://")), "PCN_UI_LANGUAGE=" + language, "TZ=" + afternoon()}, "pages.test.js")
 		})
 	}
 }
