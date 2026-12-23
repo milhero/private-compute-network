@@ -149,12 +149,23 @@ func (n *Network) Close() {
 	}
 	n.running.Wait()
 	if n.http != nil {
-		n.http.Close()
+		// Requests that still run have files open, and Windows deletes no open file.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if n.http.Shutdown(ctx) != nil {
+			n.http.Close()
+		}
 	}
 	if n.store != nil {
 		n.store.Close()
 	}
-	os.RemoveAll(n.dir)
+	// A virus scanner may look at a new file for a moment longer.
+	for range 20 {
+		if os.RemoveAll(n.dir) == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // listen serves the hub to this machine only.
