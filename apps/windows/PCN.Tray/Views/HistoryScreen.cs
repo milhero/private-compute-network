@@ -9,12 +9,14 @@ using PCN.Core.State;
 namespace PCN.Tray.Views;
 
 /// <summary>
-/// Every run, newest first, filtered by project, device, state and time, loaded a page at a time
-/// while scrolling. Above the table the timeline of one chosen day. A click opens the log.
+/// Every run, newest first, filtered by project, device, state and time, in numbered pages. Above the table the timeline of one chosen day. A click opens the log.
 /// </summary>
 internal sealed class HistoryScreen : Screen
 {
-    private const int PageSize = 50;
+    /// <summary>As many as fit in the window at its first size, with the page numbers below them.</summary>
+    private const int PageSize = 15;
+    /// <summary>The most rows the hub gives at once; one answer is enough to number the pages.</summary>
+    private const int Chunk = 1000;
     private const double NarrowWidth = 640;
     private static readonly JobState[] States =
         [JobState.Succeeded, JobState.Failed, JobState.Cancelled, JobState.TimedOut, JobState.Lost, JobState.Running, JobState.Queued];
@@ -29,9 +31,10 @@ internal sealed class HistoryScreen : Screen
     private readonly Grid filters = new() { ColumnSpacing = 10, RowSpacing = 10 };
     private readonly Border tableHead = new();
     private readonly StackPanel table = new();
-    /// <summary>The rows in the table, to lay them out again when the page gets narrow.</summary>
+    /// <summary>Every row the hub gave so far; the table shows the open page of them.</summary>
     private readonly List<HistoryRow> rows = [];
-    private readonly Button more;
+    private int number = 1;
+    private readonly PagerView pager;
     private readonly LogPane log;
     private readonly HashSet<string> projects = [];
     private string? next;
@@ -74,11 +77,8 @@ internal sealed class HistoryScreen : Screen
             : Windows.Globalization.DayOfWeek.Monday;
         day.DateChanged += (_, _) => LoadDay();
 
-        more = Parts.Button(T[TextKeys.LoadMore], P, quiet: true);
-        more.HorizontalAlignment = HorizontalAlignment.Center;
-        more.Margin = new Thickness(0, 10, 0, 0);
-        more.Click += (_, _) => LoadPage();
-        more.Visibility = Visibility.Collapsed;
+        pager = new PagerView(P, T);
+        pager.Chosen += (_, wanted) => Open(wanted);
 
         var timelineHeader = Parts.Columns(Parts.Star, Parts.Auto);
         dayTitle = Parts.Text("", 13, FontWeights.Medium, P.SecondaryText);
@@ -88,14 +88,10 @@ internal sealed class HistoryScreen : Screen
         timelineHeader.Children.Add(day.At(1));
         var timelineCard = Parts.Card(P, Parts.Stack(12, Orientation.Vertical, timelineHeader, timeline));
 
-        var tableCard = Parts.Card(P, Parts.Stack(0, Orientation.Vertical, tableHead, table, more), new Thickness(18, 10, 18, 12));
+        var tableCard = Parts.Card(P, Parts.Stack(0, Orientation.Vertical, tableHead, table, pager), new Thickness(18, 10, 18, 12));
         Body = Parts.Stack(Ui.Gap, Orientation.Vertical, timelineCard, filters, tableCard);
         Arrange(false);
         Scroller.SizeChanged += (_, e) => Arrange(e.NewSize.Width < NarrowWidth);
-        Scroller.ViewChanged += (_, _) =>
-        {
-            if (next is not null && !loading && Scroller.VerticalOffset > Scroller.ScrollableHeight - 240) LoadPage();
-        };
     }
 
     /// <summary>
@@ -117,18 +113,31 @@ internal sealed class HistoryScreen : Screen
             Grid.SetRow((FrameworkElement)filters.Children[i], i / columns);
         }
         tableHead.Child = HeaderRowOfTable();
-        if (rows.Count == 0) return;
-        table.Children.Clear();
-        AddRows(rows);
+        if (rows.Count > 0) ShowPage();
     }
 
-    private void AddRows(IEnumerable<HistoryRow> added)
+    /// <summary>Turns to a page and back to the top of the table; past the last known row the hub is asked for more.</summary>
+    private void Open(int wanted)
     {
-        foreach (var row in added)
+        if (wanted > Pages.Count(rows.Count, PageSize) && next is not null)
+        {
+            LoadRows(then: wanted);
+            return;
+        }
+        number = Math.Clamp(wanted, 1, Pages.Count(rows.Count, PageSize));
+        ShowPage();
+        Scroller.ChangeView(null, filters.TransformToVisual(Body).TransformPoint(default).Y, null, disableAnimation: true);
+    }
+
+    private void ShowPage()
+    {
+        table.Children.Clear();
+        foreach (var row in rows.Skip((number - 1) * PageSize).Take(PageSize))
         {
             table.Children.Add(Parts.Hairline(P));
             table.Children.Add(Row(row));
         }
+        pager.Show(number, PageSize, rows.Count, next is not null, narrow == true);
     }
 
     private static void Fill(ComboBox box, string all, string name)
@@ -151,11 +160,11 @@ internal sealed class HistoryScreen : Screen
 
     public override void Render(NetworkState s, DateTimeOffset now) => RefreshChoices(s);
 
-    /// <summary>A finished job: the day's timeline is redrawn; the table only while it is scrolled to the top, so reading is not interrupted.</summary>
+    /// <summary>A finished job: the day's timeline is redrawn; the table only on its first page, so reading is not interrupted.</summary>
     public override void Refresh()
     {
         LoadDay();
-        if (Scroller.VerticalOffset < 40) Restart();
+        if (number == 1) Restart();
     }
 
     /// <summary>Projects and devices seen so far; the chosen ones stay chosen.</summary>
@@ -226,31 +235,41 @@ internal sealed class HistoryScreen : Screen
         generation++;
         next = null;
         loading = false;
-        LoadPage(first: true);
+        LoadRows();
     }
 
-    private void LoadPage(bool first = false)
+    /// <summary>The newest rows, or with <paramref name="then"/> the ones after the last known, to open that page of them.</summary>
+    private void LoadRows(int? then = null)
     {
-        if (loading || (!first && next is null)) return;
+        if (loading) return;
         loading = true;
         var mine = generation;
-        var query = Filter().ToQuery(DateTimeOffset.Now, Ctx.Data.Zone, first ? null : next, PageSize);
+        var query = Filter().ToQuery(DateTimeOffset.Now, Ctx.Data.Zone, then is null ? null : next, Chunk);
         Load(() => Ctx.Data.Api.GetJobsAsync(query),
             page =>
             {
                 if (mine != generation) return;
                 loading = false;
-                if (first) Clear();
+                if (then is null)
+                {
+                    rows.Clear();
+                    number = 1;
+                }
                 foreach (var job in page) if (job.Spec.Project.Length > 0) projects.Add(job.Spec.Project);
-                var added = HistoryPage.Rows(page, DateTimeOffset.Now);
-                rows.AddRange(added);
-                AddRows(added);
-                next = HistoryPage.NextBefore(page, PageSize);
-                more.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
-                if (first && page.Count == 0)
+                rows.AddRange(HistoryPage.Rows(page, DateTimeOffset.Now));
+                next = HistoryPage.NextBefore(page, Chunk);
+                if (then is { } wanted)
+                {
+                    Open(wanted);
+                    return;
+                }
+                ShowPage();
+                if (rows.Count == 0)
                 {
                     var none = Parts.Text(T[TextKeys.HistoryEmpty], 12.5, brush: P.TertiaryText);
-                    none.Margin = new Thickness(0, 12, 0, 6);
+                    none.HorizontalAlignment = HorizontalAlignment.Center;
+                    none.Margin = new Thickness(0, 28, 0, 24);
+                    table.Children.Add(Parts.Hairline(P));
                     table.Children.Add(none);
                 }
             },
@@ -258,15 +277,15 @@ internal sealed class HistoryScreen : Screen
             {
                 if (mine != generation) return;
                 loading = false;
-                if (first) Clear();
+                if (then is null)
+                {
+                    rows.Clear();
+                    next = null;
+                    number = 1;
+                }
+                ShowPage();
                 table.Children.Add(Failure(message));
             });
-    }
-
-    private void Clear()
-    {
-        rows.Clear();
-        table.Children.Clear();
     }
 
     private void LoadDay()

@@ -93,6 +93,20 @@ public enum HistoryPage {
     }
 }
 
+/// The pages of a long list, numbered from 1.
+public enum Pages {
+    public static func count(rows: Int, size: Int) -> Int { max(1, (rows + size - 1) / size) }
+
+    /// The numbers to offer, nil for a gap: the first and the last page and the ones around the
+    /// open page. Always seven when there are more, so the row does not move under the pointer.
+    public static func numbers(_ page: Int, of count: Int) -> [Int?] {
+        if count <= 7 { return Array(1...count) }
+        if page <= 4 { return [1, 2, 3, 4, 5, nil, count] }
+        if page >= count - 3 { return [1, nil, count - 4, count - 3, count - 2, count - 1, count] }
+        return [1, nil, page - 1, page, page + 1, nil, count]
+    }
+}
+
 /// A project over the last 30 days: its latest runs, how often it succeeds, and how fast on each device.
 public struct ProjectSummary: Sendable, Hashable, Identifiable {
     public var project: String

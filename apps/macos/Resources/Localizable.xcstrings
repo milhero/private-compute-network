@@ -3089,6 +3089,38 @@
         }
       }
     },
+    "JobsLast": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt fertig: {0}, {1}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last finished: {0}, {1}"
+          }
+        }
+      }
+    },
+    "JobsNoneYet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starte einen mit pcn run, dann erscheint er hier."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start one with pcn run and it shows here."
+          }
+        }
+      }
+    },
     "Kpi_Computed": {
       "localizations": {
         "de": {
@@ -3633,22 +3665,6 @@
         }
       }
     },
-    "LoadMore": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mehr laden"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Load more"
-          }
-        }
-      }
-    },
     "Log": {
       "localizations": {
         "de": {
@@ -4182,13 +4198,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nichts läuft, nichts wartet."
+            "value": "Keine aktiven Jobs"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nothing running or waiting."
+            "value": "No active jobs"
           }
         }
       }
@@ -4513,6 +4529,22 @@
         }
       }
     },
+    "OpenHistory": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Verlauf"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open history"
+          }
+        }
+      }
+    },
     "OpenLogFolder": {
       "localizations": {
         "de": {
@@ -4525,6 +4557,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open the log folder"
+          }
+        }
+      }
+    },
+    "PageNext": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next page"
+          }
+        }
+      }
+    },
+    "PageNumber": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seite {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page {0}"
+          }
+        }
+      }
+    },
+    "PagePrevious": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorherige Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous page"
+          }
+        }
+      }
+    },
+    "PageRange": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} bis {1} von {2}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} to {1} of {2}"
+          }
+        }
+      }
+    },
+    "PageRangeMore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} bis {1} von mehr als {2}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} to {1} of more than {2}"
           }
         }
       }

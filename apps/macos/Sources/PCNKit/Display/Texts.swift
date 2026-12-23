@@ -283,7 +283,7 @@ public struct Texts: Sendable {
     /// "mac · agent 0.2.0 · cache 3.2 GB of 20 GB".
     public func agentInfo(_ me: LocalStatus) -> String {
         var parts = [me.device]
-        if let version = me.agentVersion { parts.append(format(.agentVersion, version)) }
+        if let version = me.agentVersion { parts.append(format(.agentVersion, Self.version(version))) }
         if me.cacheLimit.bytes > 0 { parts.append(format(.cache, bytes(me.cacheUsed), bytes(me.cacheLimit))) }
         return parts.filter { !$0.isEmpty }.joined(separator: Self.separator)
     }
@@ -672,6 +672,27 @@ public struct Texts: Sendable {
         guard calendar.isDate(date, equalTo: now, toGranularity: .year) else { return dateAndTime(date) }
         return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone)
             .day().month(.defaultDigits).hour().minute())
+    }
+
+    /// A version as people say it: "0.3.0", and between two versions with the commit that tells
+    /// builds apart, "0.3.0 (1a2b3c4)". What is no version, such as a bare commit, stays as it is.
+    public static func version(_ version: String) -> String {
+        guard let match = version.wholeMatch(of: #/v?(?<number>\d+\.\d+(?:\.\d+)?)(?:-\d+-g(?<commit>[0-9a-f]+))?(?:-(?<dirty>dirty))?/#) else { return version }
+        let notes = [match.output.commit, match.output.dirty].compactMap { $0.map(String.init) }
+        return String(match.output.number) + (notes.isEmpty ? "" : " (" + notes.joined(separator: ", ") + ")")
+    }
+
+    /// "21 to 40 of 147"; "of more than 1,000" while the hub has rows that were not asked for yet.
+    public func pageRange(_ page: Int, size: Int, rows: Int, more: Bool) -> String {
+        func whole(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
+        return format(more ? .pageRangeMore : .pageRange, whole((page - 1) * size + 1), whole(min(page * size, rows)), whole(rows))
+    }
+
+    /// Under "No active jobs": the job that finished last, or how to start the first one.
+    public func jobsNone(_ jobs: [Job], now: Date) -> String {
+        let done = jobs.filter { $0.state.isTerminal && $0.finished != nil }
+        guard let last = done.max(by: { $0.finished! < $1.finished! }), let finished = last.finished else { return self[.jobsNoneYet] }
+        return format(.jobsLast, Self.jobName(last), ago(finished, now: now))
     }
 
     /// A line without the detail in brackets at its end, for a place too narrow for both.

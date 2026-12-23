@@ -484,6 +484,31 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         return local.ToString(day, Culture) + " " + local.ToString("t", Culture);
     }
 
+    /// <summary>
+    /// A version as people say it: "0.3.0", and between two versions with the commit that tells
+    /// builds apart, "0.3.0 (1a2b3c4)". What is no version, such as a bare commit, stays as it is.
+    /// </summary>
+    public static string Version(string version)
+    {
+        var m = Described().Match(version);
+        if (!m.Success) return version;
+        var notes = new[] { m.Groups["commit"], m.Groups["dirty"] }.Where(g => g.Success).Select(g => g.Value).ToList();
+        return m.Groups["number"].Value + (notes.Count > 0 ? " (" + string.Join(", ", notes) + ")" : "");
+    }
+
+    [GeneratedRegex(@"^v?(?<number>\d+\.\d+(\.\d+)?)(-\d+-g(?<commit>[0-9a-f]+))?(-(?<dirty>dirty))?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Described();
+
+    /// <summary>"21 to 40 of 147"; "of more than 1,000" while the hub has rows that were not asked for yet.</summary>
+    public string PageRange(int page, int size, int rows, bool more) =>
+        Format(more ? K.PageRangeMore : K.PageRange, ((page - 1) * size + 1).ToString("N0", Culture),
+            Math.Min(page * size, rows).ToString("N0", Culture), rows.ToString("N0", Culture));
+
+    /// <summary>Under "No active jobs": the job that finished last, or how to start the first one.</summary>
+    public string JobsNone(IReadOnlyList<Job> jobs, DateTimeOffset now) =>
+        jobs.Where(j => j.State.IsTerminal() && j.Finished is not null).MaxBy(j => j.Finished) is { } last
+            ? Format(K.JobsLast, JobName(last), Ago(last.Finished!.Value, now)) : this[K.JobsNoneYet];
+
     /// <summary>A line without the detail in brackets at its end, for a place too narrow for both.</summary>
     public static string Brief(string text) =>
         text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var at ? text[..at] : text;
@@ -547,7 +572,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     public string AgentInfo(LocalStatus me)
     {
         var parts = new List<string> { me.Device };
-        if (me.AgentVersion is { } version) parts.Add(Format(K.AgentVersion, version));
+        if (me.AgentVersion is { } version) parts.Add(Format(K.AgentVersion, Version(version)));
         if (me.CacheLimit > 0) parts.Add(Format(K.Cache, Bytes(me.CacheUsed), Bytes(me.CacheLimit)));
         return string.Join(Separator, parts.Where(p => p.Length > 0));
     }

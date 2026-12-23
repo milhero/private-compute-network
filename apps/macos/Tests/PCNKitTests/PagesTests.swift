@@ -150,6 +150,42 @@ struct ListPagesTests {
         #expect(HistoryPage.nextBefore([], pageSize: 0) == nil)
     }
 
+    @Test(arguments: [
+        (1, 1, "1"), (3, 7, "1 2 3 4 5 6 7"), (1, 8, "1 2 3 4 5 - 8"), (4, 12, "1 2 3 4 5 - 12"), (5, 12, "1 - 4 5 6 - 12"),
+        (8, 12, "1 - 7 8 9 - 12"), (9, 12, "1 - 8 9 10 11 12"), (12, 12, "1 - 8 9 10 11 12"),
+    ])
+    func pageNumbersKeepTheirPlace(page: Int, count: Int, expected: String) {
+        #expect(Pages.numbers(page, of: count).map { $0.map(String.init) ?? "-" }.joined(separator: " ") == expected)
+    }
+
+    @Test func pagesTellWhichRowsShow() throws {
+        let de = try Catalog.texts("de")
+        #expect([0, 20, 21, 147].map { Pages.count(rows: $0, size: 20) } == [1, 1, 2, 8])
+        #expect(de.pageRange(2, size: 20, rows: 147, more: false) == "21 bis 40 von 147")
+        #expect(de.pageRange(8, size: 20, rows: 147, more: false) == "141 bis 147 von 147")
+        #expect(de.pageRange(50, size: 20, rows: 1000, more: true) == "981 bis 1.000 von mehr als 1.000")
+    }
+
+    @Test func withoutAJobThePageNamesTheLastOne() throws {
+        let de = try Catalog.texts("de")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func job(_ id: String, _ state: JobState, _ ago: TimeInterval) throws -> Job {
+            var job = try JSONDecoder.pcn().decode(Job.self, from: Data(#"{"id": "\#(id)", "spec": {"project": "web", "name": "\#(id)"}, "state": "\#(state.rawValue)"}"#.utf8))
+            job.finished = now.addingTimeInterval(-ago)
+            return job
+        }
+        #expect(de.jobsNone([try job("lint", .failed, 2700), try job("build", .succeeded, 600)], now: now) == "Zuletzt fertig: build · web, vor 10 Min.")
+        #expect(de.jobsNone([], now: now) == "Starte einen mit pcn run, dann erscheint er hier.")
+    }
+
+    @Test(arguments: [
+        ("0.3.0", "0.3.0"), ("v0.3.0", "0.3.0"), ("0.3.0-4-g1a2b3c4", "0.3.0 (1a2b3c4)"), ("0.3.0-4-g1a2b3c4-dirty", "0.3.0 (1a2b3c4, dirty)"),
+        ("0.3.0-dirty", "0.3.0 (dirty)"), ("6559c8c", "6559c8c"), ("dev", "dev"),
+    ])
+    func versionsReadAsPeopleSayThem(built: String, shown: String) {
+        #expect(Texts.version(built) == shown)
+    }
+
     @Test func projectsCompareDevicesByMedian() {
         let jobs = [
             Make.job("1", .succeeded, device: "pc", started: -100, finished: -90, run: 8 * 60),

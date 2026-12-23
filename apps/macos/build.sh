@@ -16,7 +16,6 @@ set -euo pipefail
 # Everything below can be overridden from the environment.
 APP_NAME="${APP_NAME:-Private Compute Network}"
 BUNDLE_ID="${BUNDLE_ID:-local.pcn.menubar}"
-VERSION="${VERSION:-0.2.0}"
 MIN_MACOS="26.0"
 EXECUTABLE="PCNMenuBar"
 
@@ -25,6 +24,10 @@ OUT="${OUT:-$ROOT/build.noindex}"
 INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 APP="$OUT/$APP_NAME.app"
+# The last version tag, such as v0.3.0, and the commits since. macOS wants the bare number.
+FULL_VERSION="${VERSION:-$(git -C "$ROOT" describe --tags --match 'v[0-9]*' --dirty 2>/dev/null || echo 0.0.0)}"
+FULL_VERSION="${FULL_VERSION#v}"
+VERSION="${FULL_VERSION%%-*}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
 
 echo "==> Compiling (release)"
@@ -67,6 +70,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+    <key>PCNVersion</key><string>$FULL_VERSION</string>
     $ICON_KEY
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>

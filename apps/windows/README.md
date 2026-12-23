@@ -36,8 +36,8 @@ Settings > General it can quit instead.
   job uses and how long it would take on each device; for a finished job it is
   above the log.
 - **History**: the timeline of any day and every run, newest first, filtered
-  by project, device, state and time span. The table loads 50 runs at a time
-  as you scroll. A row opens the log.
+  by project, device, state and time span. The table has numbered pages of 15
+  runs. A row opens the log.
 - **Projects**: per project for the last 30 days: the share that succeeded,
   the typical run time per device with the fastest marked, and the last runs.
 - **Statistics**: how much the devices were used today, in the last 3, 7 or 30

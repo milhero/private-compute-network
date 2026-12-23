@@ -19,7 +19,7 @@ history and your projects; a settings window; and a compact view in the menu bar
     first, shows what a running job uses and how long it would take on each
     device; for a finished job it is above the log.
   - **History**: finished jobs with filters for time, project, device and outcome,
-    loaded page by page, each with its log, which a button copies.
+    in numbered pages, each with its log, which a button copies.
   - **Projects**: per project the runs, the share that passed, run times per
     device and the time saved.
   - **Statistics**: how much the devices were used today, in the last 3, 7 or 30

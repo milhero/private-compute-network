@@ -15,6 +15,7 @@ internal sealed class JobsScreen : Screen
     private readonly List<(TextBlock Clock, Job Job)> clocks = [];
     private readonly List<(JobDetailsView View, string Job)> details = [];
     private string shown = "";
+    private EmptyState? empty;
 
     public JobsScreen(ViewContext ctx) : base(ctx, ctx.Texts[TextKeys.Jobs])
     {
@@ -24,6 +25,7 @@ internal sealed class JobsScreen : Screen
         Grid.SetRowSpan(log, 2);
         Children.Add(log);
         Body = list;
+        Scroller.SizeChanged += (_, _) => Centre();
     }
 
     public void ShowLog(Job job) => log.Show(job);
@@ -35,6 +37,7 @@ internal sealed class JobsScreen : Screen
         // Rebuild only when the jobs changed, so a click on a button is not lost under the pointer.
         var key = string.Join(",", state.Jobs.Select(j => j.Id + j.State + j.Device + j.Waiting + j.Estimates.Count))
             + "|" + string.Join(",", state.Devices.Select(d => d.Name + d.Color)) + "|" + state.Connection + state.HubReachable;
+        empty?.Show(state, now);
         if (key == shown)
         {
             // What the jobs use comes with every sign of life of their devices.
@@ -46,13 +49,14 @@ internal sealed class JobsScreen : Screen
         list.Children.Clear();
         clocks.Clear();
         details.Clear();
+        empty = null;
         var groups = JobsPage.Build(state.Jobs, state.Devices);
         if (groups.Count == 0)
         {
-            // "Nothing running" only when the hub could say so; otherwise why nothing is known.
-            var known = state.Connection == ConnectionState.Connected && state.HubReachable;
-            list.Children.Add(Parts.Wrapping(known ? T[TextKeys.NothingRunning] : T.HeaderTitle(state) + Texts.Separator + T.HeaderSubtitle(state),
-                13, P.TertiaryText));
+            empty = new EmptyState(Ctx);
+            empty.Show(state, now);
+            list.Children.Add(empty);
+            Centre();
             return;
         }
         foreach (var group in groups) list.Children.Add(Group(group, now));
@@ -62,6 +66,12 @@ internal sealed class JobsScreen : Screen
     {
         foreach (var (clock, job) in clocks)
             clock.Text = job.State == JobState.Queued ? T.QueuedJobWaitLabel(job, now) ?? "" : T.RunningJobClock(job, now);
+    }
+
+    /// <summary>In the middle of the page, a little above it, where the eye looks for the middle.</summary>
+    private void Centre()
+    {
+        if (empty is not null) empty.MinHeight = Math.Max(0, Scroller.ActualHeight - Ui.PagePadding - 72);
     }
 
     private Border Group(JobGroup group, DateTimeOffset now)

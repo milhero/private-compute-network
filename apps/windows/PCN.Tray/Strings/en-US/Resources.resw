@@ -122,7 +122,7 @@
     <value>Jobs</value>
   </data>
   <data name="NothingRunning" xml:space="preserve">
-    <value>Nothing running or waiting.</value>
+    <value>No active jobs</value>
   </data>
   <data name="Running" xml:space="preserve">
     <value>Running</value>
@@ -627,9 +627,6 @@
   </data>
   <data name="HistoryEmpty" xml:space="preserve">
     <value>No runs for this selection</value>
-  </data>
-  <data name="LoadMore" xml:space="preserve">
-    <value>Load more</value>
   </data>
   <data name="ProjectsEmpty" xml:space="preserve">
     <value>No projects in the last 30 days</value>
@@ -1293,5 +1290,29 @@
   </data>
   <data name="Sensor_job_cpus" xml:space="preserve">
     <value>Cores used by jobs</value>
+  </data>
+  <data name="JobsLast" xml:space="preserve">
+    <value>Last finished: {0}, {1}</value>
+  </data>
+  <data name="JobsNoneYet" xml:space="preserve">
+    <value>Start one with pcn run and it shows here.</value>
+  </data>
+  <data name="OpenHistory" xml:space="preserve">
+    <value>Open history</value>
+  </data>
+  <data name="PagePrevious" xml:space="preserve">
+    <value>Previous page</value>
+  </data>
+  <data name="PageNext" xml:space="preserve">
+    <value>Next page</value>
+  </data>
+  <data name="PageNumber" xml:space="preserve">
+    <value>Page {0}</value>
+  </data>
+  <data name="PageRange" xml:space="preserve">
+    <value>{0} to {1} of {2}</value>
+  </data>
+  <data name="PageRangeMore" xml:space="preserve">
+    <value>{0} to {1} of more than {2}</value>
   </data>
 </root>

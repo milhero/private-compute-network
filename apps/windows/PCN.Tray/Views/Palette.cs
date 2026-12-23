@@ -166,5 +166,8 @@ internal static class Glyphs
     public const string Copy = "\uE8C8";
     public const string Check = "\uE73E";
     public const string Down = "\uE70D";
+    public const string Left = "\uE76B";
+    public const string Right = "\uE76C";
+    public const string Offline = "\uF384";
     public const string Up = "\uE70E";
 }

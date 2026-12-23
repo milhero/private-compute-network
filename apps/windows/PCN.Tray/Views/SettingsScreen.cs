@@ -491,7 +491,7 @@ internal sealed class SettingsScreen : Screen
             {
                 table.Children.Add(Parts.Hairline(P));
                 var seen = d.Online ? T[TextKeys.Online] : d.LastSeen is { } last ? T.Ago(last, now) : "–";
-                table.Children.Add(DeviceLine(d.Name, string.Join(", ", d.Roles), d.Version ?? "–", seen, P.Device(d.Color, d.Name)));
+                table.Children.Add(DeviceLine(d.Name, string.Join(", ", d.Roles), d.Version is { } version ? Texts.Version(version) : "–", seen, P.Device(d.Color, d.Name)));
             }
             yield return rows.Group(T[TextKeys.Devices], table);
         }
@@ -551,8 +551,8 @@ internal sealed class SettingsScreen : Screen
     private IEnumerable<FrameworkElement> About(NetworkState state)
     {
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "–";
-        // A build adds "+<commit>"; the version alone is enough here.
-        version = version.Split('+')[0];
+        // The build adds "+<commit>" of its own.
+        version = Texts.Version(version.Split('+')[0]);
         var folder = Path.GetDirectoryName(SettingsStore.DefaultPath())!;
         var open = Parts.Button(T[TextKeys.OpenFolder], P, glyph: Glyphs.Folder);
         open.Click += (_, _) =>
@@ -571,7 +571,7 @@ internal sealed class SettingsScreen : Screen
         var help = new HyperlinkButton { Content = T[TextKeys.HelpDetail], NavigateUri = new Uri(AppLinks.Help), Foreground = P.Accent };
         yield return rows.Group(null,
             rows.Row(T[TextKeys.AppVersion], null, Parts.Mono(version, 13, P.SecondaryText)),
-            rows.Row(T[TextKeys.AgentVersionLabel], null, Parts.Mono(state.ThisDevice?.AgentVersion ?? T[TextKeys.Unknown], 13, P.SecondaryText)),
+            rows.Row(T[TextKeys.AgentVersionLabel], null, Parts.Mono(state.ThisDevice?.AgentVersion is { } agent ? Texts.Version(agent) : T[TextKeys.Unknown], 13, P.SecondaryText)),
             rows.Row(T[TextKeys.Logs], null, open),
             rows.Row(T[TextKeys.Help], null, help));
     }

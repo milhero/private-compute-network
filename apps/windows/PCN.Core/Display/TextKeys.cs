@@ -232,7 +232,6 @@ public static class TextKeys
     public const string RangeMonth = "Range_Month";
     public const string RangeAll = "Range_All";
     public const string HistoryEmpty = "HistoryEmpty";
-    public const string LoadMore = "LoadMore";
     public const string ProjectsEmpty = "ProjectsEmpty";
     public const string ProjectsPeriod = "Projects_Period";
     public const string ProjectsSuccess = "Projects_Success";
@@ -455,4 +454,12 @@ public static class TextKeys
     public const string SensorGpuMhz = "Sensor_gpu_mhz";
     public const string SensorJobs = "Sensor_jobs";
     public const string SensorJobCpus = "Sensor_job_cpus";
+    public const string JobsLast = "JobsLast";
+    public const string JobsNoneYet = "JobsNoneYet";
+    public const string OpenHistory = "OpenHistory";
+    public const string PagePrevious = "PagePrevious";
+    public const string PageNext = "PageNext";
+    public const string PageNumber = "PageNumber";
+    public const string PageRange = "PageRange";
+    public const string PageRangeMore = "PageRangeMore";
 }
