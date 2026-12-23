@@ -28,6 +28,7 @@ public partial class App : Application, IAppActions
     private SettingsService settings = null!;
     private LocalApiClient client = null!;
     private NetworkModel model = null!;
+    private readonly Setup setup = new(Path.Combine(AppContext.BaseDirectory, "bin"), LocalApiConfig.DefaultDirectory());
     private PageData data = null!;
     private JobNotifier notifier = null!;
     private TrayIconController tray = null!;
@@ -62,7 +63,7 @@ public partial class App : Application, IAppActions
 
         // %LOCALAPPDATA%\Private Compute Network\config\local-api.json, or PCN_CONFIG_DIR.
         client = new LocalApiClient(LocalApiConfig.DefaultFile());
-        model = new NetworkModel(client);
+        model = new NetworkModel(client, new NetworkModelOptions { Setup = () => setup.State });
         data = new PageData(client, TimeZoneInfo.Local);
 
         notifier = new JobNotifier(texts, state => settings.Current.Notifies(state));
@@ -70,7 +71,7 @@ public partial class App : Application, IAppActions
         notifier.Register();
 
         window = new MainWindow(model, data, texts, settings, this);
-        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, wake: Wake, quit: Quit)
+        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, wake: Wake, setUp: SetUp, quit: Quit)
         {
             Accent = settings.Current.Accent,
         };
@@ -175,6 +176,18 @@ public partial class App : Application, IAppActions
         tray.SetTexts(texts);
         tray.Update(model.State, texts, WakeFromTray());
         window.Rebuild(texts);
+    }
+
+    public void SetUp()
+    {
+        // The window stays open afterwards: what comes next, pcn invite for example, is typed there.
+        var terminal = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/k pcn setup")
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        };
+        terminal.Environment["PATH"] = setup.Programs + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+        System.Diagnostics.Process.Start(terminal)?.Dispose();
     }
 
     private static async Task Run(Func<Task> action)

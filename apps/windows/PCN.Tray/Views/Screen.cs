@@ -37,6 +37,9 @@ public interface IAppActions
     /// <summary>Opens the jobs page with the log of this job beside the list.</summary>
     void ShowLog(Job job);
 
+    /// <summary>Opens a terminal with pcn setup.</summary>
+    void SetUp();
+
     void Quit();
 }
 
@@ -139,7 +142,7 @@ internal abstract class Screen : Grid
         }
     }
 
-    /// <summary>A calm line in place of content that could not be loaded, with a retry button.</summary>
+    /// <summary>A line in place of content that could not be loaded, with a retry button.</summary>
     protected FrameworkElement Failure(string message)
     {
         var retry = Parts.Button(T[TextKeys.Retry], P, glyph: Glyphs.Refresh, quiet: true);

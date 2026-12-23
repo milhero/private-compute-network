@@ -27,17 +27,20 @@ internal sealed class TrayIconController : IDisposable
     private readonly Action open;
     private readonly Action<PauseMode> pause;
     private readonly Action<string> wake;
+    private readonly Action setUp;
     private readonly Action quit;
     private Texts texts;
     private PauseMode shownPause = PauseMode.Off;
     private string? shownWake;
+    private bool shownSetup;
 
-    public TrayIconController(Texts texts, Action open, Action<PauseMode> pause, Action<string> wake, Action quit)
+    public TrayIconController(Texts texts, Action open, Action<PauseMode> pause, Action<string> wake, Action setUp, Action quit)
     {
         this.texts = texts;
         this.open = open;
         this.pause = pause;
         this.wake = wake;
+        this.setUp = setUp;
         this.quit = quit;
         icon = new TaskbarIcon
         {
@@ -54,13 +57,18 @@ internal sealed class TrayIconController : IDisposable
 
     /// <summary>
     /// Open, pause or resume this PC (pausing asks now or after the current job), wake the device
-    /// chosen in the settings while it sleeps, Quit.
+    /// chosen in the settings while it sleeps, Quit. While this PC is in no network, there is
+    /// setting it up instead of pausing.
     /// </summary>
     private MenuFlyout Menu()
     {
         var menu = new MenuFlyout();
         menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.Open], Command = new RelayCommand(open) });
-        if (shownPause.IsPaused())
+        if (shownSetup)
+        {
+            menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.SetUp], Command = new RelayCommand(setUp) });
+        }
+        else if (shownPause.IsPaused())
         {
             menu.Items.Add(new MenuFlyoutItem { Text = texts[TextKeys.ResumeThisPc], Command = new RelayCommand(() => pause(PauseMode.Off)) });
         }
@@ -89,14 +97,15 @@ internal sealed class TrayIconController : IDisposable
     public void Update(NetworkState state, Texts texts, string? wakeTarget)
     {
         // The menu offers what fits: Resume while paused, Pause otherwise, and Wake while the device sleeps.
-        if (state.Paused.IsPaused() != shownPause.IsPaused() || wakeTarget != shownWake)
+        if (state.Paused.IsPaused() != shownPause.IsPaused() || wakeTarget != shownWake || state.OffersSetup != shownSetup)
         {
+            shownSetup = state.OffersSetup;
             shownPause = state.Paused;
             shownWake = wakeTarget;
             icon.ContextFlyout = Menu();
         }
-        // Right after launch there is nothing to tell yet; "idle" is the calm default.
-        this.state = state.Connection == ConnectionState.Starting ? TrayState.Idle : state.TrayState;
+        // Right after launch there is nothing to tell yet, and not being set up is no fault.
+        this.state = state.Connection is ConnectionState.Starting or ConnectionState.NotConfigured ? TrayState.Idle : state.TrayState;
         SetIcon(this.state);
         var tip = texts.ToolTip(state);
         if (icon.ToolTipText != tip) icon.ToolTipText = tip;

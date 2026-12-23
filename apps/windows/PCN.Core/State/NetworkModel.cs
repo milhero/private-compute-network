@@ -10,12 +10,14 @@ public sealed record NetworkModelOptions
     public TimeProvider Time { get; init; } = TimeProvider.System;
     /// <summary>Spreads reconnect delays a little (0.8 to 1.2 by default); tests pass a constant.</summary>
     public Func<double> Jitter { get; init; } = () => 0.8 + Random.Shared.NextDouble() * 0.4;
+    /// <summary>Asked each time there is no agent on this PC.</summary>
+    public Func<SetupState> Setup { get; init; } = () => SetupState.Unavailable;
 }
 
 /// <summary>
 /// The app's view of the network. It polls the local agent every few seconds, listens to the live
 /// event stream in parallel (reconnecting with increasing delays), and turns every failure into a
-/// calm state instead of an error message.
+/// state the window can show instead of an error message.
 /// <para>
 /// The current picture is <see cref="State"/>, an immutable snapshot. <see cref="Changed"/> and
 /// <see cref="JobFinished"/> are raised on background threads; the UI marshals them itself.
@@ -208,7 +210,8 @@ public sealed class NetworkModel : IAsyncDisposable
         catch (Exception e)
         {
             var connection = ConnectionFor(e);
-            Mutate(s => s.Connection == connection ? s : s with { Connection = connection });
+            var setup = connection == ConnectionState.NotConfigured ? options.Setup() : SetupState.Unavailable;
+            Mutate(s => s.Connection == connection && s.Setup == setup ? s : s with { Connection = connection, Setup = setup });
             return;
         }
 

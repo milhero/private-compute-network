@@ -65,8 +65,8 @@ public partial class TextsTests
 
     [Theory]
     [InlineData(ConnectionState.Starting, "Connecting…", "Looking for the local agent.")]
-    [InlineData(ConnectionState.NotConfigured, "No agent found", "pcn-agent in WSL is not running or not set up yet. This window updates by itself.")]
-    [InlineData(ConnectionState.AgentUnreachable, "Agent not running", "Start pcn-agent in WSL. This window updates by itself.")]
+    [InlineData(ConnectionState.NotConfigured, "Not set up", "This PC has not joined a network yet. Add it with pcn setup.")]
+    [InlineData(ConnectionState.AgentUnreachable, "Agent not running", "It may still be starting. This window updates by itself.")]
     [InlineData(ConnectionState.Unauthorized, "Access denied", "The agent did not accept the token in local-api.json.")]
     [InlineData(ConnectionState.AgentError, "Agent not responding", "It sent an answer this app does not understand.")]
     public void Header_CalmMessagesForAgentProblems(ConnectionState connection, string title, string subtitle)
@@ -80,8 +80,10 @@ public partial class TextsTests
     public void Header_German()
     {
         var state = NetworkState.Initial with { Connection = ConnectionState.NotConfigured };
-        Assert.Equal("Kein Agent gefunden", De.HeaderTitle(state));
-        Assert.StartsWith("pcn-agent in WSL läuft nicht", De.HeaderSubtitle(state));
+        Assert.Equal("Nicht eingerichtet", De.HeaderTitle(state));
+        Assert.EndsWith("Mit pcn setup hinzufügen.", De.HeaderSubtitle(state));
+        Assert.DoesNotContain("pcn setup", De.HeaderSubtitle(state with { Setup = SetupState.Ready }));
+        Assert.Equal("Verschickt nur Jobs", De.HeaderTitle(state with { Setup = SetupState.SendsOnly }));
         Assert.Equal("Rechnet", De.HeaderTitle(Connected()));
     }
 

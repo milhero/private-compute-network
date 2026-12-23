@@ -12,6 +12,7 @@ public static class TextKeys
     // Header titles
     public const string HeaderConnecting = "Header_Connecting";
     public const string HeaderNoAgent = "Header_NoAgent";
+    public const string HeaderSendsOnly = "Header_SendsOnly";
     public const string HeaderAgentNotRunning = "Header_AgentNotRunning";
     public const string HeaderAccessDenied = "Header_AccessDenied";
     public const string HeaderAgentError = "Header_AgentError";
@@ -24,6 +25,9 @@ public static class TextKeys
     // Header subtitles
     public const string SubtitleConnecting = "Subtitle_Connecting";
     public const string SubtitleNoAgent = "Subtitle_NoAgent";
+    public const string SubtitleNotJoined = "Subtitle_NotJoined";
+    public const string SubtitleSendsOnly = "Subtitle_SendsOnly";
+    public const string SetUp = "SetUp";
     public const string SubtitleAgentNotRunning = "Subtitle_AgentNotRunning";
     public const string SubtitleAccessDenied = "Subtitle_AccessDenied";
     public const string SubtitleAgentError = "Subtitle_AgentError";

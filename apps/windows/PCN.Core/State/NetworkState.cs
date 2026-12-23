@@ -18,6 +18,10 @@ public sealed record NetworkState
         StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
 
     public ConnectionState Connection { get; init; } = ConnectionState.Starting;
+    /// <summary>What can be done while the connection is <see cref="ConnectionState.NotConfigured"/>.</summary>
+    public SetupState Setup { get; init; } = SetupState.Unavailable;
+    /// <summary>This PC is in no network yet, and the app can change that.</summary>
+    public bool OffersSetup => Connection == ConnectionState.NotConfigured && Setup == SetupState.Ready;
     /// <summary>What the local agent reports about this PC; null until it answered once.</summary>
     public LocalStatus? ThisDevice { get; init; }
     public IReadOnlyList<Device> Devices { get; init; } = [];

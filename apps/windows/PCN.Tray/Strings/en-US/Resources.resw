@@ -23,7 +23,10 @@
     <value>Connecting…</value>
   </data>
   <data name="Header_NoAgent" xml:space="preserve">
-    <value>No agent found</value>
+    <value>Not set up</value>
+  </data>
+  <data name="Header_SendsOnly" xml:space="preserve">
+    <value>Only sends jobs</value>
   </data>
   <data name="Header_AgentNotRunning" xml:space="preserve">
     <value>Agent not running</value>
@@ -53,10 +56,19 @@
     <value>Looking for the local agent.</value>
   </data>
   <data name="Subtitle_NoAgent" xml:space="preserve">
-    <value>pcn-agent in WSL is not running or not set up yet. This window updates by itself.</value>
+    <value>This PC has not joined a network yet. Add it with pcn setup.</value>
+  </data>
+  <data name="Subtitle_NotJoined" xml:space="preserve">
+    <value>This PC has not joined a network yet.</value>
+  </data>
+  <data name="Subtitle_SendsOnly" xml:space="preserve">
+    <value>This app needs the agent, which only devices that run jobs have. Here, pcn ui shows the network in the browser.</value>
+  </data>
+  <data name="SetUp" xml:space="preserve">
+    <value>Set up…</value>
   </data>
   <data name="Subtitle_AgentNotRunning" xml:space="preserve">
-    <value>Start pcn-agent in WSL. This window updates by itself.</value>
+    <value>It may still be starting. This window updates by itself.</value>
   </data>
   <data name="Subtitle_AccessDenied" xml:space="preserve">
     <value>The agent did not accept the token in local-api.json.</value>

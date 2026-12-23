@@ -190,7 +190,7 @@ internal sealed class OverviewScreen : Screen
         // Only another set of jobs builds the card again. Everything that moves in it, the bar above
         // all, is kept and updated, so loading fresh figures does not make it start over.
         var key = string.Join(",", model.Running.Select(r => r.Job.Id + r.Job.State + r.Job.Device + r.Color)) + "|" +
-            string.Join(",", model.Next.Select(j => j.Id + j.Waiting)) + "|" + model.Waiting + "|" + known + state.Connection;
+            string.Join(",", model.Next.Select(j => j.Id + j.Waiting)) + "|" + model.Waiting + "|" + known + state.Connection + state.Setup;
         if (key == runningShown)
         {
             foreach (var update in live) update(model, now);
@@ -205,6 +205,13 @@ internal sealed class OverviewScreen : Screen
             {
                 running.Children.Add(Parts.Text(T.HeaderTitle(state), 15, FontWeights.SemiBold, P.Text));
                 running.Children.Add(Parts.Wrapping(T.HeaderSubtitle(state), 12.5, P.TertiaryText));
+                if (state.OffersSetup)
+                {
+                    var setUp = Parts.Button(T[TextKeys.SetUp], P, accent: true);
+                    setUp.HorizontalAlignment = HorizontalAlignment.Left;
+                    setUp.Click += (_, _) => Ctx.Actions.SetUp();
+                    running.Children.Add(setUp);
+                }
                 return;
             }
             running.Children.Add(Parts.Text(T[TextKeys.RunningNothing], 15, FontWeights.SemiBold, P.Text));

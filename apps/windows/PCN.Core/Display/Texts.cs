@@ -29,7 +29,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     public string HeaderTitle(NetworkState s) => this[s.Connection switch
     {
         ConnectionState.Starting => K.HeaderConnecting,
-        ConnectionState.NotConfigured => K.HeaderNoAgent,
+        ConnectionState.NotConfigured => s.Setup == SetupState.SendsOnly ? K.HeaderSendsOnly : K.HeaderNoAgent,
         ConnectionState.AgentUnreachable => K.HeaderAgentNotRunning,
         ConnectionState.Unauthorized => K.HeaderAccessDenied,
         ConnectionState.AgentError => K.HeaderAgentError,
@@ -49,7 +49,13 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         switch (s.Connection)
         {
             case ConnectionState.Starting: return this[K.SubtitleConnecting];
-            case ConnectionState.NotConfigured: return this[K.SubtitleNoAgent];
+            case ConnectionState.NotConfigured:
+                return this[s.Setup switch
+                {
+                    SetupState.Ready => K.SubtitleNotJoined,
+                    SetupState.SendsOnly => K.SubtitleSendsOnly,
+                    _ => K.SubtitleNoAgent,
+                }];
             case ConnectionState.AgentUnreachable: return this[K.SubtitleAgentNotRunning];
             case ConnectionState.Unauthorized: return this[K.SubtitleAccessDenied];
             case ConnectionState.AgentError: return this[K.SubtitleAgentError];
