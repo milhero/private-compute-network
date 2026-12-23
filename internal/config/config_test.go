@@ -33,6 +33,22 @@ func TestAgentRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSuggestMemoryFollowsTheMachine(t *testing.T) {
+	gib := func(n float64) api.Bytes { return api.Bytes(n * float64(api.GiB)) }
+	for total, want := range map[api.Bytes]api.Bytes{
+		0:         4 * api.GiB, // unknown
+		gib(3.8):  1 * api.GiB,
+		gib(7.6):  4 * api.GiB,
+		gib(16):   8 * api.GiB,
+		gib(31.3): 16 * api.GiB,
+		gib(62.7): 31 * api.GiB,
+	} {
+		if got := SuggestMemory(total); got != want {
+			t.Errorf("%s: %s, want %s", total.Human(), got, want)
+		}
+	}
+}
+
 func TestAgentValidation(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "agent.yml"), []byte("hub: http://x\nname: a\nnetwork_pool: 8.8.0.0/16\n"), 0o600)

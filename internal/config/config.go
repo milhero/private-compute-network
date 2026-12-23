@@ -198,6 +198,17 @@ func AgentDefaults() Agent {
 	}
 }
 
+// SuggestMemory is how much memory jobs may use on a new device with that much in total: half of it,
+// and at least 2 GiB less than there is, the most the settings allow.
+func SuggestMemory(total api.Bytes) api.Bytes {
+	if total <= 0 {
+		return 4 * api.GiB
+	}
+	half := (total/2 + api.GiB/2) / api.GiB
+	most := (total - 2*api.GiB) / api.GiB
+	return max(1, min(half, most)) * api.GiB
+}
+
 // defaultShutdown is the power-off command where the agent may use one without extra rights:
 // under WSL2 it asks Windows, which lets a signed-in user's processes shut down. Elsewhere it is
 // left empty, so the agent refuses until agent.yml names a command.

@@ -94,6 +94,7 @@ func enrollCmd() *cobra.Command {
 			switch {
 			case errors.Is(err, os.ErrNotExist):
 				cfg = config.AgentDefaults()
+				cfg.Limits.Memory = config.SuggestMemory((&daemon.LoadProbe{Dir: p.Config}).Read().MemTotal)
 			case err != nil:
 				fmt.Fprintln(os.Stderr, "note: existing agent.yml has problems, keeping what could be read:", err)
 			}
@@ -119,7 +120,8 @@ func enrollCmd() *cobra.Command {
 			if err := config.SaveAgent(p.Config, cfg); err != nil {
 				return err
 			}
-			fmt.Printf("enrolled %q with roles %v\nsettings: %s\n", name, resp.Roles, filepath.Join(p.Config, "agent.yml"))
+			fmt.Printf("enrolled %q with roles %v\njobs may use %g CPUs and %s of memory\nsettings: %s\n", name, resp.Roles,
+				cfg.Limits.CPUs, cfg.Limits.Memory, filepath.Join(p.Config, "agent.yml"))
 			return nil
 		},
 	}
