@@ -88,6 +88,10 @@ func (l Load) Values() map[string]float64 {
 	return v
 }
 
+// Busiest is the load of the processor or of the graphics processor, whichever is higher. A device
+// is as slow as its fullest part, so the two are never averaged.
+func (l Load) Busiest() float64 { return max(l.CPUPercent, l.Sensors[SensorGPU]) }
+
 // ForeignCPU is the processor load in percent that does not come from pcn's own jobs. cores is used
 // when the device did not say how many it has.
 func (l Load) ForeignCPU(cores float64) float64 {

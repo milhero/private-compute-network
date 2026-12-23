@@ -70,7 +70,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	s.Load.Add(id.Name, s.Store.Now(), hb.Load.CPUPercent)
+	s.Load.Add(id.Name, s.Store.Now(), hb.Load.CPUPercent, hb.Load.Busiest())
 	resp := api.HeartbeatResponse{}
 	active, err := s.Store.Jobs(store.JobFilter{Device: id.Name, States: []api.JobState{api.JobRunning}})
 	if err != nil {

@@ -16,10 +16,12 @@ type Appearance struct {
 	Color string `json:"color"`
 }
 
-// LoadPoint is the mean CPU load of a device over one minute that starts at At.
+// LoadPoint is the mean load of a device over one minute that starts at At.
 type LoadPoint struct {
 	At         time.Time `json:"at"`
 	CPUPercent float64   `json:"cpu_percent"`
+	// BusiestPercent is the mean of the busier part at each moment, see Load.Busiest.
+	BusiestPercent float64 `json:"busiest_percent"`
 }
 
 // LoadHistory is the recent load per device; a minute without heartbeats has no point.

@@ -44,6 +44,8 @@ type Config struct {
 	LogRetention      api.Duration   `yaml:"log_retention"`
 	Surface           surface.Config `yaml:"surface"`
 	Stats             StatsConfig    `yaml:"stats"`
+	// BusyPercent is the CPU load of other programs from which a device takes no new jobs; 0 is off.
+	BusyPercent float64 `yaml:"busy_percent"`
 
 	dir string
 }
@@ -64,6 +66,7 @@ func defaults() Config {
 		ResultRetention:   api.Duration(7 * 24 * time.Hour),
 		LogRetention:      api.Duration(30 * 24 * time.Hour),
 		Stats:             StatsConfig{BaselineTag: sched.DefaultBaselineTag},
+		BusyPercent:       store.DefaultBusyPercent,
 	}
 }
 
@@ -83,6 +86,9 @@ func loadConfig(path string) (Config, error) {
 	if c.Stats.BaselineTag == "" {
 		return c, fmt.Errorf("%s: stats.baseline_tag must name a device tag", path)
 	}
+	if c.BusyPercent < 0 || c.BusyPercent > 100 {
+		return c, fmt.Errorf("%s: busy_percent must be from 0 to 100", path)
+	}
 	c.dir = filepath.Dir(path)
 	return c, nil
 }
@@ -97,7 +103,12 @@ func openStore(c Config) (*store.Store, error) {
 	if err := os.MkdirAll(c.DataDir, 0o750); err != nil {
 		return nil, err
 	}
-	return store.Open(filepath.Join(c.DataDir, "hub.db"), key)
+	s, err := store.Open(filepath.Join(c.DataDir, "hub.db"), key)
+	if err != nil {
+		return nil, err
+	}
+	s.BusyPercent = c.BusyPercent
+	return s, nil
 }
 
 func main() {

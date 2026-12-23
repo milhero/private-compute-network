@@ -28,7 +28,7 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | GET | `/v1/audit?limit=` | client | `[]AuditEntry` |
 | GET | `/v1/surface` | client, observer, operator | `SurfaceReport`, the last attack surface check ([surface.md](surface.md)) |
 | GET | `/v1/stats?from=&to=&bucket=&tz=&group=` | client, observer, operator | `Stats`: finished jobs per hour or day and per device or project, with totals and the time saved against the devices tagged `stats.baseline_tag` (see below) |
-| GET | `/v1/load?minutes=` | client, observer, operator | `LoadHistory`: per device the mean CPU load of each minute, 1 to 60 minutes (default 60), from the hub's memory; a minute without heartbeats has no point |
+| GET | `/v1/load?minutes=` | client, observer, operator | `LoadHistory`: per device the mean CPU load of each minute and that of its busiest part (CPU or GPU), 1 to 60 minutes (default 60), from the hub's memory; a minute without heartbeats has no point |
 | GET | `/v1/devices/{name}/measurements?hours=` | client, observer, operator | `DeviceMeasurements`: what the device measured over the last hours (1 to 17520, default 24), by the minute up to 48 hours and by the hour beyond. `now` holds the last values by name, `points` is `[{"at": time, "values": {name: [samples, mean, highest]}}]`, `slowdown`, `influences` and `runs` are what the hub learned from past runs |
 | GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`, `surface.updated`) |
 
@@ -76,7 +76,7 @@ Each text field that says why comes with a code for the apps: `blocked_reason` n
 on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `basis_code` next to
 `reason` and `basis` in estimates. A code is `{code, args}`; the text fields keep their wording.
 
-- Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `other` (`text`, from an agent without codes).
+- Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `cpu_busy` (`percent`, from the hub: other programs keep the processor busy), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `other` (`text`, from an agent without codes).
 - Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus`, `too_little_memory`, `no_device`, and the device codes above.
 - Estimate basis: `runs_here` (`runs`), `runs_elsewhere` (`runs`), `no_history` (`kind`), each with `busy_percent` when the run time was stretched for the device's load.
 

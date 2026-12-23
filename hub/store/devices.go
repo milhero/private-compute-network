@@ -237,6 +237,10 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	if r == nil && hb.Blocked != "" {
 		r = api.ReasonOther(hb.Blocked)
 	}
+	// What the device itself reports goes first; the check still sees every heartbeat.
+	if busy := s.overload.check(name, s.Now(), s.BusyPercent, hb); r == nil {
+		r = busy
+	}
 	// Older apps and Home Assistant read only the text.
 	if r != nil && hb.Blocked == "" {
 		hb.Blocked = r.Text()

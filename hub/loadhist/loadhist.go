@@ -1,4 +1,4 @@
-// Package loadhist keeps the recent CPU load of each device in memory, one mean per minute.
+// Package loadhist keeps the recent load of each device in memory, one mean per minute.
 package loadhist
 
 import (
@@ -18,8 +18,9 @@ type History struct {
 
 type minute struct {
 	start time.Time
-	sum   float64
-	n     int
+	// sums of the CPU load and of the busiest part
+	cpu, busiest float64
+	n            int
 }
 
 // New keeps the given window of history.
@@ -28,7 +29,7 @@ func New(window time.Duration) *History {
 }
 
 // Add records one load sample of a device.
-func (h *History) Add(device string, at time.Time, cpu float64) {
+func (h *History) Add(device string, at time.Time, cpu, busiest float64) {
 	start := at.UTC().Truncate(time.Minute)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -36,10 +37,11 @@ func (h *History) Add(device string, at time.Time, cpu float64) {
 	// Samples nearly always arrive in order; keep the minutes sorted when one does not.
 	i, found := slices.BinarySearchFunc(ms, start, func(m minute, t time.Time) int { return m.start.Compare(t) })
 	if found {
-		ms[i].sum += cpu
+		ms[i].cpu += cpu
+		ms[i].busiest += busiest
 		ms[i].n++
 	} else {
-		ms = slices.Insert(ms, i, minute{start: start, sum: cpu, n: 1})
+		ms = slices.Insert(ms, i, minute{start: start, cpu: cpu, busiest: busiest, n: 1})
 	}
 	latest := ms[len(ms)-1].start.Add(time.Minute)
 	h.dev[device] = prune(ms, latest.Add(-h.window))
@@ -67,7 +69,7 @@ func (h *History) Points(minutes int, now time.Time) map[string][]api.LoadPoint 
 		var p []api.LoadPoint
 		for _, m := range ms {
 			if !m.start.Before(from) && !m.start.After(now) {
-				p = append(p, api.LoadPoint{At: m.start, CPUPercent: m.sum / float64(m.n)})
+				p = append(p, api.LoadPoint{At: m.start, CPUPercent: m.cpu / float64(m.n), BusiestPercent: m.busiest / float64(m.n)})
 			}
 		}
 		if len(ms) == 0 {

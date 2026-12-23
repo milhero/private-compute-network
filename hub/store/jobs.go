@@ -69,6 +69,8 @@ type JobRow struct {
 	Expected api.Bytes
 	// ExpectedCPUs is the same for cores.
 	ExpectedCPUs float64
+	// Waited is how long a queued job has waited, filled in by the scheduler.
+	Waited time.Duration
 }
 
 func newJobID() string {

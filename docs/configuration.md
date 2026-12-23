@@ -62,4 +62,5 @@ Next to `agent.yml`. The agent writes it when the desktop app changes a setting 
 | `result_retention` | `168h` | how long job results stay |
 | `log_retention` | `720h` | how long job logs stay |
 | `surface` | no targets | the attack surface report, see [surface.md](surface.md) |
+| `busy_percent` | 85 | a device gets no new jobs while other programs keep its processor busier than this for half a minute; it does again a minute after the load fell 15 points below. Jobs that can run nowhere else (`vps-only` or pinned) go there all the same, others after ten minutes of waiting. `0` off |
 | `stats.baseline_tag` | `vps` | devices with this tag are what the statistics count saved time against ([api.md](api.md#statistics)) |

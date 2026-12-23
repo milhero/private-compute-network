@@ -135,6 +135,10 @@ type Store struct {
 	masterKey []byte
 	// Now is the clock; tests replace it.
 	Now func() time.Time
+	// BusyPercent is the CPU load of other programs from which a device takes no new jobs; 0 turns
+	// the check off.
+	BusyPercent float64
+	overload    overload
 }
 
 // Open opens or creates the database at path. masterKey (32 bytes) encrypts secrets.
