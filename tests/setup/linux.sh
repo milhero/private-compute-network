@@ -3,11 +3,19 @@
 # hub and the commands in the user's account, the agent as a service. It installs services and firewall
 # rules, so it runs on throwaway machines only, such as those of the CI.
 #
-#   CI=true tests/setup/linux.sh DIR      DIR holds pcn, pcn-agent and pcn-hub
+#   CI=true tests/setup/linux.sh DIR            DIR holds pcn, pcn-agent and pcn-hub
+#   CI=true tests/setup/linux.sh --package DEB  installs, updates and removes that package
 set -euo pipefail
 
 [[ "${CI:-}" == true ]] || { echo "this changes the machine it runs on; see the first lines of $0" >&2; exit 2; }
-bin="$(cd "$1" && pwd)"
+package=""
+if [[ "$1" == --package ]]; then
+	package="$(realpath "$2")"
+	sudo apt-get install -y "$package"
+	bin=/usr/bin
+else
+	bin="$(cd "$1" && pwd)"
+fi
 here="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$bin:$PATH" XDG_RUNTIME_DIR="/run/user/$(id -u)"
 
@@ -55,6 +63,16 @@ sudo systemctl restart pcn-agent
 systemctl --user restart pcn-hub
 pcn hello box
 
+if [[ -n "$package" ]]; then
+	step "update"
+	running() { systemctl show -p MainPID --value pcn-agent; systemctl --user show -p MainPID --value pcn-hub; }
+	before="$(running)"
+	sudo apt-get install -y --reinstall "$package"
+	pcn hello box
+	after="$(running)"
+	[[ -z "$(comm -12 <(sort <<<"$before") <(sort <<<"$after"))" ]] || fail "a service still runs the earlier program: $before, now $after"
+fi
+
 step "other addresses for the jobs"
 sudo sed -i 's|^network_pool: .*|network_pool: 10.214.0.0/16|' /etc/pcn/agent.yml
 sudo pcn-agent service install
@@ -82,6 +100,13 @@ pcn hello other
 sudo pcn-agent check
 
 step "removal"
-sudo pcn-agent service uninstall
-pcn-hub service uninstall
+if [[ -n "$package" ]]; then
+	sudo apt-get remove -y pcn
+	[[ -e /etc/systemd/system/pcn-agent.service ]] && fail "the agent stayed"
+	systemctl --user is-active --quiet pcn-hub && fail "the hub still runs"
+	sudo nft list table inet pcn_isolation 2>/dev/null && fail "the firewall rules stayed"
+else
+	sudo pcn-agent service uninstall
+	pcn-hub service uninstall
+fi
 step "done"

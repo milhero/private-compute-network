@@ -1,8 +1,18 @@
 # Setting up a pcn network
 
 The programs are `pcn` (the command line), `pcn-agent` (runs jobs) and `pcn-hub` (keeps the queue, decides
-where a job runs and issues the certificates). Keep them in one folder, best one on your `PATH`.
-`make build` puts them into `dist/<os>-<arch>/`.
+where a job runs and issues the certificates).
+
+| | |
+|---|---|
+| Mac, Linux | `curl -fsSL https://raw.githubusercontent.com/milhero/private-compute-network/main/install.sh \| sh` |
+| Debian, Ubuntu | `sudo apt install ./pcn_VERSION_linux_amd64.deb` with the file from the [latest release](https://github.com/milhero/private-compute-network/releases/latest) |
+| Fedora | `sudo dnf install ./pcn_VERSION_linux_amd64.rpm` |
+| Windows | unpack `pcn_VERSION_windows_amd64.zip` into a folder on your `PATH` |
+
+The same again installs a newer version, and the hub and the agent on that computer start again with it.
+Update the computer with the hub first. `make build` puts programs of your own into `dist/<os>-<arch>/`;
+keep the three in one folder.
 
 Every address and name below is an example.
 

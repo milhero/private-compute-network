@@ -94,6 +94,9 @@ if [[ -n "$target" ]]; then
 	install_file "$bin/pcn" "$target/pcn" 0755 || true
 else
 	target="$(cd "$bin" && pwd)"
+	# A package has replaced the programs already, but the service may still run the earlier ones.
+	running="$(readlink "/proc/$(systemctl show -p MainPID --value pcn-agent.service 2>/dev/null)/exe" || true)"
+	[[ -z "$running" || "$running" == "$target/pcn-agent" ]] || changed=true
 fi
 
 # The agent writes its key, certificate and settings here during enrollment, before the service

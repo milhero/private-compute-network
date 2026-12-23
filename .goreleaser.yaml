@@ -1,0 +1,117 @@
+# Builds everything a release offers for the command line. A tag v1.2.3 starts it in the CI
+# (.github/workflows/release.yml), which leaves the release as a draft. To try it here:
+#
+#   goreleaser release --snapshot --clean
+version: 2
+project_name: pcn
+dist: dist/release
+
+before:
+  hooks:
+    - mkdir -p dist/extra
+    - sh -c "go run ./deploy/release/licenses > dist/extra/THIRD_PARTY_LICENSES"
+    - sh -c "for s in bash zsh fish; do go run ./cli completion $s > dist/extra/pcn.$s || exit 1; done"
+
+builds:
+  - &program
+    id: pcn
+    binary: pcn
+    main: ./cli
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X github.com/milhero/private-compute-network/internal/version.Version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+  - <<: *program
+    id: pcn-hub
+    binary: pcn-hub
+    main: ./hub
+  # On Windows the agent runs inside of WSL, with the program for Linux.
+  - <<: *program
+    id: pcn-agent
+    binary: pcn-agent
+    main: ./agent
+    goos: [linux, darwin]
+
+archives:
+  - id: archive
+    name_template: 'pcn_{{ .Version }}_{{ if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_{{ .Arch }}'
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    allow_different_binary_count: true
+    wrap_in_directory: true
+    files:
+      - LICENSE
+      - NOTICE
+      - src: dist/extra/THIRD_PARTY_LICENSES
+        strip_parent: true
+
+nfpms:
+  - package_name: pcn
+    file_name_template: "pcn_{{ .Version }}_linux_{{ .Arch }}"
+    formats: [deb, rpm]
+    vendor: Milan Ronnenberg
+    maintainer: Milan Ronnenberg <194710123+milhero@users.noreply.github.com>
+    homepage: https://github.com/milhero/private-compute-network
+    description: |-
+      Runs tests, builds and renders on your own computers.
+      A small hub queues the jobs and picks the device that finishes them first. Each job runs in a
+      container of its own, kept away from the home network.
+    license: Apache-2.0
+    section: devel
+    umask: 0o022
+    recommends: [nftables]
+    scripts:
+      postinstall: deploy/release/postinstall.sh
+      preremove: deploy/release/preremove.sh
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/pcn/copyright
+      - src: NOTICE
+        dst: /usr/share/doc/pcn/NOTICE
+      - src: dist/extra/THIRD_PARTY_LICENSES
+        dst: /usr/share/doc/pcn/THIRD_PARTY_LICENSES
+      - src: dist/extra/pcn.bash
+        dst: /usr/share/bash-completion/completions/pcn
+      - src: dist/extra/pcn.fish
+        dst: /usr/share/fish/vendor_completions.d/pcn.fish
+      - src: dist/extra/pcn.zsh
+        dst: /usr/share/zsh/vendor-completions/_pcn
+        packager: deb
+      - src: dist/extra/pcn.zsh
+        dst: /usr/share/zsh/site-functions/_pcn
+        packager: rpm
+    overrides:
+      deb:
+        suggests: [docker.io]
+
+checksum:
+  name_template: checksums.txt
+
+# Needs the certificate and the key for Apple's notary service among the CI's secrets.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids: [pcn, pcn-hub, pcn-agent]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-devel"
+
+changelog:
+  disable: true
+
+release:
+  draft: true
+  prerelease: auto
