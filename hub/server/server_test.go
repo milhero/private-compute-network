@@ -283,6 +283,23 @@ func TestJobFlowAndLeaseOwnership(t *testing.T) {
 	}
 }
 
+func TestLeaseOfASmallDevice(t *testing.T) {
+	e := newEnv(t)
+	laptop := e.enroll(t, "laptop", api.RoleClient)
+	box := e.enroll(t, "box", api.RoleAgent)
+	do(t, box, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64",
+		Limits: api.Limits{MaxJobs: 1, CPUs: 2, Memory: api.GiB}}, nil)
+	var job api.Job
+	if st := do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: uploadSnapshot(t, e, laptop)}, &job); st != 201 {
+		t.Fatalf("submit: %d", st)
+	}
+	e.srv.Sched.Pass()
+	var lease api.Lease
+	if st := do(t, box, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease); st != 200 || lease.Job.Spec.Resources.Memory != api.GiB {
+		t.Fatalf("lease: %d %+v", st, lease.Job.Spec.Resources)
+	}
+}
+
 func TestRepeatedSubmitAndLocalReplacement(t *testing.T) {
 	e := newEnv(t)
 	vps := e.enroll(t, "vps", api.RoleClient)

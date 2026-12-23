@@ -28,7 +28,7 @@ jobs:
     # reuse: 7d              # take an earlier result for the same files, see below  [off]
     resources:
       cpus: 4                #                                              [2]
-      memory: 8G             # K, M, G, T                                   [4G]
+      memory: 8G             # K, M, G, T        [4G, or less if no device has that]
       gpu: false
     network: internet        # internet | none                              [internet]
     locality: anywhere       # anywhere | home (no vps or away) | vps-only  [anywhere]

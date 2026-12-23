@@ -28,7 +28,22 @@ const (
 )
 
 // declaredMemory is the most a job and its services can use.
-func declaredMemory(spec api.JobSpec) api.Bytes { return spec.Resources.Memory + serviceMemory(spec) }
+func declaredMemory(spec api.JobSpec) api.Bytes { return spec.Resources.Memory + spec.ServiceMemory() }
+
+// mostMemory is what the jobs of the largest device may use; 0 while there is none or it has no limit. In a
+// network of small devices a job that leaves its memory open makes do with that, see api.JobSpec.Within.
+func mostMemory(devices []api.Device) (most api.Bytes) {
+	for _, d := range devices {
+		if d.Limits.MaxJobs <= 0 {
+			continue
+		}
+		if d.Limits.Memory <= 0 {
+			return 0
+		}
+		most = max(most, d.Limits.Memory)
+	}
+	return most
+}
 
 // expectedMemory is what a job will likely use: the highest of its measured runs plus a margin, and
 // never more than it may use. Without enough measured runs it is all the job may use.
@@ -53,7 +68,9 @@ func expectedMemory(spec api.JobSpec, history []store.Run) api.Bytes {
 func (s *Scheduler) expecter(devices []api.Device) func(*store.JobRow) {
 	learned := s.crowd(devices)
 	memory := s.memoryExpecter()
+	most := mostMemory(devices)
 	return func(j *store.JobRow) {
+		j.Spec = j.Spec.Within(most)
 		j.Expected, j.ExpectedCPUs = memory(j.Spec), learned.cpus(j.Spec)
 	}
 }

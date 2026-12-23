@@ -205,7 +205,7 @@ func (d device) settings(dir, hub, name string) (config.Agent, error) {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		cfg = config.AgentDefaults()
-		cfg.Limits.Memory = config.SuggestMemory((&daemon.LoadProbe{Dir: dir}).Read().MemTotal)
+		cfg.Limits.Memory = config.SuggestMemory((&daemon.LoadProbe{Dir: dir}).Read().MemTotal, config.IsWSL())
 	case err != nil:
 		fmt.Fprintln(os.Stderr, "note: existing agent.yml has problems, keeping what could be read:", err)
 	}

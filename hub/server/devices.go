@@ -180,6 +180,8 @@ func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
 	if err := s.Store.SetLeaseToolbox(j.ID, j.LeaseGen, tb.Version, tb.Blob); err != nil {
 		s.Log.Error("record lease toolbox", "job", j.ID, "err", err)
 	}
+	// If no device of the network offers the default, this one is the largest and gives what it has.
+	j.Spec = j.Spec.Within(dev.Limits.Memory)
 	return api.Lease{Job: j.Job, LeaseGen: j.LeaseGen, Toolbox: tb, Secrets: secrets}, true
 }
 

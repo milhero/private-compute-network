@@ -43,8 +43,13 @@ func TestSuggestMemoryFollowsTheMachine(t *testing.T) {
 		gib(31.3): 16 * api.GiB,
 		gib(62.7): 31 * api.GiB,
 	} {
-		if got := SuggestMemory(total); got != want {
+		if got := SuggestMemory(total, false); got != want {
 			t.Errorf("%s: %s, want %s", total.Human(), got, want)
+		}
+	}
+	for total, want := range map[api.Bytes]api.Bytes{gib(3.8): api.GiB, gib(7.7): 5 * api.GiB, gib(15.6): 13 * api.GiB} {
+		if got := SuggestMemory(total, true); got != want {
+			t.Errorf("WSL with %s: %s, want %s", total.Human(), got, want)
 		}
 	}
 }

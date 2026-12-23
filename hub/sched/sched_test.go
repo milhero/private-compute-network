@@ -86,6 +86,35 @@ func TestPickHonoursAvoidTags(t *testing.T) {
 	}
 }
 
+// A project that says nothing about memory runs on small devices as well, if there are no others.
+func TestDefaultMemoryGivesWayToSmallDevices(t *testing.T) {
+	limit := func(b api.Bytes) func(*api.Device) { return func(d *api.Device) { d.Limits.Memory = b } }
+	small, large := dev("small", limit(api.GiB)), dev("large", limit(8*api.GiB))
+	sender := api.Device{Name: "sender", Online: true}
+	database := func(s *api.JobSpec) { s.Services = map[string]api.Service{"db": {Image: "mariadb"}} }
+	for _, c := range []struct {
+		name    string
+		devices []api.Device
+		job     store.JobRow
+		want    api.Bytes
+		fits    bool
+	}{
+		{"small only", []api.Device{small, sender}, job(nil), api.GiB, true},
+		{"beside a large one", []api.Device{small, large}, job(nil), 4 * api.GiB, false},
+		{"as asked for", []api.Device{small}, job(func(s *api.JobSpec) { s.Resources = api.Resources{CPUs: 2, Memory: 4 * api.GiB} }), 4 * api.GiB, false},
+		{"with a service", []api.Device{dev("small", limit(3*api.GiB))}, job(database), 2 * api.GiB, true},
+		{"no room beside the service", []api.Device{small}, job(database), api.GiB / 2, false},
+	} {
+		c.job.Spec = c.job.Spec.Within(mostMemory(c.devices))
+		if got := c.job.Spec.Resources.Memory; got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got.Human(), c.want.Human())
+		}
+		if name, _, _ := Pick(c.job, c.devices, nil); (name == "small") != c.fits {
+			t.Errorf("%s: runs on %q", c.name, name)
+		}
+	}
+}
+
 func TestPickRespectsCapacity(t *testing.T) {
 	devs := []api.Device{dev("pc", nil)}
 	if _, reason, ok := Pick(job(nil), devs, map[string]Usage{"pc": {Jobs: 2}}); ok || reason.Text() != "busy" {

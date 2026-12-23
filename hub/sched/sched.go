@@ -107,32 +107,19 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return because(api.ReasonCodeBusy)
 	case d.Limits.CPUs > 0 && spec.Resources.CPUs > d.Limits.CPUs:
 		return because(api.ReasonCodeTooFewCPUs)
-	case d.Limits.Memory > 0 && spec.Resources.Memory+serviceMemory(spec) > d.Limits.Memory:
+	case d.Limits.Memory > 0 && declaredMemory(spec) > d.Limits.Memory:
 		return because(api.ReasonCodeTooLittleMemory)
 	case d.Limits.AutoJobs:
 		if noRoom(job, d, u) {
 			return because(api.ReasonCodeBusy)
 		}
-	case d.Limits.Memory > 0 && u.Memory+spec.Resources.Memory+serviceMemory(spec) > d.Limits.Memory:
+	case d.Limits.Memory > 0 && u.Memory+declaredMemory(spec) > d.Limits.Memory:
 		return because(api.ReasonCodeBusy)
 	case d.Limits.CPUs > 0 && u.CPUs+spec.Resources.CPUs > d.Limits.CPUs*1.5:
 		// CPU is shared rather than reserved, but a device should not be oversubscribed by far.
 		return because(api.ReasonCodeBusy)
 	}
 	return nil
-}
-
-// serviceMemory is what helper services may use on top of the job (default 1 GB each).
-func serviceMemory(spec api.JobSpec) api.Bytes {
-	var total api.Bytes
-	for _, s := range spec.Services {
-		if s.Memory > 0 {
-			total += s.Memory
-		} else {
-			total += api.GiB
-		}
-	}
-	return total
 }
 
 // summarize returns the text of the most common reason, the first in order on a tie.
@@ -256,6 +243,7 @@ func (s *Scheduler) Pass() error {
 	wanted := map[string]bool{}
 	toWake := map[string]string{}
 	for _, j := range queued {
+		j.Spec = j.Spec.Within(mostMemory(devices))
 		var size int64
 		if s.BlobSize != nil && j.SnapshotBlob != "" {
 			size = s.BlobSize(j.SnapshotBlob)
@@ -528,7 +516,7 @@ func (s *Scheduler) Estimate(req api.EstimateRequest) (api.Estimate, error) {
 		addUsage(usage, deviceOf(devices, j.Device), j)
 		active[j.Device] = append(active[j.Device], activeJob(j, now))
 	}
-	return s.estimate(store.JobRow{Job: api.Job{Spec: req.Spec}}, int64(req.SnapshotBytes), devices, usage, active)
+	return s.estimate(store.JobRow{Job: api.Job{Spec: req.Spec.Within(mostMemory(devices))}}, int64(req.SnapshotBytes), devices, usage, active)
 }
 
 // bandwidth is the median snapshot download speed of a device, cached for a minute.
@@ -572,6 +560,7 @@ func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates
 	now := s.Store.Now()
 	expect := s.expecter(devices)
 	return func(j store.JobRow) (*api.Reason, []api.DeviceEstimate) {
+		j.Spec = j.Spec.Within(mostMemory(devices))
 		usage := map[string]Usage{}
 		active := map[string][]forecast.Active{}
 		for _, o := range jobs {

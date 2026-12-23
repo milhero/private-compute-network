@@ -30,7 +30,11 @@ const (
 	DefaultTargetArch = "amd64"
 	DefaultCPUs       = 2
 	DefaultMemory     = 4 * GiB
-	MaxTimeout        = 24 * time.Hour
+	// DefaultServiceMemory is what a service may use that asks for nothing.
+	DefaultServiceMemory = GiB
+	// minDefaultMemory is the least a job gets that asks for nothing, on however small a device.
+	minDefaultMemory = GiB / 2
+	MaxTimeout       = 24 * time.Hour
 	// MaxReuse is how long a result may be reused at most.
 	MaxReuse = 30 * 24 * time.Hour
 )
@@ -109,7 +113,7 @@ func (s *JobSpec) ApplyDefaults() {
 		s.Resources.CPUs = DefaultCPUs
 	}
 	if s.Resources.Memory == 0 {
-		s.Resources.Memory = DefaultMemory
+		s.Resources.Memory, s.Resources.MemoryDefault = DefaultMemory, true
 	}
 	if s.Locality == "" {
 		s.Locality = LocalityAnywhere

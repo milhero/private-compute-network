@@ -83,6 +83,30 @@ type Resources struct {
 	CPUs   float64 `json:"cpus" yaml:"cpus"`
 	Memory Bytes   `json:"memory" yaml:"memory"`
 	GPU    bool    `json:"gpu,omitempty" yaml:"gpu"`
+	// MemoryDefault says that the project file leaves the memory open, so a network of small devices may
+	// run the job with less.
+	MemoryDefault bool `json:"memory_default,omitempty" yaml:"-"`
+}
+
+// ServiceMemory is what the services may use on top of the job.
+func (s JobSpec) ServiceMemory() (total Bytes) {
+	for _, svc := range s.Services {
+		if svc.Memory > 0 {
+			total += svc.Memory
+		} else {
+			total += DefaultServiceMemory
+		}
+	}
+	return total
+}
+
+// Within is the job as it runs where jobs may use that much memory and not more; 0 is no limit. Only the
+// default gives way, never what a project asks for.
+func (s JobSpec) Within(memory Bytes) JobSpec {
+	if s.Resources.MemoryDefault && s.Resources.Memory == DefaultMemory && memory > 0 {
+		s.Resources.Memory = min(s.Resources.Memory, max(memory-s.ServiceMemory(), minDefaultMemory))
+	}
+	return s
 }
 
 // Service is a helper container that runs next to the job on its private network.

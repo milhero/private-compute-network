@@ -123,7 +123,7 @@
                 "integer"
               ],
               "pattern": "^[0-9]+(\\.[0-9]+)?([KMGTkmgt]([Ii]?[Bb])?)?$",
-              "description": "Memory the job may use, for example 8G.",
+              "description": "Memory the job may use, for example 8G. Without it a network whose devices all offer less than the default runs the job with what they have.",
               "default": "4G"
             },
             "gpu": {

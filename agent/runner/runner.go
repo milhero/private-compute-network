@@ -474,26 +474,20 @@ func (r *Runner) ensureToolbox(ctx context.Context, j Job, ref string, status fu
 	return nil
 }
 
-// defaultServiceMemory and defaultServiceCPUs apply to a service that asks for nothing.
-const (
-	defaultServiceMemory = api.GiB
-	defaultServiceCPUs   = 1
-)
+// defaultServiceCPUs applies to a service that asks for nothing.
+const defaultServiceCPUs = 1
 
 // JobLimits is what a job may use at most: its own limits and those of its services.
 func JobLimits(spec api.JobSpec) (cpus float64, memory api.Bytes) {
-	cpus, memory = spec.Resources.CPUs, spec.Resources.Memory
+	cpus = spec.Resources.CPUs
 	for _, svc := range spec.Services {
-		c, m := svc.CPUs, svc.Memory
-		if c <= 0 {
-			c = defaultServiceCPUs
+		if svc.CPUs > 0 {
+			cpus += svc.CPUs
+		} else {
+			cpus += defaultServiceCPUs
 		}
-		if m <= 0 {
-			m = defaultServiceMemory
-		}
-		cpus, memory = cpus+c, memory+m
 	}
-	return cpus, memory
+	return cpus, spec.Resources.Memory + spec.ServiceMemory()
 }
 
 // startServices starts the services one after the other and returns the digests of their images.
@@ -520,7 +514,7 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 		}
 		mem := int64(svc.Memory)
 		if mem <= 0 {
-			mem = int64(defaultServiceMemory)
+			mem = int64(api.DefaultServiceMemory)
 		}
 		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Project: spec.Project, Job: spec.Label(), Name: name, Image: imageID, Command: svc.Command,
 			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Network: network, DNS: r.DNS})
