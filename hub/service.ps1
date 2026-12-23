@@ -31,8 +31,10 @@ function Install-Hub {
     Register-ScheduledTask -TaskName $name -Description 'Queue and scheduler of your pcn network' -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Force | Out-Null
     Get-NetFirewallRule -Name $name, $wsl -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     New-NetFirewallRule -Name $name -DisplayName $name -Direction Inbound -Action Allow -Program $env:PCN_HUB -Profile Private, Domain | Out-Null
-    # The agent of this computer comes from WSL, a network Windows calls public.
-    New-NetFirewallRule -Name $wsl -DisplayName $wsl -Direction Inbound -Action Allow -Program $env:PCN_HUB -InterfaceAlias 'vEthernet (WSL*' | Out-Null
+    # The agent of this computer comes from WSL, a network Windows calls public. Its adapter is not there before
+    # WSL runs and is another one after every restart, so the rule names the addresses WSL takes instead. The
+    # adapter counts as wired, which keeps the rule from opening the hub to a public Wi-Fi with such addresses.
+    New-NetFirewallRule -Name $wsl -DisplayName $wsl -Direction Inbound -Action Allow -Program $env:PCN_HUB -RemoteAddress 172.16.0.0/12 -InterfaceType Wired | Out-Null
     Start-ScheduledTask -TaskName $name
 }
 

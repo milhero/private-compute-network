@@ -71,11 +71,27 @@ YML
 	jobs="$(curl -fsS -H "Authorization: Bearer $(field token)" "$(field url)/v1/jobs")"
 	grep -q '"name": *"reach"' <<< "$jobs" || fail "it sees no jobs of others"
 
-	step "after WSL was shut down"
+	step "after a restart of Windows"
+	# What it does to WSL: the network comes back with another adapter.
+	adapter() { powershell -NoProfile -Command "(Get-NetAdapter -IncludeHidden -Name 'vEthernet (WSL*').InterfaceGuid"; }
+	before="$(adapter)"
 	wsl --shutdown
 	sleep 2
+	powershell -NoProfile -Command "Get-HnsNetwork | Where-Object Name -like 'WSL*' | Remove-HnsNetwork"
 	powershell -NoProfile -Command "Start-ScheduledTask -TaskName 'pcn agent'"
 	pcn hello box
+	after="$(adapter)"
+	echo "adapter $before, then $after"
+	[[ -n "$after" && "$after" != "$before" ]] || fail "the network of WSL is still the old one"
+
+	step "the firewall"
+	windows="$(inside ip -4 route show default | awk '{print $3}' | tr -d '\r')"
+	reaches() { inside timeout 5 bash -c "exec 3<>/dev/tcp/$windows/7443"; }
+	rule() { powershell -NoProfile -Command "$1-NetFirewallRule -Name 'pcn hub from WSL'"; }
+	reaches || fail "the agent does not reach the hub"
+	rule Disable
+	reaches && fail "it reaches the hub without the rule, so this proves nothing"
+	rule Enable
 	pcn-agent check
 
 	step "update"
