@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/milhero/private-compute-network/internal/fsutil"
 	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
@@ -110,7 +111,7 @@ func serviceCmd(configPath *string) *cobra.Command {
 		if err != nil {
 			return service{}, err
 		}
-		exe, err := os.Executable()
+		exe, err := fsutil.Executable()
 		if err != nil {
 			return service{}, err
 		}
