@@ -15,7 +15,7 @@ import (
 )
 
 // Awake keeps the machine from going to sleep by itself while jobs run and it is on mains power. The
-// system's own helper does it and runs cat, which ends when this process closes the pipe or dies.
+// system's own helper does it and ends when this process closes the pipe or dies.
 type Awake struct {
 	Log *slog.Logger
 
@@ -29,19 +29,27 @@ type Awake struct {
 	failed bool
 }
 
-// NewAwake returns nil where the agent cannot do it: under WSL2 it is up to Windows.
+// stayAwake asks Windows not to go to sleep, until its input ends.
+const stayAwake = `$k = Add-Type -PassThru -Name Power -Namespace Pcn -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+if ($k::SetThreadExecutionState([uint32]'0x80000001') -eq 0) { exit 1 }
+[void][Console]::In.ReadLine()`
+
+// NewAwake returns nil where the agent cannot do it.
 func NewAwake(log *slog.Logger) *Awake {
 	switch goruntime.GOOS {
 	case "darwin":
 		// -s holds only on mains power, which macOS checks itself.
 		return &Awake{Log: log, argv: []string{"/usr/bin/caffeinate", "-s", "/bin/cat"}, mains: func() bool { return true }}
 	case "linux":
+		mains := func() bool { return onMains("/sys/class/power_supply") }
+		if config.IsWSL() {
+			return &Awake{Log: log, argv: []string{config.WindowsPowerShell, "-NoProfile", "-NonInteractive", "-Command", stayAwake}, mains: mains}
+		}
 		path, err := exec.LookPath("systemd-inhibit")
-		if err != nil || config.IsWSL() {
+		if err != nil {
 			return nil
 		}
-		return &Awake{Log: log, argv: []string{path, "--what=sleep:idle", "--mode=block", "--who=pcn", "--why=a job is running", "cat"},
-			mains: func() bool { return onMains("/sys/class/power_supply") }}
+		return &Awake{Log: log, argv: []string{path, "--what=sleep:idle", "--mode=block", "--who=pcn", "--why=a job is running", "cat"}, mains: mains}
 	}
 	return nil
 }

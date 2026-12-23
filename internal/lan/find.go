@@ -6,10 +6,13 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
+
+	"github.com/milhero/private-compute-network/internal/config"
 )
 
 // askAgain are the pauses before a question is repeated: Wi-Fi drops multicast packets.
@@ -28,14 +31,25 @@ const maxAnswers = 8
 // Lookup hands each address somebody claims for the hub with that name to got, until ctx ends. Anyone
 // on the network can answer: only the hub's certificate shows which address is right.
 func Lookup(ctx context.Context, host string, got func(netip.Addr)) error {
-	host = strings.TrimSuffix(host, ".") + "."
+	host = strings.TrimSuffix(host, ".")
+	var mu sync.Mutex
 	seen := map[netip.Addr]bool{}
-	return ask(ctx, dnsmessage.Question{Name: name(host), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}, func(m dnsmessage.Message) bool {
-		if a := address(m, host); a.IsValid() && !seen[a] {
+	add := func(a netip.Addr) (enough bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if a.IsValid() && !seen[a] && len(seen) < maxAnswers {
 			seen[a] = true
 			got(a)
 		}
 		return len(seen) == maxAnswers
+	}
+	if config.IsWSL() {
+		var asked sync.WaitGroup
+		asked.Go(func() { askWindows(ctx, host, func(a netip.Addr) { add(a) }) })
+		defer asked.Wait()
+	}
+	return ask(ctx, dnsmessage.Question{Name: name(host + "."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}, func(m dnsmessage.Message) bool {
+		return add(address(m, host+"."))
 	})
 }
 

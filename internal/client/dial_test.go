@@ -75,7 +75,7 @@ func TestHubByNameIgnoresWrongAnswers(t *testing.T) {
 	if err != nil || h.Version != "mine HTTP/2.0" {
 		t.Fatalf("%+v %v", h, err)
 	}
-	if took := time.Since(began); took > lookupTimeout {
+	if took := time.Since(began); took > lookupTimeout() {
 		t.Errorf("a dead address held the connection up for %v", took)
 	}
 	if c.HubIP() != netip.MustParseAddr("127.0.0.1") {

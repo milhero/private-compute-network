@@ -12,7 +12,7 @@ rules keep that from getting in the way:
 
 ## Staying awake
 
-A Mac or Linux machine on mains power does not go to sleep by itself while it runs a job; on battery it
+A machine on mains power does not go to sleep by itself while it runs a job; on battery it
 sleeps as usual, and the hub gives the job to another device. Closing the lid can still put a laptop
 to sleep. On Linux `install-agent.sh` adds the polkit rule this needs, except in virtual machines.
 

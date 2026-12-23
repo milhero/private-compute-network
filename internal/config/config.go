@@ -223,6 +223,9 @@ func defaultShutdown() []string {
 // service started by systemd.
 const WindowsSystem32 = "/mnt/c/Windows/System32"
 
+// WindowsPowerShell runs commands on the side of Windows.
+const WindowsPowerShell = WindowsSystem32 + "/WindowsPowerShell/v1.0/powershell.exe"
+
 // IsWSL reports whether this is a Linux system inside WSL2.
 func IsWSL() bool {
 	if goruntime.GOOS != "linux" {

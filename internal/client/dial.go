@@ -11,11 +11,17 @@ import (
 	"slices"
 	"time"
 
+	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/lan"
 )
 
 // lookupTimeout is how long a hub on the local network may take to answer to its name.
-const lookupTimeout = 1500 * time.Millisecond
+func lookupTimeout() time.Duration {
+	if config.IsWSL() {
+		return 10 * time.Second // a program of Windows has to start and ask
+	}
+	return 1500 * time.Millisecond
+}
 
 var errNoAnswer = errors.New("no hub answered on this network")
 
@@ -75,7 +81,7 @@ func (c *Client) dialByName(ctx context.Context, host, addr string) (net.Conn, e
 	found := make(chan netip.Addr)
 	go func() {
 		defer close(found)
-		lctx, stop := context.WithTimeout(ctx, lookupTimeout)
+		lctx, stop := context.WithTimeout(ctx, lookupTimeout())
 		defer stop()
 		_ = lookup(lctx, host, func(ip netip.Addr) {
 			select {
@@ -103,7 +109,7 @@ func (c *Client) dialByName(ctx context.Context, host, addr string) (net.Conn, e
 			if bySystem {
 				return nil, fmt.Errorf("%s: %w", host, last)
 			}
-			// The system may know a way where multicast does not get through, as under WSL2.
+			// The system may know the name where multicast does not get through, from its hosts file for example.
 			bySystem = true
 			pending++
 			go try(netip.Addr{}, addr)
