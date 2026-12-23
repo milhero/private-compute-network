@@ -100,6 +100,7 @@ func (a *Agent) localHandler(token string) http.Handler {
 	mux.HandleFunc("POST /v1/local/cache/clear", a.clearCache)
 	for _, route := range []string{
 		"GET /v1/devices",
+		"GET /v1/devices/{name}/measurements",
 		"GET /v1/jobs",
 		"GET /v1/jobs/{id}",
 		"GET /v1/jobs/{id}/logs",

@@ -33,6 +33,8 @@ type overloadState struct {
 	// since is when the load crossed the line that would change busy; zero while it has not.
 	since time.Time
 	busy  bool
+	// percent is the load that made it busy; it stays the reason while the device calms down.
+	percent int
 }
 
 // check takes one heartbeat and returns the reason to give the device no new jobs, or nil.
@@ -50,6 +52,9 @@ func (o *overload) check(name string, now time.Time, limit float64, hb api.Heart
 	}
 	st.seen = now
 	load := hb.Load.ForeignCPU(hb.Limits.CPUs)
+	if load >= limit {
+		st.percent = int(math.Round(load))
+	}
 	crossed, long := load >= limit, overloadAfter
 	if st.busy {
 		crossed, long = load < limit-overloadGap, calmAfter
@@ -66,5 +71,5 @@ func (o *overload) check(name string, now time.Time, limit float64, hb api.Heart
 	if !st.busy {
 		return nil
 	}
-	return api.ReasonCPUBusy(int(math.Round(load)))
+	return api.ReasonCPUBusy(st.percent)
 }

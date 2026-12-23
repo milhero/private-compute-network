@@ -29,7 +29,7 @@ A one-time code (created on the hub with `pcn-hub code`) is valid for a short ti
 | GET | `/v1/surface` | client, observer, operator | `SurfaceReport`, the last attack surface check ([surface.md](surface.md)) |
 | GET | `/v1/stats?from=&to=&bucket=&tz=&group=` | client, observer, operator | `Stats`: finished jobs per hour or day and per device or project, with totals and the time saved against the devices tagged `stats.baseline_tag` (see below) |
 | GET | `/v1/load?minutes=` | client, observer, operator | `LoadHistory`: per device the mean CPU load of each minute and that of its busiest part (CPU or GPU), 1 to 60 minutes (default 60), from the hub's memory; a minute without heartbeats has no point |
-| GET | `/v1/devices/{name}/measurements?hours=` | client, observer, operator | `DeviceMeasurements`: what the device measured over the last hours (1 to 17520, default 24), by the minute up to 48 hours and by the hour beyond. `now` holds the last values by name, `points` is `[{"at": time, "values": {name: [samples, mean, highest]}}]`, `slowdown`, `influences` and `runs` are what the hub learned from past runs |
+| GET | `/v1/devices/{name}/measurements?hours=&values=` | client, observer, operator | `DeviceMeasurements`: what the device measured over the last hours (1 to 17520, default 24), by the minute up to 48 hours and by the hour beyond. `values` names the ones wanted in `points`, separated by commas (default all). `now` holds the last values by name, `points` is `[{"at": time, "values": {name: [samples, mean, highest]}}]`, `slowdown`, `influences` and `runs` are what the hub learned from past runs |
 | GET | `/v1/events` | any | `text/event-stream` of `Event` (`device.updated`, `job.updated`, `surface.updated`) |
 
 Clients and operators see every job. Observers see every job without its command, environment and log. Agents and
@@ -136,6 +136,7 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | GET | `/v1/events` | SSE (forwarded) |
 | GET | `/v1/stats?…` | `Stats` (forwarded) |
 | GET | `/v1/load?minutes=` | `LoadHistory` (forwarded) |
+| GET | `/v1/devices/{name}/measurements?hours=&values=` | `DeviceMeasurements` (forwarded) |
 | POST | `/v1/devices/{name}/pause` | `Device` (forwarded) |
 | POST | `/v1/devices/{name}/wake` | `Device` (forwarded) |
 | PUT | `/v1/devices/{name}/wake` | `Device` (forwarded) |

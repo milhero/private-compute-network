@@ -42,6 +42,20 @@ func TestOverloadNeedsHalfAMinuteAndCalmsDown(t *testing.T) {
 	}
 }
 
+// "processor busy (21 %)" would make no sense while the device calms down.
+func TestOverloadKeepsTheLoadThatMadeItBusy(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	o := &overload{}
+	var last *api.Reason
+	for _, cpu := range []float64{90, 95, 97, 96, 21, 20} {
+		now = now.Add(10 * time.Second)
+		last = o.check("vps", now, 85, api.Heartbeat{Load: api.Load{CPUPercent: cpu}})
+	}
+	if last == nil || last.Args["percent"] != "96" {
+		t.Fatalf("reason %+v", last)
+	}
+}
+
 func TestOverloadCountsOnlyOtherPrograms(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	o := &overload{}
