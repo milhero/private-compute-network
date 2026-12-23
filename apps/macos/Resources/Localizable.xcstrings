@@ -1345,6 +1345,38 @@
         }
       }
     },
+    "Copied": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
     "Cpu": {
       "localizations": {
         "de": {
@@ -2513,6 +2545,342 @@
         }
       }
     },
+    "Invite_Admin": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darf Geräte hinzufügen und entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "May add and remove devices"
+          }
+        }
+      }
+    },
+    "Invite_Again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Einladung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New invitation"
+          }
+        }
+      }
+    },
+    "Invite_Both": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jobs ausführen und senden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run jobs and send them"
+          }
+        }
+      }
+    },
+    "Invite_BothDetail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für einen Mac. Linux und Windows brauchen zwei Einladungen, je eine zum Ausführen und zum Senden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For a Mac. Linux and Windows need two invitations, one for each."
+          }
+        }
+      }
+    },
+    "Invite_Command": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dem neuen Gerät ausführen:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run this on the new device:"
+          }
+        }
+      }
+    },
+    "Invite_Done": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} ist im Netz."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} is in."
+          }
+        }
+      }
+    },
+    "Invite_Expired": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Einladung ist abgelaufen oder wurde zurückgezogen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The invitation has expired or was withdrawn."
+          }
+        }
+      }
+    },
+    "Invite_LetIn": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnehmen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let in"
+          }
+        }
+      }
+    },
+    "Invite_Next": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "Invite_Number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} ({1}) zeigt eine Zahl. Hier eingeben:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} ({1}) shows a number. Type it here:"
+          }
+        }
+      }
+    },
+    "Invite_Purpose": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wofür ist das neue Gerät?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is the new device for?"
+          }
+        }
+      }
+    },
+    "Invite_Refused": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dreimal die falsche Zahl. Die Einladung ist beendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Three wrong numbers. The invitation has ended."
+          }
+        }
+      }
+    },
+    "Invite_Replaces": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein entferntes Gerät hieß auch {0}. Das neue übernimmt dessen Jobs und Verlauf."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A removed device was called {0}, too. The new one takes over its jobs and history."
+          }
+        }
+      }
+    },
+    "Invite_Run": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Jobs ausführen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only run jobs"
+          }
+        }
+      }
+    },
+    "Invite_RunApp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jobs ausführen, mit dieser App"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run jobs, with this app"
+          }
+        }
+      }
+    },
+    "Invite_RunAppDetail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Windows-PC. Die App zeigt alle Jobs."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Windows PC. The app shows every job."
+          }
+        }
+      }
+    },
+    "Invite_RunDetail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Server oder ein Rechner, der mithilft. Er sieht nur seine eigenen Jobs."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A server or a computer that helps out. It sees only its own jobs."
+          }
+        }
+      }
+    },
+    "Invite_Send": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Jobs senden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only send jobs"
+          }
+        }
+      }
+    },
+    "Invite_SendDetail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Rechner zum Arbeiten. Er sieht alle Jobs."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A computer to work on. It sees every job."
+          }
+        }
+      }
+    },
+    "Invite_Waiting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf das Gerät. Gültig bis {0}."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the device. Valid until {0}."
+          }
+        }
+      }
+    },
+    "Invite_Wrong": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist nicht die Zahl von {0}. Versuche übrig: {1}. War sie richtig eingegeben, hat ein anderes Gerät den Code benutzt: abbrechen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That is not the number {0} shows. Tries left: {1}. If it was typed correctly, another device has used the code: cancel."
+          }
+        }
+      }
+    },
     "JobOnDevice": {
       "localizations": {
         "de": {
@@ -2977,6 +3345,22 @@
         }
       }
     },
+    "Load_NameTaken": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Gerät mit diesem Namen ist schon im Netz."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A device of this name is already in the network."
+          }
+        }
+      }
+    },
     "Load_NotFound": {
       "localizations": {
         "de": {
@@ -3345,18 +3729,18 @@
         }
       }
     },
-    "ManageDevices_Later": {
+    "ManageDevices_NotAllowed": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kommt mit der Einrichtung neuer Geräte."
+            "value": "Dieses Gerät darf das noch nicht. Auf dem Hub erlauben: {0}"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comes with the setup of new devices."
+            "value": "This device may not do that yet. Allow it on the hub: {0}"
           }
         }
       }
@@ -4481,6 +4865,102 @@
         }
       }
     },
+    "RemoveDevice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerät entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove a device"
+          }
+        }
+      }
+    },
+    "RemoveDevice_Body": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es kann dann keine Jobs mehr ausführen oder senden. Zurück kommt es nur mit einer neuen Einladung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It can no longer run or send jobs. Only a new invitation brings it back."
+          }
+        }
+      }
+    },
+    "RemoveDevice_Confirm": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "RemoveDevice_Failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht entfernt: {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not removed: {0}"
+          }
+        }
+      }
+    },
+    "RemoveDevice_None": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine weiteren Geräte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No other devices"
+          }
+        }
+      }
+    },
+    "RemoveDevice_Title": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} entfernen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove {0}?"
+          }
+        }
+      }
+    },
     "ResumeDevice": {
       "localizations": {
         "de": {
@@ -4733,22 +5213,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "The settings of this Mac could not be loaded: {0}"
-          }
-        }
-      }
-    },
-    "SignOutDevice": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses Gerät abmelden"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove this device"
           }
         }
       }

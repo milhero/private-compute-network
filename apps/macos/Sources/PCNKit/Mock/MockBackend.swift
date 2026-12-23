@@ -41,6 +41,8 @@ public actor MockBackend: Backend {
     private var world: MockWorld
     private var streams: [UUID: AsyncThrowingStream<LiveUpdate, any Error>.Continuation] = [:]
     private var clock: Task<Void, Never>?
+    private var invitation: Invitation?
+    private var looks = 0
 
     public init(scenario: MockScenario = .normal) {
         self.scenario = scenario
@@ -158,6 +160,47 @@ public actor MockBackend: Backend {
     public func setAutoWake(device: String, enabled: Bool) async throws {
         try checkHub()
         broadcast(world.setAutoWake(enabled, of: device, now: .now))
+    }
+
+    /// A device called "air" answers after a few seconds and shows 123456.
+    public func invite(roles: [String]) async throws -> Invitation {
+        try checkHub()
+        looks = 0
+        let made = Invitation(id: UUID().uuidString, code: "U43A-E37M-YF3U-IAM5", triesLeft: 3, expires: Date.now.addingTimeInterval(15 * 60))
+        invitation = made
+        return made
+    }
+
+    public func invitation(id: String) async throws -> Invitation {
+        try checkHub()
+        guard var current = invitation, current.id == id else { throw BackendError.server(status: 404, code: "not_found") }
+        looks += 1
+        if looks == 4, current.state == .open {
+            (current.state, current.device, current.system) = (.answered, "air", "macOS")
+            invitation = current
+        }
+        return current
+    }
+
+    public func confirm(invitation id: String, number: String) async throws -> Invitation {
+        try checkHub()
+        guard var current = invitation, current.id == id else { throw BackendError.server(status: 404, code: "not_found") }
+        let right = number == "123456"
+        if !right { current.triesLeft -= 1 }
+        if right || current.triesLeft == 0 { current.state = right ? .confirmed : .refused }
+        invitation = current
+        if !right { throw BackendError.server(status: 409, code: "wrong_number") }
+        return current
+    }
+
+    public func withdraw(invitation id: String) async throws {
+        try checkHub()
+        invitation = nil
+    }
+
+    public func remove(device: String) async throws {
+        try checkHub()
+        world.devices.removeAll { $0.name == device }
     }
 
     public func sendPresence(_ report: PresenceReport) async throws {

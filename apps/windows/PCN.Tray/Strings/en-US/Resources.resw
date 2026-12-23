@@ -928,11 +928,98 @@
   <data name="AddDevice" xml:space="preserve">
     <value>Add a device</value>
   </data>
-  <data name="SignOutDevice" xml:space="preserve">
-    <value>Remove this device</value>
+  <data name="RemoveDevice" xml:space="preserve">
+    <value>Remove a device</value>
   </data>
-  <data name="ManageDevices_Later" xml:space="preserve">
-    <value>Comes with the setup of new devices.</value>
+  <data name="RemoveDevice_None" xml:space="preserve">
+    <value>No other devices</value>
+  </data>
+  <data name="RemoveDevice_Title" xml:space="preserve">
+    <value>Remove {0}?</value>
+  </data>
+  <data name="RemoveDevice_Body" xml:space="preserve">
+    <value>It can no longer run or send jobs. Only a new invitation brings it back.</value>
+  </data>
+  <data name="RemoveDevice_Confirm" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="RemoveDevice_Failed" xml:space="preserve">
+    <value>Not removed: {0}</value>
+  </data>
+  <data name="ManageDevices_NotAllowed" xml:space="preserve">
+    <value>This device may not do that yet. Allow it on the hub: {0}</value>
+  </data>
+  <data name="Invite_Purpose" xml:space="preserve">
+    <value>What is the new device for?</value>
+  </data>
+  <data name="Invite_Both" xml:space="preserve">
+    <value>Run jobs and send them</value>
+  </data>
+  <data name="Invite_BothDetail" xml:space="preserve">
+    <value>For a Mac. Linux and Windows need two invitations, one for each.</value>
+  </data>
+  <data name="Invite_Run" xml:space="preserve">
+    <value>Only run jobs</value>
+  </data>
+  <data name="Invite_RunDetail" xml:space="preserve">
+    <value>A server or a computer that helps out. It sees only its own jobs.</value>
+  </data>
+  <data name="Invite_RunApp" xml:space="preserve">
+    <value>Run jobs, with this app</value>
+  </data>
+  <data name="Invite_RunAppDetail" xml:space="preserve">
+    <value>A Windows PC. The app shows every job.</value>
+  </data>
+  <data name="Invite_Send" xml:space="preserve">
+    <value>Only send jobs</value>
+  </data>
+  <data name="Invite_SendDetail" xml:space="preserve">
+    <value>A computer to work on. It sees every job.</value>
+  </data>
+  <data name="Invite_Admin" xml:space="preserve">
+    <value>May add and remove devices</value>
+  </data>
+  <data name="Invite_Next" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Invite_Command" xml:space="preserve">
+    <value>Run this on the new device:</value>
+  </data>
+  <data name="Invite_Waiting" xml:space="preserve">
+    <value>Waiting for the device. Valid until {0}.</value>
+  </data>
+  <data name="Invite_Number" xml:space="preserve">
+    <value>{0} ({1}) shows a number. Type it here:</value>
+  </data>
+  <data name="Invite_Replaces" xml:space="preserve">
+    <value>A removed device was called {0}, too. The new one takes over its jobs and history.</value>
+  </data>
+  <data name="Invite_Wrong" xml:space="preserve">
+    <value>That is not the number {0} shows. Tries left: {1}. If it was typed correctly, another device has used the code: cancel.</value>
+  </data>
+  <data name="Invite_LetIn" xml:space="preserve">
+    <value>Let in</value>
+  </data>
+  <data name="Invite_Done" xml:space="preserve">
+    <value>{0} is in.</value>
+  </data>
+  <data name="Invite_Expired" xml:space="preserve">
+    <value>The invitation has expired or was withdrawn.</value>
+  </data>
+  <data name="Invite_Refused" xml:space="preserve">
+    <value>Three wrong numbers. The invitation has ended.</value>
+  </data>
+  <data name="Invite_Again" xml:space="preserve">
+    <value>New invitation</value>
+  </data>
+  <data name="Load_NameTaken" xml:space="preserve">
+    <value>A device of this name is already in the network.</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Copied" xml:space="preserve">
+    <value>Copied</value>
   </data>
   <data name="AppVersion" xml:space="preserve">
     <value>App version</value>

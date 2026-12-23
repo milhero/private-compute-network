@@ -179,6 +179,35 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
         await SendAsync(HttpMethod.Put, $"/v1/devices/{EscapeSegment(device)}/wake", Encoding.UTF8.GetBytes(auto ? """{"auto":true}""" : """{"auto":false}"""),
             cancellationToken).ConfigureAwait(false);
 
+    // MARK: Devices of the network
+
+    public async Task<Invitation> InviteAsync(IReadOnlyList<string> roles, CancellationToken cancellationToken = default)
+    {
+        var body = Encoding.UTF8.GetBytes(new System.Text.Json.Nodes.JsonObject
+        {
+            ["roles"] = new System.Text.Json.Nodes.JsonArray([.. roles.Select(r => System.Text.Json.Nodes.JsonValue.Create(r))]),
+        }.ToJsonString());
+        return Decode(await SendAsync(HttpMethod.Post, "/v1/invitations", body, cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseInvitation);
+    }
+
+    public async Task<Invitation> GetInvitationAsync(string id, CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Get, $"/v1/invitations/{EscapeSegment(id)}", null, cancellationToken).ConfigureAwait(false),
+            WireFormat.ParseInvitation);
+
+    public async Task<Invitation> ConfirmInvitationAsync(string id, string number, CancellationToken cancellationToken = default)
+    {
+        var body = Encoding.UTF8.GetBytes(new System.Text.Json.Nodes.JsonObject { ["number"] = number }.ToJsonString());
+        return Decode(await SendAsync(HttpMethod.Post, $"/v1/invitations/{EscapeSegment(id)}/confirm", body, cancellationToken)
+            .ConfigureAwait(false), WireFormat.ParseInvitation);
+    }
+
+    public async Task WithdrawInvitationAsync(string id, CancellationToken cancellationToken = default) =>
+        await SendAsync(HttpMethod.Delete, $"/v1/invitations/{EscapeSegment(id)}", null, cancellationToken).ConfigureAwait(false);
+
+    public async Task RemoveDeviceAsync(string device, CancellationToken cancellationToken = default) =>
+        await SendAsync(HttpMethod.Delete, $"/v1/devices/{EscapeSegment(device)}", null, cancellationToken).ConfigureAwait(false);
+
     // MARK: Live stream
 
     public async IAsyncEnumerable<LiveUpdate> GetLiveUpdatesAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)

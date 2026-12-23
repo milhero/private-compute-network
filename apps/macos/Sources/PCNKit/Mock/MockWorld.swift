@@ -291,6 +291,7 @@ struct MockWorld {
     func listedDevices() -> [Device] {
         devices.map { device in
             var device = device
+            device.roles = device.name == Self.thisMac ? ["agent", "client", "admin"] : ["agent"]
             for id in device.running {
                 guard let job = jobs.first(where: { $0.id == id }) else { continue }
                 device.load.jobs[id] = JobUsage(

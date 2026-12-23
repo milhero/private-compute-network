@@ -39,6 +39,14 @@ public protocol Backend: Sendable {
     /// Sets a device's color, a name from the device palette, for every device in the network.
     func setColor(device: String, color: String) async throws
     func setAutoWake(device: String, enabled: Bool) async throws
+    /// Invites one new device; the answer has the code to type on it. Needs the role admin, as do the next four.
+    func invite(roles: [String]) async throws -> Invitation
+    func invitation(id: String) async throws -> Invitation
+    /// Lets the device in that shows this number. Throws `.server` with the code "wrong_number" for another one.
+    func confirm(invitation: String, number: String) async throws -> Invitation
+    func withdraw(invitation: String) async throws
+    /// Takes a device out of the network; its certificate stops working at once.
+    func remove(device: String) async throws
     /// Tells the agent whether someone works at this Mac.
     func sendPresence(_ report: PresenceReport) async throws
 }
@@ -61,6 +69,11 @@ extension Backend {
     public func clearCache() async throws -> ByteCount { throw BackendError.unavailable }
     public func setColor(device: String, color: String) async throws { throw BackendError.unavailable }
     public func setAutoWake(device: String, enabled: Bool) async throws { throw BackendError.unavailable }
+    public func invite(roles: [String]) async throws -> Invitation { throw BackendError.unavailable }
+    public func invitation(id: String) async throws -> Invitation { throw BackendError.unavailable }
+    public func confirm(invitation: String, number: String) async throws -> Invitation { throw BackendError.unavailable }
+    public func withdraw(invitation: String) async throws { throw BackendError.unavailable }
+    public func remove(device: String) async throws { throw BackendError.unavailable }
     public func sendPresence(_ report: PresenceReport) async throws { throw BackendError.unavailable }
 }
 

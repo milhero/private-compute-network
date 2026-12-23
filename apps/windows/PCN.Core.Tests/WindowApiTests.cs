@@ -224,6 +224,34 @@ public class WindowApiTests
     }
 
     [Fact]
+    public async Task InvitesAndRemovesDevices()
+    {
+        var (client, handler, dir) = Client(r => r.Method == HttpMethod.Delete
+            ? StubHandler.Status(HttpStatusCode.NoContent)
+            : StubHandler.Json("""
+                {"id":"a b","state":"answered","device":"air","system":"macOS","replaces":true,"tries_left":3,"expires":"2026-12-23T18:00:00Z"}
+                """));
+        using var _d = dir;
+        using var _c = client;
+        var made = await client.InviteAsync(["agent"], Token);
+        Assert.Equal(new Invitation
+        {
+            Id = "a b", State = InvitationState.Answered, Device = "air", System = "macOS", Replaces = true, TriesLeft = 3,
+            Expires = new DateTimeOffset(2026, 12, 23, 18, 0, 0, TimeSpan.Zero),
+        }, made);
+        await client.GetInvitationAsync("a b", Token);
+        await client.ConfirmInvitationAsync("a b", "123456", Token);
+        await client.WithdrawInvitationAsync("a b", Token);
+        await client.RemoveDeviceAsync("air", Token);
+        Assert.Equal(
+            [
+                "POST /v1/invitations {\"roles\":[\"agent\"]}", "GET /v1/invitations/a%20b ",
+                "POST /v1/invitations/a%20b/confirm {\"number\":\"123456\"}", "DELETE /v1/invitations/a%20b ", "DELETE /v1/devices/air ",
+            ],
+            handler.Requests.Select(r => $"{r.Method} {r.Uri.PathAndQuery} {r.Body}"));
+    }
+
+    [Fact]
     public async Task ReadsLoadAndLogs()
     {
         var (client, handler, dir) = Client(r => r.RequestUri!.AbsolutePath.EndsWith("/logs")

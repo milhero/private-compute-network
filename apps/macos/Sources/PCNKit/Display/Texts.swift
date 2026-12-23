@@ -291,6 +291,7 @@ public struct Texts: Sendable {
         case .server(_, "forbidden"): return self[.loadForbidden]
         case .server(_, "not_found"): return self[.loadNotFound]
         case .server(_, "conflict"): return self[.loadConflict]
+        case .server(_, "name_taken"): return self[.loadNameTaken]
         case .hubUnreachable: return self[.loadHubUnreachable]
         case .agentUnreachable, .notConfigured: return self[.loadAgentUnreachable]
         case .unauthorized: return self[.loadUnauthorized]

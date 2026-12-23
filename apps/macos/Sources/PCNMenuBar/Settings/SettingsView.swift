@@ -498,13 +498,7 @@ private struct NetworkTab: View {
                     }
                 }
                 Section {
-                    SettingRow(title: texts[.manageDevices], detail: texts[.manageDevicesLater]) {
-                        HStack(spacing: 8) {
-                            Button(texts[.addDevice]) {}
-                            Button(texts[.signOutDevice]) {}
-                        }
-                        .disabled(true)
-                    }
+                    ManageDevicesRow()
                 }
             }
         }

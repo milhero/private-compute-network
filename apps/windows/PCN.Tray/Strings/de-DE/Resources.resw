@@ -928,11 +928,98 @@
   <data name="AddDevice" xml:space="preserve">
     <value>Gerät hinzufügen</value>
   </data>
-  <data name="SignOutDevice" xml:space="preserve">
-    <value>Dieses Gerät abmelden</value>
+  <data name="RemoveDevice" xml:space="preserve">
+    <value>Gerät entfernen</value>
   </data>
-  <data name="ManageDevices_Later" xml:space="preserve">
-    <value>Kommt mit der Einrichtung neuer Geräte.</value>
+  <data name="RemoveDevice_None" xml:space="preserve">
+    <value>Keine weiteren Geräte</value>
+  </data>
+  <data name="RemoveDevice_Title" xml:space="preserve">
+    <value>{0} entfernen?</value>
+  </data>
+  <data name="RemoveDevice_Body" xml:space="preserve">
+    <value>Es kann dann keine Jobs mehr ausführen oder senden. Zurück kommt es nur mit einer neuen Einladung.</value>
+  </data>
+  <data name="RemoveDevice_Confirm" xml:space="preserve">
+    <value>Entfernen</value>
+  </data>
+  <data name="RemoveDevice_Failed" xml:space="preserve">
+    <value>Nicht entfernt: {0}</value>
+  </data>
+  <data name="ManageDevices_NotAllowed" xml:space="preserve">
+    <value>Dieses Gerät darf das noch nicht. Auf dem Hub erlauben: {0}</value>
+  </data>
+  <data name="Invite_Purpose" xml:space="preserve">
+    <value>Wofür ist das neue Gerät?</value>
+  </data>
+  <data name="Invite_Both" xml:space="preserve">
+    <value>Jobs ausführen und senden</value>
+  </data>
+  <data name="Invite_BothDetail" xml:space="preserve">
+    <value>Für einen Mac. Linux und Windows brauchen zwei Einladungen, je eine zum Ausführen und zum Senden.</value>
+  </data>
+  <data name="Invite_Run" xml:space="preserve">
+    <value>Nur Jobs ausführen</value>
+  </data>
+  <data name="Invite_RunDetail" xml:space="preserve">
+    <value>Ein Server oder ein Rechner, der mithilft. Er sieht nur seine eigenen Jobs.</value>
+  </data>
+  <data name="Invite_RunApp" xml:space="preserve">
+    <value>Jobs ausführen, mit dieser App</value>
+  </data>
+  <data name="Invite_RunAppDetail" xml:space="preserve">
+    <value>Ein Windows-PC. Die App zeigt alle Jobs.</value>
+  </data>
+  <data name="Invite_Send" xml:space="preserve">
+    <value>Nur Jobs senden</value>
+  </data>
+  <data name="Invite_SendDetail" xml:space="preserve">
+    <value>Ein Rechner zum Arbeiten. Er sieht alle Jobs.</value>
+  </data>
+  <data name="Invite_Admin" xml:space="preserve">
+    <value>Darf Geräte hinzufügen und entfernen</value>
+  </data>
+  <data name="Invite_Next" xml:space="preserve">
+    <value>Weiter</value>
+  </data>
+  <data name="Invite_Command" xml:space="preserve">
+    <value>Auf dem neuen Gerät ausführen:</value>
+  </data>
+  <data name="Invite_Waiting" xml:space="preserve">
+    <value>Wartet auf das Gerät. Gültig bis {0}.</value>
+  </data>
+  <data name="Invite_Number" xml:space="preserve">
+    <value>{0} ({1}) zeigt eine Zahl. Hier eingeben:</value>
+  </data>
+  <data name="Invite_Replaces" xml:space="preserve">
+    <value>Ein entferntes Gerät hieß auch {0}. Das neue übernimmt dessen Jobs und Verlauf.</value>
+  </data>
+  <data name="Invite_Wrong" xml:space="preserve">
+    <value>Das ist nicht die Zahl von {0}. Versuche übrig: {1}. War sie richtig eingegeben, hat ein anderes Gerät den Code benutzt: abbrechen.</value>
+  </data>
+  <data name="Invite_LetIn" xml:space="preserve">
+    <value>Aufnehmen</value>
+  </data>
+  <data name="Invite_Done" xml:space="preserve">
+    <value>{0} ist im Netz.</value>
+  </data>
+  <data name="Invite_Expired" xml:space="preserve">
+    <value>Die Einladung ist abgelaufen oder wurde zurückgezogen.</value>
+  </data>
+  <data name="Invite_Refused" xml:space="preserve">
+    <value>Dreimal die falsche Zahl. Die Einladung ist beendet.</value>
+  </data>
+  <data name="Invite_Again" xml:space="preserve">
+    <value>Neue Einladung</value>
+  </data>
+  <data name="Load_NameTaken" xml:space="preserve">
+    <value>Ein Gerät mit diesem Namen ist schon im Netz.</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>Kopieren</value>
+  </data>
+  <data name="Copied" xml:space="preserve">
+    <value>Kopiert</value>
   </data>
   <data name="AppVersion" xml:space="preserve">
     <value>Version der App</value>

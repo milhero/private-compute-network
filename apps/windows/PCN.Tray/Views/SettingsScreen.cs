@@ -40,6 +40,7 @@ internal sealed class SettingsScreen : Screen
     private Tab tab = lastTab;
     private LocalSettings? local;
     private string? localError;
+    private string? manageProblem;
     private readonly AgentChange change = new();
     private string shown = "";
 
@@ -129,7 +130,7 @@ internal sealed class SettingsScreen : Screen
         {
             Tab.Appearance => string.Join(",", state.Devices.Select(d => d.Name + d.Color)),
             Tab.ThisPc => $"{state.Paused}{state.ThisDeviceName}{state.ThisDeviceEntry?.Os}{local is null}{localError}{state.RunningJobs.Count(j => j.Device == state.ThisDeviceName) > 0}",
-            Tab.Network => $"{state.HubReachable}{state.ThisDevice?.Hub}{state.ThisDevice?.ConnectedSince}" +
+            Tab.Network => $"{manageProblem}{state.HubReachable}{state.ThisDevice?.Hub}{state.ThisDevice?.ConnectedSince}" +
                 string.Join(",", state.Devices.Select(d => $"{d.Name}{d.Online}{d.Version}{d.Wakeable}{d.AutoWake}{d.LastSeen?.ToUnixTimeSeconds() / 60}{string.Join("+", d.Roles)}")),
             Tab.About => state.ThisDevice?.AgentVersion ?? "",
             _ => "",
@@ -510,11 +511,93 @@ internal sealed class SettingsScreen : Screen
             yield return rows.Group(T[TextKeys.WakeGroup], [.. wakeRows]);
         }
 
+        yield return rows.Group(null, ManageDevices(state));
+    }
+
+    /// <summary>Adds devices to the network and removes them. Only a device with the role admin may.</summary>
+    private Row ManageDevices(NetworkState state)
+    {
+        var roles = state.ThisDeviceEntry?.Roles ?? [];
+        var allowed = state.HubReachable && roles.Contains("admin");
+        string? permit = null;
+        if (!allowed && state.HubReachable && roles.Count > 0)
+        {
+            // The role admin goes only with client.
+            permit = string.Format(T.Culture, T[TextKeys.ManageDevicesNotAllowed],
+                $"pcn-hub grant {state.ThisDeviceName} {(roles.Contains("client") ? "admin" : "client,admin")}");
+        }
         var add = Parts.Button(T[TextKeys.AddDevice], P);
-        var remove = Parts.Button(T[TextKeys.SignOutDevice], P, quiet: true);
-        add.IsEnabled = remove.IsEnabled = false;
-        yield return rows.Group(null,
-            rows.Row(T[TextKeys.ManageDevices], T[TextKeys.ManageDevicesLater], Parts.Stack(8, Orientation.Horizontal, add, remove)));
+        var remove = Parts.Button(T[TextKeys.RemoveDevice], P, quiet: true);
+        add.IsEnabled = remove.IsEnabled = allowed;
+        add.Click += (_, _) => Manage(async root =>
+        {
+            await InviteDialog.ShowAsync(Ctx, root);
+            await Ctx.Model.RefreshAsync();
+        });
+        remove.Click += (_, _) => Manage(async root =>
+        {
+            // The hub's own list: it also has the members that only send jobs.
+            var others = (await Ctx.Data.Api.GetDevicesAsync()).Select(d => d.Name)
+                .Where(name => name != Ctx.Model.State.ThisDeviceName).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+            var menu = new MenuFlyout();
+            if (others.Count == 0) menu.Items.Add(new MenuFlyoutItem { Text = T[TextKeys.RemoveDeviceNone], IsEnabled = false });
+            foreach (var name in others)
+            {
+                var item = new MenuFlyoutItem { Text = name };
+                item.Click += (_, _) => Manage(_ => Remove(name, root));
+                menu.Items.Add(item);
+            }
+            menu.ShowAt(remove);
+        });
+        var row = rows.Row(T[TextKeys.ManageDevices], permit, Parts.Stack(8, Orientation.Horizontal, add, remove));
+        row.Detail.IsTextSelectionEnabled = true;
+        row.Problem(manageProblem);
+        return row;
+    }
+
+    private async Task Remove(string device, XamlRoot root)
+    {
+        var ask = new ContentDialog
+        {
+            XamlRoot = root,
+            RequestedTheme = P.IsLight ? ElementTheme.Light : ElementTheme.Dark,
+            Title = string.Format(T.Culture, T[TextKeys.RemoveDeviceTitle], device),
+            Content = T[TextKeys.RemoveDeviceBody],
+            PrimaryButtonText = T[TextKeys.RemoveDeviceConfirm],
+            CloseButtonText = T[TextKeys.Cancel],
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            await Ctx.Data.Api.RemoveDeviceAsync(device);
+        }
+        catch (BackendException e)
+        {
+            manageProblem = string.Format(T.Culture, T[TextKeys.RemoveDeviceFailed], T.LoadProblem(e));
+        }
+        await Ctx.Model.RefreshAsync();
+    }
+
+    /// <summary>Runs what a button for managing devices does, then shows below them what went wrong.</summary>
+    private async void Manage(Func<XamlRoot, Task> action)
+    {
+        if (XamlRoot is null) return;
+        manageProblem = null;
+        try
+        {
+            await action(XamlRoot);
+        }
+        catch (BackendException e)
+        {
+            manageProblem = T.LoadProblem(e);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Another dialog was already open, or the window went away.
+            CrashLog.Write("devices", e);
+        }
+        Render(Ctx.Model.State, DateTimeOffset.Now);
     }
 
     private Grid DeviceLine(string name, string role, string version, string seen, Microsoft.UI.Xaml.Media.Brush? dot, bool header = false)

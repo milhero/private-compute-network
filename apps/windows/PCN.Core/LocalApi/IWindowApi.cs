@@ -6,7 +6,7 @@ namespace PCN.Core.LocalApi;
 /// What the window asks the local agent for on top of the live state of <see cref="IBackend"/>:
 /// history, statistics, load curves, logs and the settings of this PC and of devices.
 /// </summary>
-public interface IWindowApi
+public interface IWindowApi : IDeviceAdmin
 {
     Task<IReadOnlyList<Job>> GetJobsAsync(JobQuery query, CancellationToken cancellationToken = default);
     Task<Stats> GetStatsAsync(StatsQuery query, CancellationToken cancellationToken = default);

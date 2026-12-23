@@ -110,6 +110,32 @@ public static class WireFormat
         return doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Size("freed") : 0;
     }
 
+    public static Invitation ParseInvitation(ReadOnlyMemory<byte> utf8)
+    {
+        using var doc = Open(utf8);
+        var e = doc.RootElement;
+        // Without an ID the invitation could be neither confirmed nor withdrawn.
+        if (e.ValueKind != JsonValueKind.Object || e.String("id") is not { Length: > 0 } id)
+            throw new FormatException("The invitation has no ID.");
+        return new Invitation
+        {
+            Id = id,
+            State = e.String("state") switch
+            {
+                "answered" => InvitationState.Answered,
+                "confirmed" => InvitationState.Confirmed,
+                "refused" => InvitationState.Refused,
+                _ => InvitationState.Open,
+            },
+            Code = e.String("code") is { Length: > 0 } code ? code : null,
+            Device = e.String("device") ?? "",
+            System = e.String("system") ?? "",
+            Replaces = e.Bool("replaces"),
+            TriesLeft = e.Int("tries_left"),
+            Expires = e.Time("expires"),
+        };
+    }
+
     /// <summary>Reads a single device, as the pause and wake routes return it; null when it cannot be read.</summary>
     public static Device? TryParseDevice(ReadOnlyMemory<byte> utf8)
     {

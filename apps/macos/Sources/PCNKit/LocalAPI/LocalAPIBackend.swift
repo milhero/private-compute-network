@@ -134,6 +134,28 @@ public struct LocalAPIBackend: Backend {
         _ = try await send("PUT", "/v1/devices/\(Self.escape(device))/wake", body: body)
     }
 
+    public func invite(roles: [String]) async throws -> Invitation {
+        let body = try JSONSerialization.data(withJSONObject: ["roles": roles])
+        return try decode(Invitation.self, from: try await send("POST", "/v1/invitations", body: body))
+    }
+
+    public func invitation(id: String) async throws -> Invitation {
+        try decode(Invitation.self, from: try await send("GET", "/v1/invitations/\(Self.escape(id))"))
+    }
+
+    public func confirm(invitation: String, number: String) async throws -> Invitation {
+        let body = try JSONSerialization.data(withJSONObject: ["number": number])
+        return try decode(Invitation.self, from: try await send("POST", "/v1/invitations/\(Self.escape(invitation))/confirm", body: body))
+    }
+
+    public func withdraw(invitation: String) async throws {
+        _ = try await send("DELETE", "/v1/invitations/\(Self.escape(invitation))")
+    }
+
+    public func remove(device: String) async throws {
+        _ = try await send("DELETE", "/v1/devices/\(Self.escape(device))")
+    }
+
     public func sendPresence(_ report: PresenceReport) async throws {
         _ = try await send("POST", "/v1/local/presence", body: report.json())
     }
