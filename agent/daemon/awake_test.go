@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -21,6 +22,9 @@ import (
 
 func awakeWith(t *testing.T, mains *atomic.Bool, argv ...string) *Awake {
 	t.Helper()
+	if goruntime.GOOS == "windows" {
+		t.Skip("no agent runs outside WSL2 there")
+	}
 	if _, err := exec.LookPath(argv[0]); err != nil {
 		t.Skip(err)
 	}

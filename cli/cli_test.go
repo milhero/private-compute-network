@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -914,8 +915,11 @@ func TestRunSendsTheLocalTimeZone(t *testing.T) {
 func TestMCPInstallRegistersAndWritesOneBlock(t *testing.T) {
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
-	fake := "#!/bin/sh\necho \"$@\" >> " + calls + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(fake), 0o755); err != nil {
+	name, fake := "claude", "#!/bin/sh\necho \"$@\" >> "+calls+"\n"
+	if goruntime.GOOS == "windows" {
+		name, fake = "claude.bat", "@echo %* >> \""+calls+"\"\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	conf := t.TempDir()

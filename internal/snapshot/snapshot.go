@@ -39,7 +39,7 @@ func Root(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s is not inside a git repository", dir)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return filepath.FromSlash(strings.TrimSpace(string(out))), nil // git writes C:/Users on Windows
 }
 
 // AttachDir is where attached files appear in a snapshot, relative to the project root.
