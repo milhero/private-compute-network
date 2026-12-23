@@ -76,7 +76,7 @@ fi
 step "other addresses for the jobs"
 sudo sed -i 's|^network_pool: .*|network_pool: 10.214.0.0/16|' /etc/pcn/agent.yml
 sudo pcn-agent service install
-sudo nft list table inet pcn_isolation | grep -q "ip saddr 10.214.0.0/16" || fail "the firewall does not follow agent.yml"
+[[ "$(sudo nft list table inet pcn_isolation)" == *"ip saddr 10.214.0.0/16"* ]] || fail "the firewall does not follow agent.yml"
 sudo pcn-agent service install --pool 10.215.0.0/16 && fail "the firewall would cover other addresses than the jobs use"
 sudo systemctl restart pcn-agent
 pcn hello box

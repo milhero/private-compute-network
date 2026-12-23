@@ -10,7 +10,7 @@ fi
 if command -v loginctl >/dev/null; then
 	loginctl list-users --no-legend 2>/dev/null | while read -r _ user _; do
 		hub() { systemctl --user --machine="$user@.host" "$@" 2>/dev/null </dev/null; }
-		hub show -p ExecStart pcn-hub.service | grep -q '/usr/bin/pcn-hub ' || continue
+		case "$(hub show -p ExecStart pcn-hub.service)" in *"/usr/bin/pcn-hub "*) ;; *) continue ;; esac
 		hub is-active --quiet pcn-hub.service || continue
 		hub restart pcn-hub.service || echo "The hub of $user still runs the earlier version. As $user: systemctl --user restart pcn-hub" >&2
 	done

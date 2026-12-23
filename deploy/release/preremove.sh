@@ -15,7 +15,7 @@ fi
 if command -v loginctl >/dev/null; then
 	loginctl list-users --no-legend 2>/dev/null | while read -r _ user _; do
 		hub() { systemctl --user --machine="$user@.host" "$@" 2>/dev/null </dev/null; }
-		hub show -p ExecStart pcn-hub.service | grep -q '/usr/bin/pcn-hub ' || continue
+		case "$(hub show -p ExecStart pcn-hub.service)" in *"/usr/bin/pcn-hub "*) ;; *) continue ;; esac
 		hub disable --now pcn-hub.service || true
 		echo "The hub of $user no longer starts. Its data stays in the user's account." >&2
 	done
