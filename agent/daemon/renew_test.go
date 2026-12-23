@@ -84,7 +84,8 @@ func TestRenewedRoleWorksAtOnce(t *testing.T) {
 		roles, err := id.Roles()
 		return err == nil && slices.Contains(roles, api.RoleOperator)
 	})
-	time.Sleep(100 * time.Millisecond) // let the renewal swap the certificate in after saving it
+	agent.renewMu.Lock() // held until the renewal has swapped the saved certificate in
+	agent.renewMu.Unlock()
 	for i := range 5 {
 		if code := logs(); code != 200 {
 			t.Fatalf("request %d after the renewal: %d", i, code)
