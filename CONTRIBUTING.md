@@ -32,4 +32,6 @@ The Mac app needs macOS 26 and Xcode (`apps/macos/build.sh`), the Windows app .N
 - A new key in `.pcn.yml` also goes into `schema/pcn.schema.json`, and an older device must turn such a
   job down instead of ignoring the key.
 
+How a release is made is in [docs/releasing.md](docs/releasing.md).
+
 Contributions are under the [Apache License 2.0](LICENSE), like the rest.
