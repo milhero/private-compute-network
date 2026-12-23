@@ -39,3 +39,26 @@ jobs:
           go build -o bin/pcn-agent ./agent
           go build -o bin/pcn-hub ./hub
       - run: tests/setup/linux.sh bin
+
+  hub:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - shell: bash
+        run: |
+          mkdir bin
+          go build -o bin/ ./cli ./hub
+          exe="$(go env GOEXE)"
+          mv "bin/cli$exe" "bin/pcn$exe"
+          mv "bin/hub$exe" "bin/pcn-hub$exe"
+          tests/setup/hub.sh bin

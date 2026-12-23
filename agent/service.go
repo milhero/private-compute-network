@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
@@ -66,7 +67,7 @@ it asks for the password where it needs it.`,
 // stays tells whether a program is where a package manager keeps it, or the installer put it. From
 // anywhere else, a download folder for example, it is copied.
 func stays(exe string) bool {
-	return slices.Contains([]string{"/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}, filepath.Dir(exe))
+	return slices.Contains([]string{"/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}, path.Dir(exe))
 }
 
 // script runs one of the scripts that come with the program.
