@@ -142,7 +142,7 @@ func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.Toolbox
 			fmt.Fprintf(a.Err, "pcn: could not record the local result for pcn verify: %v\n", err)
 		}
 	}
-	if err := a.spool(spoolEntry{Report: api.LocalReport{Spec: spec, Commit: info.Commit, Dirty: info.Dirty, State: job.State,
+	if err := a.spool(spoolEntry{Report: api.LocalReport{Spec: spec, Commit: info.Commit, Dirty: info.Dirty, Tree: info.Tree, State: job.State,
 		ExitCode: job.ExitCode, Started: job.Started, Finished: job.Finished, Replaces: remote.Key}, CancelRemote: remote.ID}); err != nil {
 		fmt.Fprintf(a.Err, "pcn: could not remember the local run for the hub: %v\n", err)
 	}

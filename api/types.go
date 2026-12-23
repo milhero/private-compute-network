@@ -3,6 +3,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -135,10 +137,24 @@ type JobSpec struct {
 	// NoWake keeps the hub from waking a device for this job; one that is up or already booting may
 	// still take it. It is set by the submitter, not in the project file.
 	NoWake bool `json:"no_wake,omitempty" yaml:"-"`
+	// Reuse lets a run take the result of an earlier one instead, for this long after it: the same
+	// files, job and images, on a device of the same architecture. 0 means every run runs.
+	Reuse Duration `json:"reuse,omitempty" yaml:"reuse"`
 	// Replaces lists the commands this job stands for, written as at the project root, such as
 	// "cd apps/web && npx vitest run". pcn mcp hook points coding agents from them to the job. It
 	// stays on the submitting machine.
 	Replaces []string `json:"-" yaml:"replaces"`
+}
+
+// Key stands for everything that decides what a job does. Two specs with the same key run the same
+// commands in the same surroundings; what only decides where or whether the job runs is left out.
+func (s JobSpec) Key() string {
+	s.AvoidTags, s.NoWake, s.Reuse = nil, false, 0
+	b, err := json.Marshal(s)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
 // Label names the job for people: the job name, with the part for a sharded job ("api 2/4").
@@ -176,6 +192,14 @@ type Job struct {
 	ExitCode     *int     `json:"exit_code,omitempty"`
 	Error        string   `json:"error,omitempty"`
 	Local        bool     `json:"local,omitempty"`
+	// Tree stands for the files of the snapshot without their times. The submitter says it; for a job
+	// with Reuse the hub has worked it out itself.
+	Tree string `json:"tree,omitempty"`
+	// Reused is the job whose result this one took instead of running.
+	Reused string `json:"reused,omitempty"`
+	// Passed is an earlier run that succeeded with the same files and the same job. Only the answer
+	// to a submit carries it.
+	Passed *PassedRun `json:"passed,omitempty"`
 	// Waiting says why a queued job has no device yet, e.g. "too little memory" or "offline".
 	Waiting string `json:"waiting,omitempty"`
 	// WaitingReason is Waiting as a code.
@@ -198,6 +222,13 @@ type Job struct {
 	Created  time.Time    `json:"created"`
 	Started  time.Time    `json:"started,omitzero"`
 	Finished time.Time    `json:"finished,omitzero"`
+}
+
+// PassedRun is an earlier successful run.
+type PassedRun struct {
+	Job      string    `json:"job"`
+	Device   string    `json:"device"`
+	Finished time.Time `json:"finished"`
 }
 
 // Limits caps what a device accepts at once.
@@ -423,6 +454,8 @@ type FinishReport struct {
 	Timings    Timings  `json:"timings"`
 	// ImageDigest (sha256:...) is what the device's copy of the job's Image is; a tag may move.
 	ImageDigest string `json:"image_digest,omitempty"`
+	// ServiceDigests is the same for the images of the services, by service name.
+	ServiceDigests map[string]string `json:"service_digests,omitempty"`
 	// Attestation is filled in by the hub, never taken from the agent.
 	Attestation []byte `json:"-"`
 }
@@ -433,6 +466,10 @@ type SubmitRequest struct {
 	SnapshotBlob string  `json:"snapshot_blob"`
 	Commit       string  `json:"commit,omitempty"`
 	Dirty        bool    `json:"dirty,omitempty"`
+	// Tree stands for the files of the snapshot, see Job.
+	Tree string `json:"tree,omitempty"`
+	// Fresh runs a job even if an earlier result could be reused.
+	Fresh bool `json:"fresh,omitempty"`
 	// Device pins the job to one device.
 	Device string `json:"device,omitempty"`
 	// Key is a random value the client picks for each submit. The same request sent again with
@@ -445,6 +482,7 @@ type LocalReport struct {
 	Spec     JobSpec   `json:"spec"`
 	Commit   string    `json:"commit,omitempty"`
 	Dirty    bool      `json:"dirty,omitempty"`
+	Tree     string    `json:"tree,omitempty"`
 	State    JobState  `json:"state"`
 	ExitCode *int      `json:"exit_code,omitempty"`
 	Started  time.Time `json:"started"`

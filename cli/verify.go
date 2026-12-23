@@ -67,6 +67,9 @@ artifacts:
 				statements = append(statements, st)
 				if !asJSON {
 					how := "signed by the hub"
+					if st.Reused != "" {
+						how += ", result of " + st.Reused
+					}
 					if strings.HasSuffix(f, ".local") {
 						how = "built here, not signed"
 					}

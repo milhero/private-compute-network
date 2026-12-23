@@ -592,7 +592,7 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 		res.State, res.Error = api.JobFailed, t.stopped
 	}
 	a.mu.Unlock()
-	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings, ImageDigest: res.ImageDigest}
+	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings, ImageDigest: res.ImageDigest, ServiceDigests: res.ServiceDigests}
 	if res.Outputs != "" {
 		var sha string
 		err := a.whileUnreachable(agentCtx, log, "upload outputs", func() (err error) {

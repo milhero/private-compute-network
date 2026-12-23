@@ -93,6 +93,12 @@
           "description": "Hard limit, at most 24h, for example 45m.",
           "default": "30m"
         },
+        "reuse": {
+          "type": "string",
+          "pattern": "^([0-9]+d)?([0-9]+(\\.[0-9]+)?(h|m|s|ms))*$",
+          "minLength": 2,
+          "description": "Take the result of an earlier run instead of running again, up to this long after it (at most 30d, for example 7d), when files, job, images and architecture are the same. Needs network: none and no secrets."
+        },
         "shards": {
           "description": "Split the job into this many parts that run side by side; $PCN_SHARD and $PCN_SHARDS tell a part which one it is.",
           "type": "integer",

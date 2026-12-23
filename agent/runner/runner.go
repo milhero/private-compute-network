@@ -102,6 +102,8 @@ type Result struct {
 	Timings  api.Timings
 	// ImageDigest says which image a job with a public image ran in.
 	ImageDigest string
+	// ServiceDigests is the same for its services, by name.
+	ServiceDigests map[string]string
 }
 
 // imageShell runs a job's command in an image pcn knows nothing about: with bash where there is one,
@@ -210,7 +212,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	if err != nil {
 		return fail(fmt.Errorf("create network: %w", err))
 	}
-	if err := r.startServices(ctx, job.ID, dir, spec, netw.Name, status); err != nil {
+	if res.ServiceDigests, err = r.startServices(ctx, job.ID, dir, spec, netw.Name, status); err != nil {
 		return fail(err)
 	}
 	// /tmp is a folder of the job on disk, not memory: programs that check free space there see
@@ -494,7 +496,9 @@ func JobLimits(spec api.JobSpec) (cpus float64, memory api.Bytes) {
 	return cpus, memory
 }
 
-func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.JobSpec, network string, status func(string, ...any)) error {
+// startServices starts the services one after the other and returns the digests of their images.
+func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.JobSpec, network string, status func(string, ...any)) (map[string]string, error) {
+	digests := map[string]string{}
 	names := make([]string, 0, len(spec.Services))
 	for n := range spec.Services {
 		names = append(names, n)
@@ -502,15 +506,16 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 	sort.Strings(names)
 	for _, name := range names {
 		svc := spec.Services[name]
-		imageID, _, err := r.ensurePublic(ctx, svc.Image, status)
+		imageID, digest, err := r.ensurePublic(ctx, svc.Image, status)
 		if err != nil {
-			return fmt.Errorf("service %s: %w", name, err)
+			return nil, fmt.Errorf("service %s: %w", name, err)
 		}
+		digests[name] = digest
 		envFile := ""
 		if len(svc.Env) > 0 {
 			envFile = filepath.Join(dir, "svc-"+name+".env")
 			if err := writeEnvFile(envFile, svc.Env); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		mem := int64(svc.Memory)
@@ -520,7 +525,7 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Project: spec.Project, Job: spec.Label(), Name: name, Image: imageID, Command: svc.Command,
 			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Network: network, DNS: r.DNS})
 		if err != nil {
-			return fmt.Errorf("service %s: %w", name, err)
+			return nil, fmt.Errorf("service %s: %w", name, err)
 		}
 		if svc.Ready == "" {
 			continue
@@ -533,23 +538,23 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 		for {
 			code, err := r.RT.Exec(ctx, id, []string{"sh", "-c", svc.Ready})
 			if err != nil {
-				return fmt.Errorf("service %s: readiness check: %w", name, err)
+				return nil, fmt.Errorf("service %s: readiness check: %w", name, err)
 			}
 			if code == 0 {
 				status("service %s ready after %s", name, time.Since(start).Round(100*time.Millisecond))
 				break
 			}
 			if time.Since(start) > timeout {
-				return fmt.Errorf("service %s not ready after %s", name, timeout)
+				return nil, fmt.Errorf("service %s not ready after %s", name, timeout)
 			}
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return nil, ctx.Err()
 			case <-time.After(time.Second):
 			}
 		}
 	}
-	return nil
+	return digests, nil
 }
 
 // cacheEnv points the usual tools at the mounted cache directory.

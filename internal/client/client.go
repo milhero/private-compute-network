@@ -241,6 +241,7 @@ func (c *Client) Measurements(ctx context.Context, device string, hours int) (m 
 type JobQuery struct {
 	States  []api.JobState
 	Project string
+	Name    string
 	Device  string
 	Limit   int
 }
@@ -256,6 +257,9 @@ func (c *Client) Jobs(ctx context.Context, q JobQuery) (jobs []api.Job, err erro
 	}
 	if q.Project != "" {
 		v.Set("project", q.Project)
+	}
+	if q.Name != "" {
+		v.Set("name", q.Name)
 	}
 	if q.Device != "" {
 		v.Set("device", q.Device)

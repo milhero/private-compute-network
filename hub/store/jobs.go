@@ -15,7 +15,7 @@ import (
 
 const jobColumns = `id, spec, state, device, attempt, lease_gen, snapshot_blob, result_blob, commit_hash, dirty,
 	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned,
-	forecast, timings, leased_gen, baseline_run, comparison`
+	forecast, timings, leased_gen, baseline_run, comparison, tree, reused`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -27,7 +27,7 @@ func scanJob(r rowScanner) (JobRow, error) {
 	var created, started, finished, assigned, forecast, baseline int64
 	if err := r.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
 		&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
-		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen, &baseline, &comparison); err != nil {
+		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen, &baseline, &comparison, &j.Tree, &j.Reused); err != nil {
 		return j, err
 	}
 	if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
@@ -71,7 +71,8 @@ type JobRow struct {
 	ExpectedCPUs float64
 }
 
-func newJobID() string {
+// NewJobID makes up the ID of a job.
+func NewJobID() string {
 	b := make([]byte, 7)
 	if _, err := rand.Read(b); err != nil {
 		panic(err)
@@ -90,10 +91,10 @@ func (s *Store) CreateJob(req api.SubmitRequest, by string) (api.Job, error) {
 			return s.Job(id)
 		}
 	}
-	id := newJobID()
-	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, snapshot_blob, commit_hash, dirty, submitted_by, created, submit_key)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device,
-		req.SnapshotBlob, req.Commit, req.Dirty, by, ms(s.Now()), req.Key)
+	id := NewJobID()
+	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, snapshot_blob, commit_hash, dirty, submitted_by, created, submit_key, tree, spec_key)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device,
+		req.SnapshotBlob, req.Commit, req.Dirty, by, ms(s.Now()), req.Key, req.Tree, req.Spec.Key())
 	if err != nil {
 		// The same submit arrived twice at once; the other one created the job.
 		if req.Key != "" {
@@ -104,6 +105,50 @@ func (s *Store) CreateJob(req api.SubmitRequest, by string) (api.Job, error) {
 		return api.Job{}, err
 	}
 	return s.Job(id)
+}
+
+// Reuse is a job that takes the result of an earlier one.
+type Reuse struct {
+	// ID is the new job, From the one that ran.
+	ID, From string
+	// Result is the archive with the outputs, "" for a job without any.
+	Result string
+	// Attestation is the hub's signature under the new job, Log what its log says.
+	Attestation []byte
+	Log         string
+}
+
+// CreateReused records a job that succeeded without running.
+func (s *Store) CreateReused(req api.SubmitRequest, by string, r Reuse) (api.Job, error) {
+	spec, err := json.Marshal(req.Spec)
+	if err != nil {
+		return api.Job{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return api.Job{}, err
+	}
+	defer tx.Rollback()
+	now := ms(s.Now())
+	if _, err := tx.Exec(`INSERT INTO jobs(id, project, name, spec, state, snapshot_blob, result_blob, commit_hash, dirty, submitted_by, exit_code,
+		created, started, finished, submit_key, tree, spec_key, reused, attestation, log_gen, log_seq, log_bytes)
+		VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,1,1,?)`, r.ID, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobSucceeded),
+		req.SnapshotBlob, r.Result, req.Commit, req.Dirty, by, now, now, now, req.Key, req.Tree, req.Spec.Key(), r.From, r.Attestation, len(r.Log)); err != nil {
+		return api.Job{}, err
+	}
+	if _, err := tx.Exec(`INSERT INTO logs(job, gen, seq, start, data) VALUES(?,1,1,0,?)`, r.ID, []byte(r.Log)); err != nil {
+		return api.Job{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return api.Job{}, err
+	}
+	return s.Job(r.ID)
+}
+
+// Passed returns the runs that succeeded with these files and this JobSpec.Key, newest first.
+func (s *Store) Passed(tree, key string, limit int) ([]JobRow, error) {
+	return s.queryJobs(`WHERE tree = ? AND tree != '' AND spec_key = ? AND state = 'succeeded' AND local = 0 AND reused = ''
+		ORDER BY finished DESC LIMIT ?`, tree, key, limit)
 }
 
 // SubmittedJob returns the ID of the job that by submitted with key.
@@ -125,10 +170,10 @@ func (s *Store) RecordLocal(r api.LocalReport, by string) (api.Job, error) {
 	if err != nil {
 		return api.Job{}, err
 	}
-	id := newJobID()
-	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, device, attempt, commit_hash, dirty, submitted_by, exit_code, local, created, started, finished)
-		VALUES(?,?,?,?,?,?,1,?,?,?,?,1,?,?,?)`, id, r.Spec.Project, r.Spec.Name, string(spec), string(r.State), by,
-		r.Commit, r.Dirty, by, r.ExitCode, ms(r.Started), ms(r.Started), ms(r.Finished))
+	id := NewJobID()
+	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, device, attempt, commit_hash, dirty, submitted_by, exit_code, local, created, started, finished, tree)
+		VALUES(?,?,?,?,?,?,1,?,?,?,?,1,?,?,?,?)`, id, r.Spec.Project, r.Spec.Name, string(spec), string(r.State), by,
+		r.Commit, r.Dirty, by, r.ExitCode, ms(r.Started), ms(r.Started), ms(r.Finished), r.Tree)
 	if err != nil {
 		return api.Job{}, err
 	}
@@ -157,6 +202,7 @@ func (s *Store) JobRow(id string) (JobRow, error) {
 type JobFilter struct {
 	States  []api.JobState
 	Project string
+	Name    string
 	Device  string
 	// Owner limits the list to jobs this device submitted or runs.
 	Owner string
@@ -184,6 +230,10 @@ func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
 	if f.Project != "" {
 		where = append(where, "project = ?")
 		args = append(args, f.Project)
+	}
+	if f.Name != "" {
+		where = append(where, "name = ?")
+		args = append(args, f.Name)
 	}
 	if f.Device != "" {
 		where = append(where, "device = ?")
@@ -382,23 +432,22 @@ func (s *Store) Finish(id, device string, r api.FinishReport) (api.Job, error) {
 }
 
 // SetLeaseToolbox records the toolbox version handed out with a lease ("local" when the device
-// uses its own image), so the signed result can name it.
-func (s *Store) SetLeaseToolbox(id string, gen int64, version string) error {
+// uses its own image) and its archive, so the signed result can name it.
+func (s *Store) SetLeaseToolbox(id string, gen int64, version, blob string) error {
 	if version == "" {
 		version = api.LocalVersion
 	}
-	_, err := s.db.Exec(`UPDATE jobs SET toolbox_version = ? WHERE id = ? AND lease_gen = ?`, version, id, gen)
+	_, err := s.db.Exec(`UPDATE jobs SET toolbox_version = ?, toolbox_blob = ? WHERE id = ? AND lease_gen = ?`, version, blob, id, gen)
 	return err
 }
 
-// LeaseToolbox returns the toolbox version of the job's current lease.
-func (s *Store) LeaseToolbox(id string) (string, error) {
-	var v string
-	err := s.db.QueryRow(`SELECT toolbox_version FROM jobs WHERE id = ?`, id).Scan(&v)
+// LeaseToolbox returns the toolbox version of the job's current lease and its archive.
+func (s *Store) LeaseToolbox(id string) (version, blob string, err error) {
+	err = s.db.QueryRow(`SELECT toolbox_version, toolbox_blob FROM jobs WHERE id = ?`, id).Scan(&version, &blob)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
+		return "", "", ErrNotFound
 	}
-	return v, err
+	return version, blob, err
 }
 
 // Attestation returns the signed statement of a job's result, or ErrNotFound when there is none.
@@ -623,7 +672,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 		shards = 0
 	}
 	rows, err := s.db.Query(`SELECT id, device, state, timings, forecast, finished, peak_memory, COALESCE(json_extract(spec, '$.resources.cpus'), 0) FROM jobs
-		WHERE project = ? AND name = ? AND local = 0 AND state IN ('succeeded','failed','timed_out') AND finished > 0
+		WHERE project = ? AND name = ? AND local = 0 AND reused = '' AND state IN ('succeeded','failed','timed_out') AND finished > 0
 		AND COALESCE(json_extract(spec, '$.shards'), 0) = ?
 		ORDER BY finished DESC LIMIT ?`, project, name, shards, limit)
 	if err != nil {

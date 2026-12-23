@@ -21,13 +21,22 @@ type Statement struct {
 	// Image is set instead of Toolbox for a job with a public image.
 	Image string `json:"image,omitempty"`
 	// ToolboxVersion is the toolbox's version, or the image's digest as the device reported it.
-	ToolboxVersion string         `json:"toolbox_version"`
-	State          JobState       `json:"state"`
-	ExitCode       *int           `json:"exit_code,omitempty"`
-	Result         string         `json:"result"`
-	Artifacts      []string       `json:"artifacts,omitempty"`
-	Files          []AttestedFile `json:"files"`
-	Signed         time.Time      `json:"signed"`
+	ToolboxVersion string `json:"toolbox_version"`
+	// Tree, Spec, Arch and Images are set for a job that allows its result to be reused: its files
+	// (see Job), its JobSpec.Key, the device's architecture, and the image digest of each service. ""
+	// in Images is what the job itself ran in: the digest of the image or the toolbox's archive.
+	Tree   string            `json:"tree,omitempty"`
+	Spec   string            `json:"spec,omitempty"`
+	Arch   string            `json:"arch,omitempty"`
+	Images map[string]string `json:"images,omitempty"`
+	// Reused is the job that produced the result, when this one did not run itself.
+	Reused    string         `json:"reused,omitempty"`
+	State     JobState       `json:"state"`
+	ExitCode  *int           `json:"exit_code,omitempty"`
+	Result    string         `json:"result"`
+	Artifacts []string       `json:"artifacts,omitempty"`
+	Files     []AttestedFile `json:"files"`
+	Signed    time.Time      `json:"signed"`
 }
 
 // AttestedFile is one regular file of a result.

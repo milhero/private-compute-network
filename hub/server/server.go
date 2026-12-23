@@ -42,6 +42,11 @@ type Server struct {
 	// Recheck is how often an open stream looks whether its device may still have it.
 	Recheck time.Duration
 
+	// PublicDigest asks a registry, without a login, for the digest of an image. Tests replace it.
+	PublicDigest func(ctx context.Context, ref string) (string, error)
+
+	digests     digestCache
+	trees       treeCache
 	enrollLimit *rateLimiter
 	signers     signerCache
 	stopping    chan struct{}

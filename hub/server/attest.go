@@ -52,16 +52,18 @@ func (s *Server) currentSigner() (*attest.Signer, error) {
 // Nothing in it comes from the agent except the archive itself, the outcome it reports and the digest
 // of a public image.
 func (s *Server) signResult(j store.JobRow, device string, rep api.FinishReport) ([]byte, error) {
-	f, err := s.Blobs.Open(rep.ResultBlob)
-	if err != nil {
-		return nil, err
+	files := []api.AttestedFile{}
+	if rep.ResultBlob != "" {
+		f, err := s.Blobs.Open(rep.ResultBlob)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		if files, err = attest.Files(f, snapshot.DefaultMaxBytes); err != nil {
+			return nil, fmt.Errorf("read result: %w", err)
+		}
 	}
-	defer f.Close()
-	files, err := attest.Files(f, snapshot.DefaultMaxBytes)
-	if err != nil {
-		return nil, fmt.Errorf("read result: %w", err)
-	}
-	version, err := s.Store.LeaseToolbox(j.ID)
+	version, toolbox, err := s.Store.LeaseToolbox(j.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,14 +75,33 @@ func (s *Server) signResult(j store.JobRow, device string, rep api.FinishReport)
 	if err != nil {
 		return nil, err
 	}
-	a, err := sg.Sign(api.Statement{
+	st := api.Statement{
 		Job: j.ID, Project: j.Spec.Project, Name: j.Spec.Name, Shard: j.Spec.Shard, Shards: j.Spec.Shards,
 		Commit: j.Commit, Dirty: j.Dirty, Device: device,
 		Toolbox: j.Spec.Toolbox, Image: j.Spec.Image, ToolboxVersion: version,
 		State: rep.State, ExitCode: rep.ExitCode,
 		Result: rep.ResultBlob, Artifacts: j.Spec.Outputs.Artifacts, Files: files,
 		Signed: attest.Now(),
-	})
+	}
+	if j.Spec.Reuse > 0 {
+		dev, err := s.Store.Device(device)
+		if err != nil {
+			return nil, err
+		}
+		st.Tree, st.Spec, st.Arch, st.Images = j.Tree, j.Spec.Key(), dev.Arch, map[string]string{}
+		switch {
+		case toolbox != "":
+			st.Images[""] = toolbox
+		case api.ValidImageDigest(rep.ImageDigest):
+			st.Images[""] = rep.ImageDigest
+		}
+		for name := range j.Spec.Services {
+			if d := rep.ServiceDigests[name]; api.ValidImageDigest(d) {
+				st.Images[name] = d
+			}
+		}
+	}
+	a, err := sg.Sign(st)
 	if err != nil {
 		return nil, err
 	}

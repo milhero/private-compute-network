@@ -25,6 +25,7 @@ jobs:
       pnpm -r test
     timeout: 30m             # hard limit, at most 24h                       [30m]
     shards: 4                # split into parts that run side by side, see below
+    # reuse: 7d              # take an earlier result for the same files, see below  [off]
     resources:
       cpus: 4                #                                              [2]
       memory: 8G             # K, M, G, T                                   [4G]
@@ -162,8 +163,50 @@ project, so a part should name its files after its number (`reports/junit-$PCN_S
 
 `pcn run` streams the logs of all parts with `[2/4]` in front of every line, and exits with 0 when
 every part succeeded, otherwise with the code of the first part that did not. `--shards N` overrides
-the number (`--shards 1` runs the job whole), `--shard 2` repeats only that part. The forecast learns
-from runs split the same way; `pcn estimate` shows the time of one part.
+the number (`--shards 1` runs the job whole), `--shard 2` repeats only that part, and `--failed`
+repeats every part whose last run did not succeed. `--failed` ends by saying which of the other parts
+passed with the same files and which passed before the last changes; only a run of all parts says that
+the last ones still pass. The forecast learns from runs split the same way; `pcn estimate` shows the
+time of one part.
+
+## Files that already passed
+
+`pcn run` says when the same job already passed with the same files, and runs it all the same. The
+same files means every file of the snapshot by name, content and executable bit; the commit and the times
+of the files do not count.
+
+A job with `reuse` skips such a run and takes the earlier result, outputs included:
+
+```yaml
+jobs:
+  build:
+    image: node:22
+    run: make
+    network: none
+    reuse: 7d
+    outputs:
+      artifacts: [dist]
+```
+
+It is off unless a job asks for it, because the result of a job may depend on more than its files. The
+hub reuses a result only when all of this holds, and runs the job otherwise:
+
+- The earlier run succeeded on a device of the network, at most this long ago (30 days at most), and its
+  outputs are still there (the hub keeps them for `result_retention`, a week by default).
+- The files are the same. The hub works that out from the snapshots itself.
+- The job is the same: command, environment, resources, services, time zone and all other keys.
+- The toolbox and every image are still the ones the earlier run had. For public images the hub asks the
+  registry; a registry that does not answer means the job runs.
+- The device that would get the job now has the same architecture.
+- The job has `network: none` and no secrets, because what comes from there can change unnoticed.
+
+Two things are not compared: the times of the files, and what the dependency cache of a device held.
+Outputs that git does not ignore are part of the next snapshot and make it another one; `pcn run` points
+that out.
+
+`pcn run <job> --fresh` runs the job in any case, and so does `--device`. A reused result shows up in the
+job list as a job of its own that names the one it comes from. The hub signs it again, and
+`pcn verify` accepts it ([signing.md](signing.md)).
 
 ## Results and exit codes
 

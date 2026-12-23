@@ -177,7 +177,7 @@ func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
 			return api.Lease{}, false
 		}
 	}
-	if err := s.Store.SetLeaseToolbox(j.ID, j.LeaseGen, tb.Version); err != nil {
+	if err := s.Store.SetLeaseToolbox(j.ID, j.LeaseGen, tb.Version, tb.Blob); err != nil {
 		s.Log.Error("record lease toolbox", "job", j.ID, "err", err)
 	}
 	return api.Lease{Job: j.Job, LeaseGen: j.LeaseGen, Toolbox: tb, Secrets: secrets}, true

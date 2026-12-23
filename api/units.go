@@ -120,12 +120,32 @@ func (d Duration) D() time.Duration { return time.Duration(d) }
 func (d Duration) String() string { return time.Duration(d).String() }
 
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
-	v, err := time.ParseDuration(n.Value)
+	v, err := ParseDuration(n.Value)
 	if err != nil {
-		return fmt.Errorf("invalid duration %q", n.Value)
+		return err
 	}
 	*d = Duration(v)
 	return nil
+}
+
+// ParseDuration reads what time.ParseDuration does, and days in front of it, such as "7d" or "1d12h".
+func ParseDuration(s string) (time.Duration, error) {
+	var days int
+	rest := s
+	if n, after, ok := strings.Cut(s, "d"); ok {
+		var err error
+		if days, err = strconv.Atoi(n); err != nil || days < 0 || days > 10000 {
+			return 0, fmt.Errorf("invalid duration %q", s)
+		}
+		if rest = after; rest == "" {
+			rest = "0"
+		}
+	}
+	v, err := time.ParseDuration(rest)
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration %q", s)
+	}
+	return time.Duration(days)*24*time.Hour + v, nil
 }
 
 // MarshalYAML writes durations as Go duration strings.

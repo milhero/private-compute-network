@@ -50,7 +50,7 @@ reverse) leaves it open.
 |---|---|---|---|
 | GET | `/v1/health` | any | `Health` |
 | GET | `/v1/devices` | any | `[]Device` |
-| GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | any | `[]Job` (newest first); a queued job carries `waiting`, the reason it has no device yet, with `waiting_reason` as a code, and every job that has not finished carries `estimates`, one `DeviceEstimate` per device as in `/v1/estimate`, best first. `since` and `until` (RFC 3339) keep jobs created in `[since, until)`; `before` names the last job of the previous page and continues after it, `400` when no such job exists. A job that has had a device also carries `comparison`, the estimates of that moment for every device, also once it finished |
+| GET | `/v1/jobs?state=&project=&name=&device=&since=&until=&before=&limit=` | any | `[]Job` (newest first); a queued job carries `waiting`, the reason it has no device yet, with `waiting_reason` as a code, and every job that has not finished carries `estimates`, one `DeviceEstimate` per device as in `/v1/estimate`, best first. `since` and `until` (RFC 3339) keep jobs created in `[since, until)`; `before` names the last job of the previous page and continues after it, `400` when no such job exists. A job that has had a device also carries `comparison`, the estimates of that moment for every device, also once it finished |
 | GET | `/v1/jobs/{id}` | any | `Job`, with `waiting`, `estimates` and `comparison` as above |
 | GET | `/v1/jobs/{id}/logs?offset=&follow=1` | client, operator, own jobs | `text/plain`, streamed while the job runs when `follow=1` |
 | GET | `/v1/jobs/{id}/attestation` | client, submit for its jobs | `Attestation`, the hub's signature over the job's result ([signing.md](signing.md)) |
@@ -116,7 +116,7 @@ on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `b
 | Method | Path | Role | Body | Response |
 |---|---|---|---|---|
 | PUT | `/v1/blobs/{sha256}` | client, agent, submit | raw bytes | `201` |
-| POST | `/v1/jobs` | client, submit | `SubmitRequest` | `Job` |
+| POST | `/v1/jobs` | client, submit | `SubmitRequest` | `Job`; `passed` names an earlier run that succeeded with the same files and job. A job that allows `reuse` may come back finished, with the job whose result it took in `reused` and no device; `fresh` prevents that |
 | POST | `/v1/jobs/{id}/cancel` | client, operator, submit (own jobs) | none | `Job` |
 | POST | `/v1/jobs/report-local` | client, submit | `LocalReport` | `Job` |
 | POST | `/v1/estimate` | client, observer, operator, submit | `EstimateRequest` | `Estimate`: per device the expected finish, its range, confidence and basis, or why the device is left out. Submits nothing. |
@@ -162,7 +162,7 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | PUT | `/v1/local/settings` | `LocalSettings`; body `LocalSettingsUpdate`, every field optional. All or nothing: a field out of bounds changes nothing and answers `400` with a message per field in `fields`. Bounds: CPUs 1 to the cores, memory 1 GiB to the memory minus 2 GiB, cache at least 2 GiB, GPU only when one is found. Saved to `agent.local.yml`; limits reach the hub with the next heartbeat and apply to the next job |
 | POST | `/v1/local/cache/clear` | `{"freed": bytes}`; also deletes the images the agent fetched; `409 busy` while a job runs |
 | GET | `/v1/devices` | `[]Device` (forwarded) |
-| GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | `[]Job` (forwarded) |
+| GET | `/v1/jobs?state=&project=&name=&device=&since=&until=&before=&limit=` | `[]Job` (forwarded) |
 | GET | `/v1/jobs/{id}` | `Job` (forwarded) |
 | GET | `/v1/jobs/{id}/logs?offset=&follow=1` | text (forwarded) |
 | GET | `/v1/events` | SSE (forwarded) |

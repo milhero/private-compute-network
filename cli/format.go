@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/milhero/private-compute-network/agent/runner"
 	"github.com/milhero/private-compute-network/api"
 )
 
@@ -30,6 +31,9 @@ func deviceLabel(j api.Job) string {
 	if j.Local {
 		return j.Device + " (local)"
 	}
+	if j.Reused != "" {
+		return "reused"
+	}
 	if j.Device == "" && j.Waiting != "" {
 		return "waiting: " + j.Waiting
 	}
@@ -40,7 +44,12 @@ func deviceLabel(j api.Job) string {
 func waitingText(j api.Job) string {
 	switch j.Waiting {
 	case "too little memory":
-		return fmt.Sprintf("%s (the job asks for %s)", j.Waiting, j.Spec.Resources.Memory.Human())
+		who := "the job asks"
+		if len(j.Spec.Services) > 0 {
+			who = "the job and its services ask"
+		}
+		_, memory := runner.JobLimits(j.Spec)
+		return fmt.Sprintf("%s (%s for %s)", j.Waiting, who, memory.Human())
 	case "too few CPUs":
 		return fmt.Sprintf("%s (the job asks for %g)", j.Waiting, j.Spec.Resources.CPUs)
 	case "busy":

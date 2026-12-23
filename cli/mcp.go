@@ -131,6 +131,8 @@ type runArgs struct {
 	Job    string `json:"job" jsonschema:"job name from .pcn.yml, e.g. test"`
 	Wait   bool   `json:"wait,omitempty" jsonschema:"wait for the result; outputs are written back into dir"`
 	Device string `json:"device,omitempty" jsonschema:"run on this device only"`
+	Failed bool   `json:"failed,omitempty" jsonschema:"of a job split into parts, run only those whose last run did not succeed; messages say whether the others passed with the same files"`
+	Fresh  bool   `json:"fresh,omitempty" jsonschema:"run the job even if .pcn.yml lets it reuse an earlier result"`
 }
 
 type estimateArgs struct {
@@ -246,7 +248,7 @@ func (a *App) mcpServer() *mcp.Server {
 			var logs, msgs lockedBuffer
 			sub := *a
 			sub.Dir, sub.Out, sub.Err = in.Dir, &logs, &msgs
-			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device, NoWake: !wakeHours().contains(time.Now())})
+			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device, Failed: in.Failed, Fresh: in.Fresh, NoWake: !wakeHours().contains(time.Now())})
 			res := runResult{LogTail: tail(logs.String(), 200), Messages: strings.TrimSpace(msgs.String())}
 			if len(jobs) > 0 {
 				res.Job = jobs[0]

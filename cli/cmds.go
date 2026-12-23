@@ -130,6 +130,9 @@ func (a *App) jobCmd() *cobra.Command {
 			fmt.Fprintf(tw, "id\t%s\nstate\t%s\njob\t%s/%s (%s)\ndevice\t%s\nattempt\t%d\nexit\t%s\ncommit\t%s\ncreated\t%s\ntook\t%s\n",
 				j.ID, j.State, j.Spec.Project, j.Spec.Label(), j.Spec.Kind, orDash(deviceLabel(j)), j.Attempt, exit(j),
 				commitLabel(j), j.Created.Local().Format(time.DateTime), took(j))
+			if j.Reused != "" {
+				fmt.Fprintf(tw, "result of\t%s\n", j.Reused)
+			}
 			if j.Forecast > 0 {
 				fmt.Fprintf(tw, "forecast\t%s run time\n", short(j.Forecast.D()))
 			}

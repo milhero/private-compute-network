@@ -5,6 +5,8 @@ package snapshot
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,25 @@ type Info struct {
 	Dirty  bool
 	Files  int
 	Bytes  int64
+	// Tree stands for the files and nothing else: equal for two snapshots with the same files, also
+	// when their times or the commit differ.
+	Tree string
+}
+
+// NotIgnored returns those of the paths below root that git would pick up: files a job writes there are
+// part of the next snapshot.
+func NotIgnored(root string, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
+			continue
+		}
+		var ee *exec.ExitError
+		if _, err := git(root, "check-ignore", "-q", "--", p); errors.As(err, &ee) && ee.ExitCode() == 1 {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Root returns the top level of the git repository containing dir.
@@ -103,8 +124,9 @@ func CreateWith(root string, w io.Writer, maxBytes int64, attach []Attachment) (
 		extra[name] = path
 		names = append(names, name)
 	}
-	n, size, err := pack(root, names, w, maxBytes, false, extra)
-	info.Files, info.Bytes = n, size
+	var t tree
+	n, size, err := pack(root, names, w, maxBytes, false, extra, &t)
+	info.Files, info.Bytes, info.Tree = n, size, t.sum()
 	return info, err
 }
 
@@ -151,12 +173,13 @@ func Pack(root string, paths []string, w io.Writer, maxBytes int64) (missing []s
 			return missing, err
 		}
 	}
-	_, _, err = pack(realRoot, names, w, maxBytes, true, nil)
+	_, _, err = pack(realRoot, names, w, maxBytes, true, nil, nil)
 	return missing, err
 }
 
-// pack writes names below root; a name in extra is read from the path it maps to instead.
-func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool, extra map[string]string) (files int, total int64, err error) {
+// pack writes names below root and adds them to t if that is set; a name in extra is read from the path
+// it maps to instead.
+func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool, extra map[string]string, t *tree) (files int, total int64, err error) {
 	zw, err := zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.SpeedDefault))
 	if err != nil {
 		return 0, 0, err
@@ -200,15 +223,23 @@ func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool,
 		if err := tw.WriteHeader(hdr); err != nil {
 			return files, total, err
 		}
+		what := hdr.Linkname
 		if hdr.Typeflag == tar.TypeReg {
 			f, err := os.Open(full)
 			if err != nil {
 				return files, total, err
 			}
-			_, err = io.CopyN(tw, f, hdr.Size)
+			h := sha256.New()
+			_, err = io.CopyN(io.MultiWriter(tw, h), f, hdr.Size)
 			f.Close()
 			if err != nil {
 				return files, total, fmt.Errorf("%s: %w", name, err)
+			}
+			what = hex.EncodeToString(h.Sum(nil))
+		}
+		if t != nil {
+			if err := t.add(name, hdr.Typeflag, hdr.Mode, what); err != nil {
+				return files, total, err
 			}
 		}
 		files++
@@ -433,7 +464,7 @@ func git(dir string, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
 }

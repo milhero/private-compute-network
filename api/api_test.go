@@ -75,6 +75,11 @@ func TestParseProjectFileRejects(t *testing.T) {
 		"empty run":         "version: 1\njobs: {a: {run: ' '}}",
 		"arch":              "version: 1\njobs: {a: {run: x, arch: [riscv]}}",
 		"no jobs":           "version: 1\n",
+		"reuse, internet":   "version: 1\njobs: {a: {run: x, reuse: 1d}}",
+		"reuse, secrets":    "version: 1\njobs: {a: {run: x, network: none, reuse: 1d, secrets: [T]}}",
+		"reuse, vps-only":   "version: 1\njobs: {a: {run: x, network: none, reuse: 1d, locality: vps-only}}",
+		"reuse, too long":   "version: 1\njobs: {a: {run: x, network: none, reuse: 31d}}",
+		"reuse, negative":   "version: 1\njobs: {a: {run: x, network: none, reuse: -1h}}",
 		"name":              "version: 1\njobs: {A_B: {run: x}}",
 	}
 	for name, in := range cases {
@@ -113,6 +118,44 @@ func TestBytesParse(t *testing.T) {
 	for _, in := range []string{"", "x", "-1G", "G"} {
 		if _, err := ParseBytes(in); err == nil {
 			t.Errorf("%q: expected error", in)
+		}
+	}
+}
+
+func TestParseDuration(t *testing.T) {
+	for in, want := range map[string]time.Duration{"7d": 7 * 24 * time.Hour, "1d12h": 36 * time.Hour, "90m": 90 * time.Minute, "0d": 0} {
+		if got, err := ParseDuration(in); err != nil || got != want {
+			t.Errorf("%s: %v %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "d", "-1d", "1.5d", "7", "1d2", "99999d", "week"} {
+		if got, err := ParseDuration(in); err == nil {
+			t.Errorf("%q: %v", in, got)
+		}
+	}
+}
+
+// The key must be the same on the machine that submits a job and on the hub, and change with
+// everything a job can notice.
+func TestSpecKey(t *testing.T) {
+	p, _ := ParseProjectFile([]byte(sample))
+	spec, _ := p.Job("api-tests")
+	b, _ := json.Marshal(spec)
+	var back JobSpec
+	json.Unmarshal(b, &back)
+	back.ApplyDefaults()
+	back.AvoidTags, back.NoWake, back.Reuse = []string{TagVPS}, true, Duration(time.Hour)
+	if back.Key() != spec.Key() || len(spec.Key()) != 64 {
+		t.Fatalf("%s, %s", spec.Key(), back.Key())
+	}
+	for what, change := range map[string]func(*JobSpec){
+		"run": func(s *JobSpec) { s.Run += " " }, "env": func(s *JobSpec) { s.Env = map[string]string{"A": "1"} },
+		"zone": func(s *JobSpec) { s.TimeZone = "Asia/Tokyo" }, "part": func(s *JobSpec) { s.Shards, s.Shard = 2, 1 },
+		"cpus": func(s *JobSpec) { s.Resources.CPUs++ }, "project": func(s *JobSpec) { s.Project = "other" },
+	} {
+		other := spec
+		if change(&other); other.Key() == spec.Key() {
+			t.Errorf("%s does not count", what)
 		}
 	}
 }

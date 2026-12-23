@@ -15,6 +15,9 @@ signs a statement with:
 - the outcome (state, exit code)
 - the SHA-256 of the archive and of every file in it, and the declared artifact paths
 - the time of signing
+- for a job with `reuse` ([project-file.md](project-file.md#files-that-already-passed)): a checksum of the
+  snapshot's files and one of the job, the architecture of the device, and the digests of all images. A
+  result that was reused names the job that produced it; device and toolbox are those of that job
 
 The key lives only in the hub's memory. The hub's CA issues it a certificate that is good for
 signing and nothing else (no device certificate can sign, and the signing certificate cannot log

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/hub/store"
 )
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	id := identity(r)
@@ -46,6 +49,27 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !validTree(w, req.Tree) {
+		return
+	}
+	if req.Spec.Reuse > 0 {
+		var err error
+		if req.Tree, err = s.treeOf(req.SnapshotBlob); err != nil {
+			writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "snapshot: "+err.Error())
+			return
+		}
+		// A job sent to one device is meant to run there. A repeated submit gets the job it already has.
+		_, err = s.Store.SubmittedJob(id.Name, req.Key)
+		if first := req.Key == "" || errors.Is(err, store.ErrNotFound); first && !req.Fresh && req.Device == "" {
+			if j, ok := s.reuse(r.Context(), req, id.Name); ok {
+				_ = s.Store.Audit(id.Name, "reuse", j.ID, j.Spec.Project+"/"+j.Spec.Name+" from "+j.Reused)
+				s.JobChanged(j)
+				writeJSON(w, http.StatusCreated, j)
+				return
+			}
+		}
+	}
+	passed := s.passed(id, req)
 	j, err := s.Store.CreateJob(req, id.Name)
 	if err != nil {
 		s.storeError(w, err)
@@ -54,7 +78,16 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.Audit(id.Name, "submit", j.ID, j.Spec.Project+"/"+j.Spec.Name)
 	s.JobChanged(j)
 	s.Sched.Kick()
+	j.Passed = passed
 	writeJSON(w, http.StatusCreated, j)
+}
+
+func validTree(w http.ResponseWriter, tree string) bool {
+	if tree != "" && !sha256Hex.MatchString(tree) {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "tree must be a SHA-256")
+		return false
+	}
+	return true
 }
 
 // maySubmit checks that a caller without the client role submits only for its own projects.
@@ -87,7 +120,7 @@ func (s *Server) ownJob(w http.ResponseWriter, r *http.Request) (api.Job, bool) 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	id := identity(r)
 	q := r.URL.Query()
-	f := store.JobFilter{Project: q.Get("project"), Device: q.Get("device")}
+	f := store.JobFilter{Project: q.Get("project"), Name: q.Get("name"), Device: q.Get("device")}
 	if !id.operates() && !id.Has(api.RoleObserver) {
 		f.Owner = id.Name
 	}
@@ -238,7 +271,7 @@ func (s *Server) reportLocal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
 		return
 	}
-	if !s.maySubmit(w, id, rep.Spec.Project) {
+	if !s.maySubmit(w, id, rep.Spec.Project) || !validTree(w, rep.Tree) {
 		return
 	}
 	if rep.Replaces != "" {
@@ -312,12 +345,14 @@ func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rep.Attestation = nil
-	if rep.ResultBlob != "" {
-		row, err := s.Store.JobRow(r.PathValue("id"))
-		if err != nil {
-			s.storeError(w, err)
-			return
-		}
+	row, err := s.Store.JobRow(r.PathValue("id"))
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	// A job without outputs has nothing to sign for but its success, which only a later run needs that
+	// wants to reuse it.
+	if rep.ResultBlob != "" || (row.Spec.Reuse > 0 && rep.State == api.JobSucceeded) {
 		// A stale lease is refused by Finish below; only sign for the device that holds the job.
 		if row.Device == id.Name && row.LeaseGen == rep.LeaseGen {
 			if rep.Attestation, err = s.signResult(row, id.Name, rep); err != nil {

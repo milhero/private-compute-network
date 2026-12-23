@@ -91,6 +91,10 @@ type runOptions struct {
 	NoWake bool
 	// Shards overrides the number of parts from the project file; Shard runs only that part.
 	Shards, Shard int
+	// Failed runs only the parts whose last run did not succeed.
+	Failed bool
+	// Fresh runs the job even if .pcn.yml lets it reuse an earlier result.
+	Fresh bool
 	// Attach holds NAME=PATH pairs of files that travel with the snapshot as .pcn/attach/NAME.
 	Attach []string
 }
@@ -144,6 +148,8 @@ If the hub cannot be reached, a --wait run happens on this machine instead.`,
 	cmd.Flags().StringArrayVar(&o.Attach, "attach", nil, "send a file from outside the project along, as NAME=PATH; the job finds it at .pcn/attach/NAME (repeatable)")
 	cmd.Flags().IntVar(&o.Shards, "shards", 0, "split the job into this many parts (overrides shards in .pcn.yml; 1 runs it whole)")
 	cmd.Flags().IntVar(&o.Shard, "shard", 0, "run only this part of a split job, e.g. to repeat a failed one")
+	cmd.Flags().BoolVar(&o.Failed, "failed", false, "run only the parts of a split job whose last run did not succeed")
+	cmd.Flags().BoolVar(&o.Fresh, "fresh", false, "run the job even if .pcn.yml lets it reuse an earlier result")
 	cmd.Flags().BoolVar(&o.NoFallback, "no-fallback", false, "never run on this machine; exit 125 when the hub is unreachable (for scripts with their own fallback)")
 	return cmd
 }
@@ -166,6 +172,12 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	specs, err := partSpecs(spec, o.Shards, o.Shard)
 	if err != nil {
 		return nil, err
+	}
+	switch {
+	case o.Failed && o.Local:
+		return nil, errors.New("--failed asks the hub for the last run and does not go with --local")
+	case o.Failed && o.Shard > 0:
+		return nil, errors.New("--failed picks the parts itself and does not go with --shard")
 	}
 	logOut := a.Out
 	if o.JSON {
@@ -230,6 +242,19 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 			o.QueueTimeout = wait
 		}
 	}
+	all := specs
+	var passed []api.Job
+	if o.Failed {
+		a.flushSpool(ctx, c) // a part that ran here while the hub was away counts too
+		switch run, ok, err := a.notPassed(ctx, c, specs); {
+		case err == nil:
+			specs, passed = run, ok
+		case !client.IsUnreachable(err):
+			return nil, err
+		default:
+			fmt.Fprintln(a.Err, "pcn: the hub cannot say what failed last time, so everything runs")
+		}
+	}
 	var jobs []api.Job
 	// A submit whose answer is lost may still have created the job; its key lets the hub find
 	// and cancel it when the part runs locally instead.
@@ -243,7 +268,7 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 			return err
 		}
 		for i, sp := range specs {
-			j, err := c.Submit(ctx, api.SubmitRequest{Spec: sp, SnapshotBlob: sha, Commit: info.Commit, Dirty: info.Dirty, Device: o.Device, Key: keys[i]})
+			j, err := c.Submit(ctx, api.SubmitRequest{Spec: sp, SnapshotBlob: sha, Commit: info.Commit, Dirty: info.Dirty, Tree: info.Tree, Fresh: o.Fresh, Device: o.Device, Key: keys[i]})
 			if err != nil {
 				return err
 			}
@@ -282,9 +307,16 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	}
 	a.flushSpool(ctx, c)
 	for _, j := range jobs {
+		if j.Reused != "" {
+			continue
+		}
 		fmt.Fprintf(a.Err, "pcn: %s queued (%s/%s, %s, %d files)\n", j.ID, j.Spec.Project, j.Spec.Label(), api.Bytes(info.Bytes).Human(), info.Files)
 	}
+	a.sayPassed(jobs)
 	if !o.Wait {
+		if len(passed) > 0 {
+			a.leftOut(all, passed, info.Tree)
+		}
 		switch {
 		case o.JSON && len(jobs) == 1:
 			return jobs, printJSON(a.Out, jobs[0])
@@ -376,7 +408,16 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 			return finals, exitCode(ExitCanceled)
 		}
 	}
-	if err := a.finishAll(finals, o); err != nil || rejected == nil {
+	err = a.finishAll(finals, o)
+	if spec.Reuse > 0 {
+		if out := snapshot.NotIgnored(p.Root, append(slices.Clone(spec.Outputs.Reports), spec.Outputs.Artifacts...)); len(out) > 0 {
+			fmt.Fprintf(a.Err, "pcn: %s is not in .gitignore, so the next run gets other files and cannot reuse this result\n", strings.Join(out, ", "))
+		}
+	}
+	if len(passed) > 0 {
+		a.leftOut(all, passed, info.Tree)
+	}
+	if err != nil || rejected == nil {
 		return finals, err
 	}
 	return finals, rejected
@@ -697,6 +738,13 @@ func (a *App) finishAll(jobs []api.Job, o runOptions) error {
 			labels[i] = j.Spec.Label()
 		}
 		fmt.Fprintf(a.Err, "pcn: %d of %d parts failed: %s\n", len(failed), len(jobs), strings.Join(labels, ", "))
+		if len(failed) < len(jobs) && !failed[0].Local {
+			split := ""
+			if o.Shards > 0 {
+				split = fmt.Sprintf(" --shards %d", o.Shards)
+			}
+			fmt.Fprintf(a.Err, "pcn: pcn run %s%s --failed repeats only those\n", failed[0].Spec.Name, split)
+		}
 	}
 	if o.JSON {
 		if err := printJSON(a.Out, jobs); err != nil {
@@ -721,6 +769,10 @@ func (a *App) report(j api.Job) {
 	label := ""
 	if j.Spec.Shards > 1 {
 		label = " (" + j.Spec.Label() + ")"
+	}
+	if j.Reused != "" {
+		fmt.Fprintf(a.Err, "pcn: %s%s %s without running, with the result of %s (--fresh runs it)\n", j.ID, label, j.State, j.Reused)
+		return
 	}
 	fmt.Fprintf(a.Err, "pcn: %s%s %s on %s%s\n", j.ID, label, j.State, where, took)
 	if j.Error != "" {

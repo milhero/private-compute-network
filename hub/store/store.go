@@ -120,6 +120,16 @@ const schemaV19 = `
 ALTER TABLE devices ADD COLUMN features TEXT NOT NULL DEFAULT '';
 `
 
+// schemaV20 finds earlier runs of the same files: the job's files, its JobSpec.Key, the archive of the
+// toolbox a lease handed out, and for a job that did not run the one whose result it took.
+const schemaV20 = `
+ALTER TABLE jobs ADD COLUMN tree TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN spec_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN toolbox_blob TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN reused TEXT NOT NULL DEFAULT '';
+CREATE INDEX jobs_tree ON jobs(tree, spec_key) WHERE tree != '';
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -173,7 +183,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {

@@ -31,6 +31,8 @@ const (
 	DefaultCPUs       = 2
 	DefaultMemory     = 4 * GiB
 	MaxTimeout        = 24 * time.Hour
+	// MaxReuse is how long a result may be reused at most.
+	MaxReuse = 30 * 24 * time.Hour
 )
 
 var (
@@ -187,6 +189,18 @@ func (s *JobSpec) Validate() error {
 	case NetworkInternet, NetworkNone:
 	default:
 		add("unknown network %q (internet, none)", s.Network)
+	}
+	if s.Reuse != 0 {
+		switch {
+		case s.Reuse < 0 || s.Reuse.D() > MaxReuse:
+			add("reuse must be at most 30d")
+		case s.Network != NetworkNone:
+			add("reuse needs network: none, because what a job loads from the internet can change")
+		case len(s.Secrets) > 0:
+			add("reuse does not go with secrets, because their values can change")
+		case s.Locality == LocalityVPSOnly:
+			add("reuse does not go with locality: vps-only")
+		}
 	}
 	for _, a := range append(append([]string{}, s.Arch...), s.TargetArch) {
 		if !knownArch[a] {

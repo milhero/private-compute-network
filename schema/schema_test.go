@@ -78,6 +78,7 @@ func TestSchemaAgreesWithTheParser(t *testing.T) {
 		"version: 1\njobs: {a: {run: x, arch: [arm64], target_arch: arm64, outputs: {reports: [r], artifacts: [dist]}, replaces: [npm test]}}",
 		"version: 1\njobs: {a: {run: x, services: {db: {image: 'postgres:18', env: {A: b}, tmpfs: [/data], ready: pg_isready, ready_timeout: 90s, memory: 1.5GiB, cpus: 2, command: [x]}}}}",
 	}
+	good = append(good, "version: 1\njobs: {a: {run: x, network: none, reuse: 7d}}", "version: 1\njobs: {a: {run: x, network: none, reuse: 1d12h}}", "version: 1\njobs: {a: {run: x, network: none, reuse: 90m}}")
 	for _, c := range []string{"npm", "pnpm", "yarn", "bun", "pip", "uv", "go", "cargo", "maven", "gradle", "nuget", "playwright"} {
 		good = append(good, "version: 1\njobs: {a: {run: x, cache: ["+c+"]}}")
 	}
@@ -86,7 +87,7 @@ func TestSchemaAgreesWithTheParser(t *testing.T) {
 		"version: 1\njobs: {a: {run: x, rn: y}}", "version: 1\njobs: {A: {run: x}}", "version: 1\njobs: {a: {run: x, kind: deploy}}",
 		"version: 1\njobs: {a: {run: x, cache: [composer]}}", "version: 1\njobs: {a: {run: x, toolbox: node, image: 'node:22'}}",
 		"version: 1\njobs: {a: {run: x, arch: [riscv]}}", "version: 1\njobs: {a: {run: x, timeout: 30}}", "version: 1\njobs: {a: {run: x, resources: {memory: lots}}}",
-		"version: 1\njobs: {a: {run: x, services: {db: {ready: x}}}}", "version: 1\njobs: {a: {run: x, shards: 1000}}",
+		"version: 1\njobs: {a: {run: x, services: {db: {ready: x}}}}", "version: 1\njobs: {a: {run: x, network: none, reuse: always}}", "version: 1\njobs: {a: {run: x, shards: 1000}}",
 	}
 	check := func(text string) (parser, schema error) {
 		var v any
