@@ -122,7 +122,12 @@ func (s *setup) start(ctx context.Context) error {
 		sender = nil
 	}
 	if len(agent) > 0 {
-		code, err := s.code(ctx, s.Name, agent)
+		var flags []string
+		if s.Split {
+			// Whoever removes this computer means both.
+			flags = []string{"--sender", api.SenderName(s.Name)}
+		}
+		code, err := s.code(ctx, s.Name, agent, flags...)
 		if err != nil {
 			return err
 		}
@@ -279,13 +284,14 @@ type joinCode struct{ Hub, Code, CA string }
 
 // code makes a code on the hub of this computer. Whoever runs it owns the hub, so nobody has to
 // confirm anything.
-func (s *setup) code(ctx context.Context, name string, roles []api.Role) (c joinCode, err error) {
+func (s *setup) code(ctx context.Context, name string, roles []api.Role, flags ...string) (c joinCode, err error) {
 	list := make([]string, len(roles))
 	for i, r := range roles {
 		list[i] = string(r)
 	}
 	var out bytes.Buffer
-	if err := s.Exec(ctx, nil, &out, "pcn-hub", "code", "--json", "--name", name, "--roles", strings.Join(list, ",")); err != nil {
+	args := append([]string{"pcn-hub", "code", "--json", "--name", name, "--roles", strings.Join(list, ",")}, flags...)
+	if err := s.Exec(ctx, nil, &out, args...); err != nil {
 		return c, err
 	}
 	return c, json.Unmarshal(out.Bytes(), &c)

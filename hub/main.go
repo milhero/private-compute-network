@@ -169,7 +169,7 @@ func main() {
 	serveCmd.Flags().StringVar(&serveLog, "log", "", "write the log to this file")
 	serveCmd.Flags().BoolVar(&serveInit, "init", false, "set the hub up first when there is none yet, for containers")
 
-	var codeName, codeRoles string
+	var codeName, codeRoles, codeSender string
 	var codeProjects, codeTags []string
 	var codeTTL time.Duration
 	var codeJSON bool
@@ -189,6 +189,9 @@ func main() {
 			if !api.ValidDeviceName(codeName) {
 				return errors.New("--name must be lowercase letters, digits and dashes")
 			}
+			if codeSender != "" && (codeSender == codeName || !api.ValidDeviceName(codeSender)) {
+				return errors.New("--sender must be another name, of lowercase letters, digits and dashes")
+			}
 			roles, err := parseRoles(codeRoles, codeProjects)
 			if err != nil {
 				return err
@@ -203,7 +206,7 @@ func main() {
 				return err
 			}
 			defer st.Close()
-			code, err := st.CreateCode(codeName, store.Grant{Roles: roles, Projects: codeProjects, Tags: codeTags}, codeTTL)
+			code, err := st.CreateCode(codeName, store.Grant{Roles: roles, Projects: codeProjects, Tags: codeTags, Sender: codeSender}, codeTTL)
 			if err != nil {
 				return err
 			}
@@ -233,6 +236,7 @@ func main() {
 	codeCmd.Flags().StringVar(&codeRoles, "roles", "agent", "comma separated roles: agent, client, observer, operator, submit, admin (a computer with the desktop app: agent,operator)")
 	codeCmd.Flags().StringSliceVar(&codeProjects, "projects", nil, "limit the device to these projects: it submits and runs only their jobs and gets only their secrets")
 	codeCmd.Flags().StringSliceVar(&codeTags, "tags", nil, "tags the hub sets for the device; it cannot drop them (e.g. vps)")
+	codeCmd.Flags().StringVar(&codeSender, "sender", "", "the name under which the same computer sends jobs, when its agent has a name of its own; revoking one revokes both")
 	codeCmd.Flags().DurationVar(&codeTTL, "ttl", 15*time.Minute, "validity")
 	codeCmd.Flags().BoolVar(&codeJSON, "json", false, "machine readable output")
 

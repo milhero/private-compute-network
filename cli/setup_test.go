@@ -59,7 +59,11 @@ func (c *bench) exec(ctx context.Context, in io.Reader, out io.Writer, args ...s
 		for _, r := range strings.Split(flag("--roles"), ",") {
 			roles = append(roles, api.Role(r))
 		}
-		code, err := c.hub.Server.Store.CreateCode(flag("--name"), store.Grant{Roles: roles}, time.Minute)
+		g := store.Grant{Roles: roles}
+		if slices.Contains(args, "--sender") {
+			g.Sender = flag("--sender")
+		}
+		code, err := c.hub.Server.Store.CreateCode(flag("--name"), g, time.Minute)
 		if err != nil {
 			return err
 		}
@@ -121,6 +125,9 @@ func TestSetupStartsANetwork(t *testing.T) {
 	id, err := app.identity()
 	if err != nil || id.Name != "pc-cli" {
 		t.Fatalf("%+v %v", id, err)
+	}
+	if names, err := h.Server.Store.Identities("pc"); err != nil || !slices.Equal(names, []string{"pc", "pc-cli"}) {
+		t.Errorf("the hub does not know that they are one computer: %v %v", names, err)
 	}
 	if out := app.out.String(); !strings.Contains(out, "Hello from a container") || !strings.Contains(out, "pcn invite") || strings.Contains(out, "sha256:") {
 		t.Error(out)
