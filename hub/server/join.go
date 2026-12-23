@@ -44,6 +44,8 @@ func CheckGrant(roles []api.Role, projects, tags []string) error {
 		return errors.New("--projects limits a device, but the client role may do everything; use submit")
 	case has(api.RoleOperator) && limited:
 		return errors.New("--projects limits a device, but the operator role sees every job")
+	case has(api.RoleObserver) && limited:
+		return errors.New("--projects limits a device, but the observer role (Home Assistant) sees every job")
 	case has(api.RoleAdmin) && !has(api.RoleClient):
 		// It can let in a device that may do everything, so it is no smaller right than that.
 		return errors.New("the admin role is for your own computers and needs the client role")

@@ -21,6 +21,7 @@ func TestParseRoles(t *testing.T) {
 		{"submit", nil},
 		{"client", []string{"wp"}},
 		{"agent,operator", []string{"wp"}},
+		{"observer", []string{"wp"}},
 	} {
 		if _, err := parseRoles(c.roles, c.projects); err == nil {
 			t.Errorf("%s with projects %v accepted", c.roles, c.projects)
