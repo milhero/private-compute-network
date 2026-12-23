@@ -460,7 +460,7 @@ func serve(configPath string, logTo io.Writer) error {
 		go a.Run(ctx)
 	}
 
-	hs := &http.Server{Addr: c.Listen, Handler: srv.Handler(), TLSConfig: tlsCfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	hs := &http.Server{Addr: c.Listen, Handler: srv.Handler(), TLSConfig: tlsCfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: newConnLog(log)}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServeTLS("", "") }()
 	log.Info("pcn-hub listening", "addr", c.Listen, "version", version.Version)
