@@ -15,7 +15,7 @@ restart() {
 	if [[ "$(uname)" == Darwin ]]; then
 		launchctl kickstart -k "gui/$(id -u)/pcn.hub"
 	else
-		powershell -NoProfile -Command "Stop-ScheduledTask -TaskName 'pcn hub'; Start-ScheduledTask -TaskName 'pcn hub'"
+		pcn-hub service install # as after an update
 	fi
 }
 
@@ -68,7 +68,8 @@ YML
 	step "what the desktop app sees"
 	settings="$(cygpath "$LOCALAPPDATA")/Private Compute Network/config"
 	field() { jq -r ".$1" "$settings/local-api.json" | tr -d '\r'; }
-	curl -fsS -H "Authorization: Bearer $(field token)" "$(field url)/v1/jobs" | grep -q '"name": *"reach"' || fail "it sees no jobs of others"
+	jobs="$(curl -fsS -H "Authorization: Bearer $(field token)" "$(field url)/v1/jobs")"
+	grep -q '"name": *"reach"' <<< "$jobs" || fail "it sees no jobs of others"
 
 	step "after WSL was shut down"
 	wsl --shutdown
@@ -95,7 +96,10 @@ PCN_HOME="$work/laptop" pcn devices
 step "after a restart of the hub"
 restart
 for _ in $(seq 30); do pcn devices && break; sleep 1; done
+sleep 3
 pcn devices || fail "the hub does not come back"
+starts="$(grep -c "pcn-hub listening" "$hublog")"
+[[ "$starts" == 2 ]] || fail "the hub started $starts times, not twice"
 
 if [[ "$purpose" == both ]]; then
 	step "removal of the agent"

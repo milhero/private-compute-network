@@ -6,7 +6,20 @@ $ProgressPreference = 'SilentlyContinue'
 $name = 'pcn hub'
 $wsl = 'pcn hub from WSL'
 
+# Without a hub it does nothing. The hub ends a moment after it was stopped, and until then Windows takes a
+# start for a second one and ignores it.
+function Stop-Hub {
+    if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { return }
+    Stop-ScheduledTask -TaskName $name
+    foreach ($i in 1..100) {
+        if ((Get-ScheduledTask -TaskName $name).State -ne 'Running') { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'the hub does not stop'
+}
+
 function Install-Hub {
+    Stop-Hub
     $action = New-ScheduledTaskAction -Execute $env:PCN_HUB -Argument $env:PCN_HUB_ARGS
     # The second trigger starts it again should it ever end; while it runs, it does nothing.
     $triggers = @(
@@ -25,7 +38,7 @@ function Install-Hub {
 
 function Uninstall-Hub {
     if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { throw 'the hub is not installed as a service' }
-    Stop-ScheduledTask -TaskName $name
+    Stop-Hub
     Unregister-ScheduledTask -TaskName $name -Confirm:$false
     Get-NetFirewallRule -Name $name, $wsl -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 }
