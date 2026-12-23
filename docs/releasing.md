@@ -39,6 +39,6 @@ The Windows installer is not signed. SmartScreen warns about it until enough peo
 ## Toolboxes
 
 The images a job names with `toolbox:` come from `ghcr.io/milhero`. The workflow
-[toolboxes](../.github/workflows/toolboxes.yml) builds and pushes them for every tag and once a month, see
+[toolboxes](../.github/workflows/toolboxes.yml) builds and pushes them for every release, not for a pre-release, see
 [images/README.md](../images/README.md). GitHub keeps the package of a new one private until somebody makes
 it public in its settings.

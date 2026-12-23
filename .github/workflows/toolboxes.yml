@@ -1,16 +1,14 @@
 name: toolboxes
 
-# Builds the toolboxes for both architectures and tries them out. For a tag such as v1.2.3, and once a month
-# for the updates of their packages, they go to ghcr.io, where devices take them from.
+# Builds the toolboxes for both architectures and tries them out. For a release such as v1.2.3, not for a
+# pre-release, they go to ghcr.io, where devices take them from.
 on:
   push:
     branches: [shared-core]
-    tags: ["v*"]
+    tags: ["v*", "!v*-*"]
     paths:
       - images/**
       - .github/workflows/toolboxes.yml
-  schedule:
-    - cron: "0 4 1 * *"
   workflow_dispatch:
 
 permissions:
