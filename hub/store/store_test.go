@@ -24,6 +24,28 @@ func openTest(t *testing.T) (*Store, string) {
 	return s, path
 }
 
+// The hub's service and pcn-hub code open a new database at the same moment.
+func TestOpenTogether(t *testing.T) {
+	for range 3 {
+		path := filepath.Join(t.TempDir(), "hub.db")
+		errs := make(chan error)
+		for range 4 {
+			go func() {
+				s, err := Open(path, bytes.Repeat([]byte{7}, 32))
+				if err == nil {
+					err = s.Close()
+				}
+				errs <- err
+			}()
+		}
+		for range 4 {
+			if err := <-errs; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func submit(t *testing.T, s *Store) api.Job {
 	t.Helper()
 	spec := api.JobSpec{Project: "p", Name: "tests", Run: "true"}
