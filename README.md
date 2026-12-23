@@ -77,3 +77,9 @@ The picture of `pcn top` is drawn from demo data:
 ```
 PCN_TOP_SVG=$PWD/docs/images/top.svg go test ./cli -run TestTopPicture
 ```
+
+More in [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md).
+
+## License
+
+Copyright 2026 Milan Ronnenberg. [Apache License 2.0](LICENSE).
