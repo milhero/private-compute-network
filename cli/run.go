@@ -219,7 +219,7 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		}
 		// The hub cannot weigh this: it sees only the devices the job may go to, not the machine that
 		// runs it instead. A device asked for by name is woken without counting.
-		if self, known := a.thisDevice(); known && o.Device == "" {
+		if self, known := a.thisDevice(ctx); known && o.Device == "" {
 			if est, err := c.Estimate(ctx, api.EstimateRequest{Spec: specs[0]}); err == nil {
 				if why := notWorthWaking(est, self); why != "" {
 					return nil, &exitError{code: ExitPCNError, err: errors.New(why)}

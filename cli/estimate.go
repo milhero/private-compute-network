@@ -83,6 +83,9 @@ func printEstimate(w io.Writer, e api.Estimate) {
 		fmt.Fprintf(w, "  (past forecasts off by %.0f %% in the middle, %d runs)", e.Accuracy.MedianError*100, e.Accuracy.Runs)
 	}
 	fmt.Fprintln(w)
+	if len(e.Devices) == 0 {
+		fmt.Fprintln(w, "  "+api.NewReason(api.ReasonCodeNoDevice).Text())
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, d := range e.Devices {
 		if !d.Eligible {

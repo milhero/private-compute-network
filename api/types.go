@@ -505,6 +505,11 @@ const (
 	ErrCodeBusy         = "busy"
 )
 
+// LocalName is the one thing the agent's local API tells without a token: which device this is.
+type LocalName struct {
+	Device string `json:"device"`
+}
+
 // LocalStatus is served by the agent's local API to desktop apps.
 type LocalStatus struct {
 	Device       string `json:"device"`

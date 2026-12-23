@@ -27,6 +27,9 @@ import (
 // LocalAPIFile holds the address and token desktop apps use.
 const LocalAPIFile = "local-api.json"
 
+// localNamePath answers without a token, for the command line of a user who cannot read LocalAPIFile.
+const localNamePath = "/v1/local/name"
+
 // LocalAPICopyEnv names a second file the agent writes LocalAPIInfo to.
 const LocalAPICopyEnv = "PCN_LOCAL_API_COPY"
 
@@ -37,7 +40,8 @@ type LocalAPIInfo struct {
 }
 
 // serveLocal offers a small API on the loopback interface so desktop apps can show status and
-// pause the device without holding a certificate. Every request needs the token from LocalAPIFile.
+// pause the device without holding a certificate. Every request but the one for the device's name
+// needs the token from LocalAPIFile.
 func (a *Agent) serveLocal(ctx context.Context) {
 	host, _, err := net.SplitHostPort(a.Cfg.LocalAPI)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
@@ -123,6 +127,11 @@ func (a *Agent) localHandler(token string) http.Handler {
 		}
 		if host != "localhost" && !(net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()) {
 			localError(w, http.StatusForbidden, api.ErrCodeForbidden, "bad host")
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == localNamePath {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(api.LocalName{Device: a.Cfg.Name})
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {

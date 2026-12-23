@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,8 @@ import (
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/testhub"
 )
 
@@ -148,6 +152,83 @@ func TestAgentsDoNotQueueWhatNothingCanTake(t *testing.T) {
 	away.enroll(t, h, closedPort(t))
 	if err := away.startable(context.Background(), app.Dir, "web", "", true, time.Now()); err != nil {
 		t.Fatalf("hub away: %v", err)
+	}
+}
+
+// hookNetwork is a hub with a PC and a server tagged vps that both ran the job of hookRepo.
+func hookNetwork(t *testing.T, pc, server time.Duration) *testhub.Hub {
+	t.Helper()
+	h := testhub.New(t)
+	st := h.Server.Store
+	spec := api.JobSpec{Project: "demo", Name: "web", Run: "npm test"}
+	spec.ApplyDefaults()
+	for name, took := range map[string]time.Duration{"pc": pc, "vps": server} {
+		g := store.Grant{Roles: []api.Role{api.RoleAgent}}
+		if name == "vps" {
+			g.Tags = []string{api.TagVPS}
+		}
+		st.Enroll(name, g)
+		st.ApplyHeartbeat(name, api.Heartbeat{Arch: "amd64", Isolated: true, Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}})
+		st.SetPause(name, api.PauseAfterJob) // the running scheduler must not hand out what is recorded here
+		for range 3 {
+			j, err := st.CreateJob(api.SubmitRequest{Spec: spec}, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			l, err := st.Assign(j.ID, name, 0, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.Start(j.ID, name, l.LeaseGen)
+			if _, err := st.Finish(j.ID, name, api.FinishReport{State: api.JobSucceeded, LeaseGen: l.LeaseGen, Timings: api.Timings{Run: api.Duration(took)}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	st.SetPause("pc", api.PauseOff)
+	st.SetPause("vps", api.PauseOff)
+	return h
+}
+
+// The server's command line has a certificate of its own that may only submit.
+func TestHookMovesASuiteOffTheServer(t *testing.T) {
+	h := hookNetwork(t, 4*time.Minute, 12*time.Minute)
+	app := newApp(t, hookRepo(t))
+	if err := config.SaveClient(h.Enroll(t, app.Paths.Config, "vps-cli", h.URL, api.RoleSubmit)); err != nil {
+		t.Fatal(err)
+	}
+	why := app.redirect(context.Background(), bash("PreToolUse", app.Dir, "npm test", 0), time.Now())
+	if !strings.Contains(why, "pc finishes that in about 4m") || !strings.Contains(why, "this machine alone: about 12m") {
+		t.Fatalf("%q", why)
+	}
+}
+
+// On a desktop the agent runs under a service account and the command line has a client certificate
+// of its own; the agent tells which device this is.
+func TestHookKnowsItsOwnDevice(t *testing.T) {
+	h := hookNetwork(t, 4*time.Minute, 12*time.Minute)
+	app := newApp(t, hookRepo(t))
+	app.enroll(t, h, h.URL)
+	suite := bash("PreToolUse", app.Dir, "npm test", 0)
+	if why := app.redirect(context.Background(), suite, time.Now()); why != "" {
+		t.Fatalf("took the server's run time for its own: %s", why)
+	}
+	device := "pc"
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/local/name" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		json.NewEncoder(w).Encode(api.LocalName{Device: device})
+	}))
+	defer agent.Close()
+	app.AgentAddr = strings.TrimPrefix(agent.URL, "http://")
+	if why := app.redirect(context.Background(), suite, time.Now()); why != "" {
+		t.Fatalf("sent the suite to the device it runs on: %s", why)
+	}
+	device = "vps"
+	if why := app.redirect(context.Background(), suite, time.Now()); !strings.Contains(why, "pc finishes that in about 4m") {
+		t.Fatalf("%q", why)
 	}
 }
 

@@ -68,6 +68,7 @@ func newApp(t *testing.T, repo string) *testApp {
 		Out: out, Err: errb, In: strings.NewReader(""), Dir: repo,
 		Paths:      paths.Paths{Config: filepath.Join(home, "config"), Data: filepath.Join(home, "data")},
 		HubGrace:   time.Second,
+		AgentAddr:  "127.0.0.1:0", // not the agent of the machine the tests run on
 		NewRuntime: func(config.Agent, string) (runtime.Runtime, error) { return fake, nil },
 	}
 	return &testApp{App: a, out: out, err: errb, fake: fake}
@@ -588,6 +589,15 @@ func sortStrings(s []string) []string {
 		}
 	}
 	return out
+}
+
+func TestEstimateWithoutDevices(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	app.enroll(t, h, h.URL)
+	if code := app.Execute(context.Background(), []string{"estimate", "test"}); code != 0 || !strings.Contains(app.out.String(), "no device runs jobs yet") {
+		t.Fatalf("code %d: %s%s", code, app.out, app.err)
+	}
 }
 
 func TestEstimate(t *testing.T) {

@@ -53,6 +53,8 @@ type App struct {
 	HubGrace time.Duration
 	// NewRuntime gives the container runtime for local runs.
 	NewRuntime func(cfg config.Agent, tempDir string) (runtime.Runtime, error)
+	// AgentAddr is where the agent of this device serves its local API; empty takes local_api from the settings.
+	AgentAddr string
 	// Prompt asks for what a command lacks; nil when nobody can answer (scripts, pipes).
 	Prompt prompt.Prompter
 }

@@ -21,8 +21,8 @@ import (
 	"github.com/milhero/private-compute-network/internal/version"
 )
 
-const preferPCN = "Prefer this over running test suites, builds or video renders directly on the VPS: " +
-	"the job runs on an idle machine at home and the server stays free for the live apps."
+const preferPCN = "Prefer this over running test suites, builds or video renders directly on this machine: " +
+	"the job runs on whichever of the user's devices finishes it first, and this one stays free."
 
 // mcpInstructions reach every coding session that has the server registered,
 // so no project needs its own note to know that pcn exists.
@@ -33,7 +33,7 @@ When to use it:
 - A job lists under replaces the commands it stands for. When you start one of them on this machine and another device would be about as fast, a hook holds the command back and names the job: run that job then. A command held back has not run at all.
 - pcn_estimate shows where a job would run and how long it takes. pcn_devices shows which machines are online and busy.
 - Exit codes are the job's own; 124 means timeout, 125 a pcn problem, 130 cancelled. Files listed under outputs in .pcn.yml come back into the project folder, also after a failure.
-- Deploy steps that need production credentials stay on the server (locality: vps-only); builds can run anywhere, and the hub signs their results.
+- If the user has a server (tagged vps), deploy steps that need its credentials stay there (locality: vps-only); builds can run anywhere, and the hub signs their results.
 
 A project with no .pcn.yml: when its test suite or build takes more than a minute, offer to add one. Minimal form:
 

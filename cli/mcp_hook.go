@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -29,6 +30,8 @@ const disableVar = "PCN_DISABLE"
 const (
 	// hookTimeout bounds the question to the hub; a command never waits longer for pcn.
 	hookTimeout = 4 * time.Second
+	// agentTimeout bounds the question to the agent on the same machine.
+	agentTimeout = 500 * time.Millisecond
 	// hookMaxWait is how long a device may be busy or booting before a job starts on it.
 	hookMaxWait = 2 * time.Minute
 	// hookMinRun is how long a run takes here before moving it is worth the detour.
@@ -117,7 +120,7 @@ func (a *App) redirect(ctx context.Context, in hookInput, now time.Time) string 
 	}
 	noWake := !wakeHours().contains(now)
 	spec.AvoidTags, spec.NoWake = []string{api.TagVPS}, noWake
-	self, ok := a.thisDevice()
+	self, ok := a.thisDevice(ctx)
 	if !ok {
 		return ""
 	}
@@ -187,9 +190,10 @@ func (a *App) replaced(in hookInput) (*project, string, bool) {
 	return nil, "", false
 }
 
-// thisDevice names the device pcn runs on, or "" on a server: its command line has an identity of
-// its own there, and the device is the one tagged vps. ok is false when it cannot be told.
-func (a *App) thisDevice() (name string, ok bool) {
+// thisDevice names the device pcn runs on. The command line often has an identity of its own next to
+// the agent's, so the agent is asked. "" is a server whose agent does not answer that yet: its
+// command line may only submit, and the device is the one tagged vps. ok is false when it cannot be told.
+func (a *App) thisDevice(ctx context.Context) (name string, ok bool) {
 	id, err := a.identity()
 	if err != nil {
 		return "", false
@@ -197,7 +201,35 @@ func (a *App) thisDevice() (name string, ok bool) {
 	if id.Role == "agent" {
 		return id.Name, true
 	}
-	return "", runtime.GOOS == "linux"
+	if name := a.askAgent(ctx); name != "" {
+		return name, true
+	}
+	roles, err := id.Roles()
+	return "", err == nil && runtime.GOOS == "linux" && !slices.Contains(roles, api.RoleClient)
+}
+
+// askAgent returns the name of the device whose agent runs on this machine, or "" when none answers.
+func (a *App) askAgent(ctx context.Context) string {
+	addr := a.AgentAddr
+	if addr == "" {
+		addr = a.agentConfig().LocalAPI
+	}
+	ctx, cancel := context.WithTimeout(ctx, agentTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/v1/local/name", nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var n api.LocalName
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&n) != nil {
+		return ""
+	}
+	return n.Device
 }
 
 // knownRun reports whether earlier runs say how long the job takes on a device.
@@ -287,7 +319,7 @@ func (a *App) startable(ctx context.Context, dir, job, device string, wait bool,
 	case device != "":
 		return nil // asked for by name
 	}
-	self, ok := a.thisDevice()
+	self, ok := a.thisDevice(ctx)
 	if !ok {
 		return nil
 	}

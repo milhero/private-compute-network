@@ -121,10 +121,11 @@ An agent may only act on jobs leased to it. Every lease carries a generation; a 
 Desktop apps never hold certificates. The local `pcn-agent` serves a small API on the loopback interface and forwards to the hub with its own certificate (the agent of a device with a desktop app needs `operator` next to `agent`; with `agent` alone the app sees only that device's own jobs and cannot pause or wake, and the agent says so in its log).
 
 - Address and token are in `<config>/local-api.json` (mode 0600): `{"url": "http://127.0.0.1:7444", "token": "<random>"}`. `<config>` is the `config` folder of the device folder (macOS: `~/Library/Application Support/Private Compute Network/config`).
-- Every request carries `Authorization: Bearer <token>`.
+- Every request carries `Authorization: Bearer <token>`, except the one for the device's name.
 
 | Method | Path | Response |
 |---|---|---|
+| GET | `/v1/local/name` | `{"device": string}`, without a token: `pcn` run by another user of the machine asks it which device this is |
 | GET | `/v1/local/status` | `LocalStatus` |
 | GET | `/v1/local/settings` | `LocalSettings`: `while_active`, the `modes` this device supports, `limits` (`cpus`, `memory`, `gpu`), `cache_limit` and the `hardware` that bounds them |
 | PUT | `/v1/local/settings` | `LocalSettings`; body `LocalSettingsUpdate`, every field optional. All or nothing: a field out of bounds changes nothing and answers `400` with a message per field in `fields`. Bounds: CPUs 1 to the cores, memory 1 GiB to the memory minus 2 GiB, cache at least 2 GiB, GPU only when one is found. Saved to `agent.local.yml`; limits reach the hub with the next heartbeat and apply to the next job |

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/milhero/private-compute-network/agent/cache"
@@ -40,6 +41,28 @@ func TestLocalAPIAuth(t *testing.T) {
 	var st api.LocalStatus
 	if w.Code != 200 || json.NewDecoder(w.Body).Decode(&st) != nil || st.Device != "mac" || st.CacheLimit != 5*api.GiB || st.HubReachable {
 		t.Fatalf("%d %+v", w.Code, st)
+	}
+}
+
+// The command line may run as another user, who cannot read the token.
+func TestLocalAPITellsTheDeviceNameWithoutToken(t *testing.T) {
+	ch, _ := cache.Open(filepath.Join(t.TempDir(), "c"), 5<<30)
+	a := &Agent{Cfg: config.Agent{Name: "desktop", Hub: "https://hub.example:7443"}, Cache: ch, Version: "v1"}
+	a.init()
+	h := a.localHandler("tok")
+	get := func(method, url string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, url, nil))
+		return w
+	}
+	if w := get("GET", "http://127.0.0.1:7444/v1/local/name"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"device":"desktop"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := get("GET", "http://evil.example:7444/v1/local/name"); w.Code != http.StatusForbidden {
+		t.Fatalf("rebinding host: %d", w.Code)
+	}
+	if w := get("POST", "http://127.0.0.1:7444/v1/local/name"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("other method: %d", w.Code)
 	}
 }
 
