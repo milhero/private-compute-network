@@ -21,7 +21,7 @@ its own. While the hub is off, `pcn run --wait` runs jobs on the machine they we
 ```sh
 pcn-hub init              # creates the certificate authority and the settings, prints the hub's address
 pcn-hub service install   # starts the hub now and at every login (macOS, Linux with systemd)
-pcn-hub code --name laptop --roles agent,client
+pcn-hub invite            # shows a code for the first computer, see "Adding devices"
 ```
 
 The address is a name such as `https://pcn-1a2b3c4d.local:7443`. It comes from the certificate
@@ -40,7 +40,7 @@ networks when the firewall asks.
 ```sh
 make image
 docker compose -f deploy/docker/compose.yml up -d
-docker compose -f deploy/docker/compose.yml exec hub pcn-hub code --name laptop --roles agent,client
+docker compose -f deploy/docker/compose.yml exec hub pcn-hub invite
 ```
 
 The container uses the host's network, because multicast does not reach a container on a network of
@@ -61,28 +61,46 @@ This installs `pcn-hub` as a service, creates the certificate authority, prepare
 to the server, sets the firewall (API port from the home network and, through the tunnel, from the
 server only) and turns on automatic security updates. It prints the hub's tunnel key.
 
-### Join codes
+### Adding devices
 
-Join codes are made on the hub, here on the one from `install-hub.sh`:
+A device joins with a code and is let in with a number:
 
-```sh
-runuser -u pcn-hub -- pcn-hub code --name pc --roles agent,operator
-runuser -u pcn-hub -- pcn-hub code --name laptop --roles client,agent
-```
+1. `pcn invite` on a computer that may manage devices, or `pcn-hub invite` on the hub, asks what the
+   new device is for and shows a code such as `K7QM-2FXD-9PLA-WX3B`.
+2. On the new device, type the command shown next to it: `pcn-agent join CODE` where jobs run,
+   `pcn join CODE` where they are only sent. It finds the hub on the local network, takes the
+   computer's name and shows a number with six digits.
+3. Type the number where the code was made. The device is in.
 
-Each code works once and expires (`--ttl`, default 15 minutes). The output contains the finished
-`enroll` command including the CA fingerprint, which the device checks before it sends the code.
+The number is made from the new device's key, so it fits only the device in front of you. After three
+wrong ones the invitation ends. A code is for one device and is valid for 15 minutes (`--ttl`). It is
+never sent: device and hub prove to each other that they know it, and somebody who answers in the
+hub's place learns nothing they could use. When the hub is not on the new device's network, the
+command contains its address (`--hub`).
+
+The first computer that sends jobs may add and remove devices from then on, others only when they are
+invited with `--admin`. `pcn remove DEVICE` ends a device's certificates at once. On the hub,
+`pcn-hub grant DEVICE admin` gives that right to a device that is already in, and
+`pcn-hub grant --remove DEVICE admin` takes it back.
+
+On a Mac one invitation covers running and sending jobs. On Linux and Windows the agent has an
+identity of its own, so such a computer is invited twice, for example as `pc` and `pc-cli`.
+
+In scripts, `--for run|send|both` answers the question and `pcn confirm NUMBER` lets the device in.
+On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.
+
+`pcn-hub code` makes a code that needs no number, bound to one name, for programs that join by
+themselves such as Home Assistant.
 
 Roles: `agent` runs jobs, `client` may do everything (your own computers), `observer` reads state
 without logs and may pause devices (Home Assistant), `operator` may in addition read every job with
 its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
-`submit` may only submit and follow its own jobs.
+`submit` may only submit and follow its own jobs, `admin` may add and remove devices.
 A computer with the menu bar or tray app needs `operator` (or `client`) next to `agent`: the app sees
 what the agent's certificate may see. A device that joined without it gets the role later with
 `runuser -u pcn-hub -- pcn-hub grant pc operator`; its agent renews its certificate within a minute.
 `--projects` limits a device to some projects: it submits and runs only their jobs and receives only
-their secrets. `--tags` sets tags the device cannot drop from its own reports. Enrolling a name again
-ends the certificates issued to it before.
+their secrets. `--tags` sets tags the device cannot drop from its own reports.
 
 ### Backup and moving the hub
 
@@ -109,19 +127,20 @@ agent without a password. Run it again any time; it only changes what differs. `
 it would do.
 
 The server faces the internet, so it gets limited identities: the agent runs only jobs of the
-server's own projects, and the command line may submit only those. Make both codes on the hub:
+server's own projects, and the command line may submit only those. Make an invitation for each on the
+hub:
 
 ```sh
-runuser -u pcn-hub -- pcn-hub code --name vps --roles agent --projects web-shop --tags vps
-runuser -u pcn-hub -- pcn-hub code --name vps-cli --roles submit --projects web-shop
+runuser -u pcn-hub -- pcn-hub invite --for run --projects website --tags vps
+runuser -u pcn-hub -- pcn-hub invite --for send --projects website
 ```
 
-Then on the server:
+Then on the server, with the hub's address in the tunnel:
 
 ```sh
-sudo -u pcn pcn-agent enroll --hub https://10.86.0.1:7443 --name vps --tag vps --surface-probes --code ... --ca sha256:...
+sudo -u pcn pcn-agent join CODE --hub https://10.86.0.1:7443 --name vps --tag vps --surface-probes
 sudo systemctl start pcn-agent
-pcn enroll --hub https://10.86.0.1:7443 --name vps-cli --code ... --ca sha256:...
+pcn join CODE --hub https://10.86.0.1:7443 --name vps-cli
 ```
 
 Someone with root on the server can then use these identities, but reaches neither the jobs, logs and
@@ -137,7 +156,7 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 ## 4. Other Linux machines and WSL2
 
 `deploy/linux/install-agent.sh --bin DIR` does part 1 of the server setup (agent, service, isolation
-firewall) without the tunnel. Enroll as above.
+firewall) without the tunnel. Then join with `sudo -u pcn pcn-agent join CODE`.
 
 On a Windows PC, install Docker Engine inside a WSL2 distribution with systemd enabled (from
 Docker's apt repository or `apt install docker.io`). If Docker Desktop is installed, turn its WSL
@@ -171,11 +190,10 @@ deploy/macos/install-agent.sh --bin dist/darwin-arm64
 It installs `pcn` and `pcn-agent` to `/usr/local/bin`, adds the pf anchor `com.apple/pcn` (kept loaded
 by the LaunchDaemon `pcn.isolation`) and the LaunchAgent `pcn.agent`. The anchor blocks the job
 networks from every private address and from the Mac itself, which includes the Mac's own DNS
-forwarder, so enroll with public resolvers for jobs and a home address that jobs must not reach:
+forwarder, so join with public resolvers for jobs and a home address that jobs must not reach:
 
 ```sh
-pcn-agent enroll --hub https://HUB:7443 --name mac --code CODE --ca sha256:... \
-  --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
+pcn-agent join CODE --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pcn.agent.plist
 pcn-agent check
 ```
@@ -210,6 +228,6 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 | finding the hub | 5353/udp, multicast on the local network | `discovery` in `hub.yml` |
 | tunnel | 51820/udp on the server | `setup-vps.sh --wg-port`, `install-hub.sh --vps-endpoint` |
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
-| job networks | 10.213.0.0/16, one /24 per job | `--pool` of the installer and of `pcn-agent enroll` (both must match), `network_pool` in `agent.yml` |
+| job networks | 10.213.0.0/16, one /24 per job | `--pool` of the installer and of `pcn-agent join` (both must match), `network_pool` in `agent.yml` |
 | local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |
 | job networks on a Mac (IPv6) | fd00:7063:6e00::/48, one /64 per job | `--pool6` and `network_pool_v6` in `agent.yml` |

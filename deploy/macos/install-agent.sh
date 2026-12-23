@@ -125,10 +125,9 @@ if [[ -f "$conf" ]]; then
 	echo "agent (re)started; check with: pcn-agent check"
 else
 	cat <<NEXT
-Not enrolled yet. On the hub: pcn-hub code --name <device> --roles agent,operator
-Then here, with your router or Pi-hole address as probe target and public resolvers for jobs:
-  pcn-agent enroll --hub URL --name NAME --code CODE --ca FINGERPRINT \\
-    --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
+This Mac is in no network yet. Make a code with: pcn invite (pcn-hub invite for the first device)
+Then here, with your router's address as probe target and public resolvers for jobs:
+  pcn-agent join CODE --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
   launchctl bootstrap gui/\$(id -u) "$plist"
 NEXT
 fi

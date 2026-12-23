@@ -5062,13 +5062,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Mac gehört noch zu keinem Netzwerk. Mit pcn-agent enroll hinzufügen."
+            "value": "Dieser Mac gehört noch zu keinem Netzwerk. Mit pcn-agent join hinzufügen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Mac has not joined a network yet. Add it with pcn-agent enroll."
+            "value": "This Mac has not joined a network yet. Add it with pcn-agent join."
           }
         }
       }

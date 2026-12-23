@@ -232,5 +232,5 @@ echo
 echo "== done"
 [[ -f /etc/wireguard/pcn0.pub ]] && echo "tunnel public key of the hub: $(cat /etc/wireguard/pcn0.pub)"
 if [[ -f /etc/pcn/ca/ca.crt ]] && ! $dry; then
-	echo "devices join with codes from: runuser -u pcn-hub -- pcn-hub code --name NAME --roles agent"
+	echo "add devices with: runuser -u pcn-hub -- pcn-hub invite"
 fi

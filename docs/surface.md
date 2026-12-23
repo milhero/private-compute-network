@@ -48,7 +48,7 @@ surface:
       expect: []
 ```
 
-and in the server's `agent.yml` (or enroll the server with `pcn-agent enroll --surface-probes`):
+and in the server's `agent.yml` (or let the server join with `pcn-agent join --surface-probes`):
 
 ```yaml
 probes: true

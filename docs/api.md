@@ -1,6 +1,6 @@
 # API v1
 
-HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` requires a client certificate issued by the hub CA. Roles come from the certificate (`agent`, `client`, `observer`, `operator`, `submit`). Errors return a non-2xx status with `APIError {code, message, fields}`; `fields` names what is wrong with each field of a request, by its path such as `limits.cpus`.
+HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` and `POST /v1/join` requires a client certificate issued by the hub CA. Roles (`agent`, `client`, `observer`, `operator`, `submit`, `admin`) count when both the certificate and the hub's device list have them: a role taken away ends at once, a new one comes with the next renewal. Errors return a non-2xx status with `APIError {code, message, fields}`; `fields` names what is wrong with each field of a request, by its path such as `limits.cpus`.
 
 Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), times are RFC 3339.
 
@@ -12,6 +12,31 @@ Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), time
 | POST | `/v1/renew` | any | `RenewRequest` | `EnrollResponse` |
 
 A one-time code (created on the hub with `pcn-hub code`) is valid for a short time and a single use. The device generates its key locally and sends a CSR; the key never leaves the device.
+
+### Invitations
+
+| Method | Path | Role | Body | Response |
+|---|---|---|---|---|
+| POST | `/v1/invitations` | admin | `InvitationRequest` | `201`, `Invitation` with `code`, which no later answer contains |
+| GET | `/v1/invitations` | admin | | `[]Invitation` that have not expired |
+| GET | `/v1/invitations/{id}` | admin | | `Invitation`: `state` is `open`, `answered` (with `device` and `system`), `confirmed` or `refused` |
+| POST | `/v1/invitations/{id}/confirm` | admin | `ConfirmRequest` with the number the device shows | `Invitation`; `409` `wrong_number` uses up one of three tries |
+| DELETE | `/v1/invitations/{id}` | admin | | `204` |
+| DELETE | `/v1/devices/{name}` | admin | | `204`; its certificates end at once. A device cannot remove itself |
+| POST | `/v1/join` | none | `JoinRequest` | `JoinResponse` |
+
+A code has 80 random bits in 16 characters (`A-Z`, `2-7`). Both sides derive from it, with SHA-256, an
+`id`, which names the invitation and may be seen, and a key, which never leaves them. A new device
+connects to the hub, notes the fingerprint of the CA it presents and sends `proof`, an HMAC with the
+key over that fingerprint and its request. The hub checks it against its own CA and answers with its
+own `proof`. A server in between has another CA, so neither side accepts the other through it. Details
+are in [`internal/join`](../internal/join/join.go).
+
+The number is another HMAC over the CA and the device's CSR. The device repeats the same request every
+two seconds; once somebody has confirmed the number, the answer has `state` `confirmed` and carries
+the certificate as in `EnrollResponse`. The first device that proves the code takes the invitation.
+`409` with `name_taken` or `wrong_program` (an invitation to run jobs answered by `pcn`, or the
+reverse) leaves it open.
 
 ## Read
 
@@ -142,6 +167,8 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | PUT | `/v1/devices/{name}/wake` | `Device` (forwarded) |
 | PUT | `/v1/devices/{name}/appearance` | `Device` (forwarded) |
 | POST | `/v1/jobs/{id}/cancel` | `Job` (forwarded) |
+| POST, GET, DELETE | `/v1/invitations…` | as on the hub (forwarded); the device needs `admin` |
+| DELETE | `/v1/devices/{name}` | `204` (forwarded); the device needs `admin` |
 | POST | `/v1/local/presence` | `204`; body `{"fullscreen": bool, "idle": "90s", "host_cpu_percent": 12.5}`, the desktop app's view of the signed-in session, valid for a minute (see [power.md](power.md)). `host_mem_free` and `host_mem_total` (bytes, optional) are the memory of all of Windows, which the hub reads as `load.host_mem_free` when it decides on another job; the sensor `mem_cached`, file cache inside WSL that a job can have at once, counts as free there. `host_cpu_percent` is optional: the Windows app sends the load of all of Windows, which the agent inside WSL reports instead of its own while the report is fresh |
 
 `LocalStatus`: `{"device": string, "agent_version": string, "hub": string, "hub_reachable": bool, "connected_since": time, "paused": PauseMode, "blocked": string, "blocked_reason": Reason, "power": "ac" | "battery" | "", "running": [Job], "cache_used": int, "cache_limit": int}`. `connected_since` is when the hub last became reachable and is missing while it is not.

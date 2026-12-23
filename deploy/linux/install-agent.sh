@@ -120,9 +120,9 @@ if [[ -f /etc/pcn/agent.yml ]]; then
 	echo "agent running; check with: systemctl status pcn-agent"
 else
 	echo
-	echo "Not enrolled yet. On the hub: pcn-hub code --name <device> --roles agent (agent,operator on a PC with the tray app)"
+	echo "This device is in no network yet. Make a code with: pcn invite --for run"
 	poolflag=""
 	[[ "$pool" == 10.213.0.0/16 ]] || poolflag=" --pool $pool"
-	echo "Then here: sudo -u pcn pcn-agent enroll --hub URL --name NAME --code CODE --ca FINGERPRINT$poolflag"
+	echo "Then here: sudo -u pcn pcn-agent join CODE$poolflag"
 	echo "and: systemctl start pcn-agent"
 fi

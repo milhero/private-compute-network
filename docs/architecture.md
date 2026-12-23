@@ -32,7 +32,7 @@ The hub never runs jobs itself.
 ```
 
 - The hub dials a dedicated WireGuard tunnel to the server. Through it the server reaches only the hub API port; nothing is routed into the home network. No port is opened at home.
-- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles (`agent`, `client`, `observer`). Certificates renew automatically and can be revoked.
+- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#adding-devices)). Certificates renew automatically and can be revoked.
 
 ## Jobs side by side
 

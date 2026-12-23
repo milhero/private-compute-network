@@ -1,7 +1,7 @@
 # The hub on a machine that is always on, such as a NAS.
 #
 #   docker compose up -d
-#   docker compose exec hub pcn-hub code --name laptop --roles agent,client
+#   docker compose exec hub pcn-hub invite
 services:
   hub:
     image: pcn-hub
