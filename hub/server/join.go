@@ -187,7 +187,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes, and the system a plain name")
 		return
 	}
-	if req.Commitment == "" || req.Nonce != "" && join.Commitment(req.Nonce) != req.Commitment {
+	if req.Commitment == "" || req.Nonce != "" && (!join.ValidNonce(req.Nonce) || join.Commitment(req.Nonce) != req.Commitment) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "the nonce is not the one the device committed to")
 		return
 	}

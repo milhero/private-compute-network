@@ -1,6 +1,7 @@
 package join
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/milhero/private-compute-network/api"
@@ -70,8 +71,20 @@ func TestNumberBelongsToBothSides(t *testing.T) {
 	if same > 1 {
 		t.Errorf("%d of 4 changes leave the number as it is", same)
 	}
-	if a := NewNonce(); a == NewNonce() || Commitment(a) == Commitment(NewNonce()) || Commitment(a) != Commitment(a) {
+	a := NewNonce()
+	if a == NewNonce() || !ValidNonce(a) || Commitment(a) != Commitment(a) {
 		t.Error("nonces")
+	}
+	// Every other nonce has another commitment, also one that is only padded.
+	for _, b := range []string{NewNonce(), a + "\x00", a + "\x00\x00", strings.ToUpper(a), ""} {
+		if Commitment(a) == Commitment(b) {
+			t.Errorf("%q has the commitment of %q", b, a)
+		}
+	}
+	for _, b := range []string{"", a + "\x00", a + "00", strings.ToUpper("a" + a[1:]), a[1:]} {
+		if ValidNonce(b) {
+			t.Errorf("%q accepted", b)
+		}
 	}
 }
 

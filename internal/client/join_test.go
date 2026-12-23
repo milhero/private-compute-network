@@ -263,6 +263,8 @@ func TestImpostorCannotPassAnInvitationOn(t *testing.T) {
 	}
 }
 
+var nonce, otherNonce = join.NewNonce(), join.NewNonce()
+
 // answer speaks to the hub as a device that knows the code, without the client's care.
 func answer(t *testing.T, h *testhub.Hub, code string, change func(*api.JoinRequest)) (int, api.JoinResponse) {
 	t.Helper()
@@ -274,7 +276,7 @@ func answer(t *testing.T, h *testhub.Hub, code string, change func(*api.JoinRequ
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := api.JoinRequest{ID: parsed.ID(), Name: "air", System: "macOS", CSRPEM: string(csr), Commitment: join.Commitment("n")}
+	r := api.JoinRequest{ID: parsed.ID(), Name: "air", System: "macOS", CSRPEM: string(csr), Commitment: join.Commitment(nonce)}
 	change(&r)
 	r.Proof = join.DeviceProof(parsed.Key(), h.Fingerprint, r)
 	cfg, err := pki.EnrollTLS(h.Fingerprint)
@@ -303,17 +305,20 @@ func TestDeviceCannotChooseItsNumber(t *testing.T) {
 		t.Fatalf("%d %+v", code, first)
 	}
 	for what, change := range map[string]func(*api.JoinRequest){
-		"another nonce":      func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, "m" },
-		"another commitment": func(r *api.JoinRequest) { r.CSRPEM, r.Nonce, r.Commitment = csr, "m", join.Commitment("m") },
-		"another key":        func(r *api.JoinRequest) { r.Nonce = "n" },
-		"no commitment":      func(r *api.JoinRequest) { r.CSRPEM, r.Commitment = csr, "" },
-		"a terminal code":    func(r *api.JoinRequest) { r.CSRPEM, r.System = csr, "macOS\x1b[2J" },
+		"another nonce":  func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, otherNonce },
+		"a padded nonce": func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, nonce+"\x00" },
+		"another commitment": func(r *api.JoinRequest) {
+			r.CSRPEM, r.Nonce, r.Commitment = csr, otherNonce, join.Commitment(otherNonce)
+		},
+		"another key":     func(r *api.JoinRequest) { r.Nonce = nonce },
+		"no commitment":   func(r *api.JoinRequest) { r.CSRPEM, r.Commitment = csr, "" },
+		"a terminal code": func(r *api.JoinRequest) { r.CSRPEM, r.System = csr, "macOS\x1b[2J" },
 	} {
 		if code, _ := answer(t, h, inv.Code, change); code < 400 {
 			t.Errorf("%s: accepted", what)
 		}
 	}
-	code, second := answer(t, h, inv.Code, func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, "n" })
+	code, second := answer(t, h, inv.Code, func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, nonce })
 	if code != http.StatusOK || second.State != api.InvitationAnswered || second.Nonce != first.Nonce {
 		t.Fatalf("%d %+v", code, second)
 	}

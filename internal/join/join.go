@@ -21,7 +21,10 @@ import (
 // Code is an invitation code: 16 letters and digits, 80 random bits.
 type Code string
 
-const codeLength = 16
+const (
+	codeLength = 16
+	nonceBytes = 16
+)
 
 var alphabet = base32.StdEncoding.WithPadding(base32.NoPadding)
 
@@ -83,14 +86,20 @@ func Number(key []byte, ca string, r api.JoinRequest, hubNonce string) string {
 
 // NewNonce returns a fresh random value for one side of the number.
 func NewNonce() string {
-	b := make([]byte, 16)
+	b := make([]byte, nonceBytes)
 	rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
-// Commitment fixes a nonce without showing it.
+// ValidNonce reports whether s has the form of a nonce, which has only one way to be written.
+func ValidNonce(s string) bool {
+	return len(s) == 2*nonceBytes && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// Commitment fixes a nonce without showing it. The nonce is data here, not the key: HMAC pads short
+// keys, so several of those would have the same commitment.
 func Commitment(nonce string) string {
-	return hex.EncodeToString(mac([]byte(nonce), "commitment"))
+	return hex.EncodeToString(mac(nil, "commitment", nonce))
 }
 
 // mac authenticates the parts; their lengths keep them apart.

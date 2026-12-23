@@ -53,7 +53,7 @@ func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, 
 			// The hub or the network is away for a moment.
 		case err != nil:
 			return api.EnrollResponse{}, err
-		case !join.Equal(resp.Proof, join.HubProof(key, ca, req, resp.Nonce)), resp.Nonce == "", hubNonce != "" && resp.Nonce != hubNonce:
+		case !join.Equal(resp.Proof, join.HubProof(key, ca, req, resp.Nonce)), !join.ValidNonce(resp.Nonce), hubNonce != "" && resp.Nonce != hubNonce:
 			return api.EnrollResponse{}, ErrNotYourHub
 		case hubNonce == "":
 			// The hub's part of the number is fixed, so this device may show its own.
