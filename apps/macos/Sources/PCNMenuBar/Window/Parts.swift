@@ -19,6 +19,8 @@ enum Ui {
 /// The pages of the window. Settings are not one of them: they open in the settings window.
 enum PageKind: Hashable {
     case overview, jobs, history, projects, statistics
+    /// One device, named by `WindowState.device`.
+    case device
 }
 
 extension EnvironmentValues {
@@ -277,6 +279,7 @@ struct RowStyle: ButtonStyle {
 struct HoverRow<Content: View>: View {
     var vertical: CGFloat = 5
     var horizontal: CGFloat = 6
+    /// Pressed, or the row of what is open.
     var pressed = false
     @ViewBuilder var content: Content
     @State private var hovering = false
@@ -316,6 +319,9 @@ struct FailureLine: View {
 /// A page of the window: a title row with its controls on the right, and scrolling content.
 struct PageFrame<Controls: View, Content: View>: View {
     let title: String
+    /// A state after the title, such as what a device is doing.
+    var dot: Color?
+    var note: String?
     @ViewBuilder var controls: Controls
     @ViewBuilder var content: Content
 
@@ -326,6 +332,14 @@ struct PageFrame<Controls: View, Content: View>: View {
                     .scaled(24, .semibold)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
+                    .layoutPriority(1)
+                if let note {
+                    HStack(spacing: 7) {
+                        if let dot { Dot(color: dot) }
+                        Line(note, color: Palette.secondaryText, hover: note)
+                    }
+                    .padding(.top, 5)
+                }
                 Spacer(minLength: 0)
                 controls
             }

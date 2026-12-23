@@ -19,8 +19,8 @@ Settings > General it can quit instead.
 - **Sidebar**: the pages, a badge with the number of waiting jobs, every device
   with a status dot, the load of its busiest part (CPU or graphics card), what
   it does and a sparkline of the last hour, and at the bottom whether the hub is
-  connected. A click on a device pauses it (now or after its job), resumes it,
-  or wakes it up when it sleeps and can be woken.
+  connected. A click on a device opens its page; a right click pauses it (now
+  or after its job), resumes it, or wakes it up when it sleeps and can be woken.
 - **Overview**: for today, this week or this month: jobs and the change
   against the same stretch of the period before, compute time per device, the
   share that succeeded and, once there is a baseline, how much sooner the jobs
@@ -44,6 +44,9 @@ Settings > General it can quit instead.
   days or ever: jobs, compute time, the share that succeeded and the time saved,
   over time, per device (unused ones too) and per project. A click on a device
   or project shows its runs in the history.
+- **Device**: one device: its load, memory and temperatures now and over the
+  last hour, day or week, what the hub found to slow jobs on it, what jobs may
+  use, and its last jobs; with buttons to pause, resume or wake it.
 - **Logs** open in a pane on the right; the log of a running job follows along.
   A button copies the text.
 - **Settings**, in tabs:

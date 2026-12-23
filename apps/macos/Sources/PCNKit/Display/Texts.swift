@@ -378,6 +378,110 @@ public struct Texts: Sendable {
 
     private var style: Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone) }
 
+    // MARK: A device's page
+
+    public func spanName(_ span: DeviceSpan) -> String {
+        switch span {
+        case .hour: self[.deviceSpanHour]
+        case .day: self[.deviceSpanDay]
+        case .week: spanName(StatisticsSpan.sevenDays)
+        }
+    }
+
+    /// What the device has and how much of it is in use now; nothing while it is away.
+    public func deviceFigures(_ device: Device) -> [(title: String, value: String, detail: String)] {
+        guard device.online else { return [] }
+        let load = device.load
+        func details(_ parts: String?...) -> String { parts.compactMap(\.self).joined(separator: Self.separator) }
+        func measured(_ sensor: String, _ value: Double?) -> String? { value.map { sensorValue(sensor, $0) } }
+        var figures = [(title: self[.deviceProcessor], value: percent(load.cpuPercent),
+                        detail: details(load.cores > 0 ? format(.deviceCores, String(load.cores)) : nil,
+                                        measured("cpu_temp", load.cpuTemperature)))]
+        if let gpu = load.gpuPercent {
+            figures.append((self[.deviceGraphics], percent(gpu),
+                            details(measured("gpu_temp", load.gpuTemperature), measured("gpu_watts", load.gpuWatts))))
+        }
+        if load.memory.total > .zero {
+            figures.append((self[.deviceMemoryFree], bytes(load.memory.free), details(format(.deviceOf, bytes(load.memory.total)))))
+        }
+        if load.diskFree > .zero {
+            figures.append((self[.deviceDiskFree], bytes(load.diskFree),
+                            details(load.cacheUsed > .zero ? format(.deviceCache, bytes(load.cacheUsed)) : nil)))
+        }
+        return figures
+    }
+
+    /// What jobs may use of the device, one title and value per row.
+    public func deviceLimits(_ device: Device) -> [(title: String, value: String)] {
+        let limits = device.limits
+        let cores = number(limits.cpus)
+        return [
+            (self[.deviceLimitCores], device.load.cores > 0 ? format(.deviceOfTotal, cores, String(device.load.cores)) : cores),
+            (self[.deviceMemory], bytes(limits.memory)),
+            (self[.deviceGraphics], self[limits.gpu ? .deviceYes : .deviceNo]),
+            (self[.deviceLimitJobs], jobCount(limits.maxJobs)),
+            (self[.navProjects], device.projects.isEmpty ? self[.deviceAllProjects] : device.projects.joined(separator: ", ")),
+        ]
+    }
+
+    /// What the hub found out about how long jobs take on the device, the strongest first.
+    public func deviceSlows(_ device: Device, _ measured: DeviceMeasurements) -> [String] {
+        var lines: [String] = []
+        // These lines wrap; a number stays together with its unit.
+        func whole(_ value: String) -> String { value.replacing(" ", with: "\u{a0}") }
+        // A device that takes one job at a time never has two side by side.
+        if device.limits.maxJobs != 1, measured.runs > 0, measured.slowdown >= 0.05 {
+            lines.append(format(.deviceBeside, whole(percent(100 * measured.slowdown))))
+        }
+        lines += measured.influences.filter { abs($0.effect) >= 0.01 }.sorted { abs($0.effect) > abs($1.effect) }.prefix(3).map {
+            format($0.effect > 0 ? .deviceLonger : .deviceShorter, sensorName($0.sensor),
+                   whole(sensorValue($0.sensor, $0.mean + $0.spread)), whole(sensorValue($0.sensor, $0.mean)), whole(percent(100 * abs($0.effect))))
+        }
+        return lines.isEmpty ? [format(.deviceNothingSlows, String(measured.runs))] : lines
+    }
+
+    /// A measured value in words; one this version does not know keeps the hub's name.
+    public func sensorName(_ sensor: String) -> String {
+        strings.lookup("Sensor_" + sensor) ?? sensor.replacing("_", with: " ")
+    }
+
+    /// A measured value with the unit its name implies.
+    public func sensorValue(_ sensor: String, _ value: Double) -> String {
+        let whole = value.rounded(.toNearestOrAwayFromZero).formatted(.number.precision(.fractionLength(0)).locale(locale))
+        if sensor.hasSuffix("_percent") { return percent(value) }
+        if sensor.hasSuffix("_temp") { return format(.deviceCelsius, whole) }
+        if sensor.hasSuffix("_mhz") { return format(.deviceMegahertz, whole) }
+        if sensor.hasSuffix("_watts") { return format(.deviceWatts, whole) }
+        switch sensor {
+        case "disk_read", "disk_write", "net_in", "net_out", "swap_io": return format(.devicePerSecond, bytes(ByteCount(Int64(value))))
+        case "mem_free", "mem_cached", "host_mem_free", "swap_used", "disk_free", "gpu_mem_used": return bytes(ByteCount(Int64(value)))
+        default: return number(value)
+        }
+    }
+
+    private func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+    }
+
+    /// The name of a curve in the legend.
+    public func curveName(_ sensor: String) -> String {
+        sensor == DevicePage.memory ? self[.deviceMemory] : sensor.hasPrefix("gpu") ? "GPU" : "CPU"
+    }
+
+    public func curveTick(_ span: DeviceSpan, _ at: Date) -> String {
+        span == .week ? barLabel(at, unit: .weekday) : timeOfDay(at)
+    }
+
+    /// One step of the curves, for the pointer: "14:20: CPU 24 % · GPU 100 %". Nil where nothing was measured.
+    public func curveTip(_ curves: DeviceCurves, _ lines: [Curve], step: Int) -> String? {
+        let parts = lines.compactMap { line in
+            line.points[step].map { curveName(line.sensor) + " " + (line.sensor == DevicePage.memory ? percent($0) : sensorValue(line.sensor, $0)) }
+        }
+        guard !parts.isEmpty else { return nil }
+        let at = curves.time(step)
+        return (curves.span == .week ? barLabel(at, unit: .weekday) + " " : "") + timeOfDay(at) + ": " + parts.joined(separator: Self.separator)
+    }
+
     // MARK: Statistics
 
     public func spanName(_ span: StatisticsSpan) -> String {

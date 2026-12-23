@@ -11,7 +11,7 @@ namespace PCN.Tray.Views;
 
 /// <summary>
 /// Navigation, the devices with their state and load of the last hour, and the connection to the
-/// hub at the foot. A click on a device offers to pause, resume or wake it.
+/// hub at the foot. A click on a device opens its page, a right click pauses, resumes or wakes it.
 /// </summary>
 internal sealed class SidebarView : Grid
 {
@@ -25,6 +25,7 @@ internal sealed class SidebarView : Grid
     private readonly Dictionary<string, DeviceRow> rows = [];
     private LoadHistory load = LoadHistory.Empty;
     private string shownOrder = "";
+    private string? open;
 
     public SidebarView(ViewContext ctx)
     {
@@ -99,8 +100,9 @@ internal sealed class SidebarView : Grid
     }
 
     /// <summary>Marks the open page: the selection surface and the icon in the accent, no stripe.</summary>
-    public void Select(PageKind page)
+    public void Select(PageKind page, string? device)
     {
+        open = device;
         var p = ctx.Palette;
         foreach (var (kind, (button, icon, label)) in nav)
         {
@@ -109,6 +111,7 @@ internal sealed class SidebarView : Grid
             icon.Foreground = on ? p.Accent : p.SecondaryText;
             label.Foreground = on ? p.Text : p.SecondaryText;
         }
+        foreach (var (name, row) in rows) row.Button.Selected = name == open ? p.Selection : null;
     }
 
     public void SetLoad(LoadHistory history)
@@ -144,7 +147,11 @@ internal sealed class SidebarView : Grid
             foreach (var gone in rows.Keys.Except(model.Devices.Select(d => d.Device.Name)).ToList()) rows.Remove(gone);
             foreach (var device in model.Devices)
             {
-                if (!rows.TryGetValue(device.Device.Name, out var row)) rows[device.Device.Name] = row = new DeviceRow(ctx, device.Device.Name);
+                if (!rows.TryGetValue(device.Device.Name, out var row))
+                {
+                    rows[device.Device.Name] = row = new DeviceRow(ctx, device.Device.Name);
+                    row.Button.Selected = device.Device.Name == open ? p.Selection : null;
+                }
                 devices.Children.Add(row.Button);
             }
             if (note is not null)
@@ -184,8 +191,7 @@ internal sealed class SidebarView : Grid
             grid.Children.Add(load);
             grid.Children.Add(status);
             Button = Parts.RowButton(grid, name, p, new Thickness(10, 7, 10, 7));
-            // A left click opens the same menu: a row that lights up should do something.
-            Button.Click += (_, _) => Button.ContextFlyout?.ShowAt(Button);
+            Button.Click += (_, _) => ctx.Actions.ShowDevice(name);
         }
 
         public FlatButton Button { get; }
@@ -202,6 +208,8 @@ internal sealed class SidebarView : Grid
             status.Text = Texts.Brief(what);
             Tip(status, what);
             grid.Opacity = known ? 1 : 0.55;
+            // A device that never reported has nothing to show on a page of its own.
+            Button.IsEnabled = known;
 
             var points = known ? d.Curve : [];
             if (!points.SequenceEqual(curve) || (sparkline is not null && !Equals(sparkline.Tag, d.Device.Color)))
@@ -220,46 +228,12 @@ internal sealed class SidebarView : Grid
             var offers = (d.Device.Name, known, d.Device.RunsJobs, d.Device.Paused.IsPaused(), !d.Device.Online && d.Device.Wakeable);
             if (offers == menuFor) return;
             menuFor = offers;
-            Button.ContextFlyout = known && (d.Device.RunsJobs || d.Device.Wakeable) ? Menu(d.Device) : null;
+            Button.ContextFlyout = known && (d.Device.RunsJobs || d.Device.Wakeable) ? DeviceMenu.Create(ctx, d.Device) : null;
         }
 
         private static void Tip(TextBlock text, string? tip)
         {
             if (ToolTipService.GetToolTip(text) as string != tip) ToolTipService.SetToolTip(text, tip);
-        }
-
-        /// <summary>Pause or resume, and for a sleeping device that can be woken, Wake up.</summary>
-        private MenuFlyout Menu(Device device)
-        {
-            var t = ctx.Texts;
-            var menu = new MenuFlyout();
-            if (!device.Online && device.Wakeable)
-            {
-                var wake = new MenuFlyoutItem { Text = t[TextKeys.WakeDevice], Icon = new FontIcon { Glyph = Glyphs.Refresh } };
-                wake.Click += (_, _) => ctx.Actions.Wake(device.Name);
-                menu.Items.Add(wake);
-                if (!device.RunsJobs) return menu;
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-            if (!device.RunsJobs) return menu;
-            if (device.Paused.IsPaused())
-            {
-                var resume = new MenuFlyoutItem { Text = t[TextKeys.ResumeDevice], Icon = new FontIcon { Glyph = Glyphs.Play } };
-                resume.Click += (_, _) => ctx.Actions.PauseDevice(device.Name, PauseMode.Off);
-                menu.Items.Add(resume);
-            }
-            else
-            {
-                var pause = new MenuFlyoutSubItem { Text = t[TextKeys.PauseDevice], Icon = new FontIcon { Glyph = Glyphs.Pause } };
-                var now = new MenuFlyoutItem { Text = t[TextKeys.PauseNow] };
-                now.Click += (_, _) => ctx.Actions.PauseDevice(device.Name, PauseMode.Now);
-                var after = new MenuFlyoutItem { Text = t[TextKeys.PauseAfterJob] };
-                after.Click += (_, _) => ctx.Actions.PauseDevice(device.Name, PauseMode.AfterJob);
-                pause.Items.Add(now);
-                pause.Items.Add(after);
-                menu.Items.Add(pause);
-            }
-            return menu;
         }
     }
 }

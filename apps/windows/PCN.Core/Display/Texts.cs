@@ -334,6 +334,107 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     /// <summary>A date without the time in the user's format, e.g. "18.12.2026".</summary>
     public string Day(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("d", Culture);
 
+    // MARK: A device's page
+
+    public string SpanName(DeviceSpan span) => span switch
+    {
+        DeviceSpan.Hour => this[K.DeviceSpanHour],
+        DeviceSpan.Day => this[K.DeviceSpanDay],
+        _ => SpanName(StatisticsSpan.SevenDays),
+    };
+
+    /// <summary>What the device has and how much of it is in use now; nothing while it is away.</summary>
+    public IReadOnlyList<(string Title, string Value, string Detail)> DeviceFigures(Device device)
+    {
+        if (!device.Online) return [];
+        var load = device.Load;
+        string Details(params string?[] parts) => string.Join(Separator, parts.OfType<string>());
+        var figures = new List<(string, string, string)>
+        {
+            (this[K.DeviceProcessor], Percent(load.CpuPercent),
+                Details(load.Cores > 0 ? Format(K.DeviceCores, load.Cores) : null, Measured("cpu_temp", load.CpuTemperature))),
+        };
+        if (load.GpuPercent is { } gpu)
+            figures.Add((this[K.DeviceGraphics], Percent(gpu), Details(Measured("gpu_temp", load.GpuTemperature), Measured("gpu_watts", load.GpuWatts))));
+        if (load.Memory.Total > 0)
+            figures.Add((this[K.DeviceMemoryFree], Bytes(load.Memory.Free), Details(Format(K.DeviceOf, Bytes(load.Memory.Total)))));
+        if (load.DiskFree > 0)
+            figures.Add((this[K.DeviceDiskFree], Bytes(load.DiskFree), Details(load.CacheUsed > 0 ? Format(K.DeviceCache, Bytes(load.CacheUsed)) : null)));
+        return figures;
+    }
+
+    private string? Measured(string sensor, double? value) => value is { } v ? SensorValue(sensor, v) : null;
+
+    /// <summary>What jobs may use of the device, one title and value per row.</summary>
+    public IReadOnlyList<(string Title, string Value)> DeviceLimits(Device device)
+    {
+        var limits = device.Limits;
+        var cores = limits.Cpus.ToString("0.#", Culture);
+        return
+        [
+            (this[K.DeviceLimitCores], device.Load.Cores > 0 ? Format(K.DeviceOfTotal, cores, device.Load.Cores) : cores),
+            (this[K.DeviceMemory], Bytes(limits.Memory)),
+            (this[K.DeviceGraphics], this[limits.Gpu ? K.DeviceYes : K.DeviceNo]),
+            (this[K.DeviceLimitJobs], JobCount(limits.MaxJobs)),
+            (this[K.NavProjects], device.Projects.Count > 0 ? string.Join(", ", device.Projects) : this[K.DeviceAllProjects]),
+        ];
+    }
+
+    /// <summary>What the hub found out about how long jobs take on the device, the strongest first.</summary>
+    public IReadOnlyList<string> DeviceSlows(Device device, DeviceMeasurements measured)
+    {
+        var lines = new List<string>();
+        // These lines wrap; a number stays together with its unit.
+        static string Whole(string value) => value.Replace(' ', '\u00a0');
+        // A device that takes one job at a time never has two side by side.
+        if (device.Limits.MaxJobs != 1 && measured is { Runs: > 0, Slowdown: >= 0.05 }) lines.Add(Format(K.DeviceBeside, Whole(Percent(100 * measured.Slowdown))));
+        lines.AddRange(measured.Influences.Where(i => Math.Abs(i.Effect) >= 0.01).OrderByDescending(i => Math.Abs(i.Effect)).Take(3).Select(i =>
+            Format(i.Effect > 0 ? K.DeviceLonger : K.DeviceShorter, SensorName(i.Sensor),
+                Whole(SensorValue(i.Sensor, i.Mean + i.Spread)), Whole(SensorValue(i.Sensor, i.Mean)), Whole(Percent(100 * Math.Abs(i.Effect))))));
+        if (lines.Count == 0) lines.Add(Format(K.DeviceNothingSlows, measured.Runs));
+        return lines;
+    }
+
+    /// <summary>A measured value in words; one this version does not know keeps the hub's name.</summary>
+    public string SensorName(string sensor)
+    {
+        var key = "Sensor_" + sensor;
+        var name = this[key];
+        return name == key ? sensor.Replace('_', ' ') : name;
+    }
+
+    /// <summary>A measured value with the unit its name implies.</summary>
+    public string SensorValue(string sensor, double value)
+    {
+        string Whole() => Math.Round(value, MidpointRounding.AwayFromZero).ToString("N0", Culture);
+        if (sensor.EndsWith("_percent", StringComparison.Ordinal)) return Percent(value);
+        if (sensor.EndsWith("_temp", StringComparison.Ordinal)) return Format(K.DeviceCelsius, Whole());
+        if (sensor.EndsWith("_mhz", StringComparison.Ordinal)) return Format(K.DeviceMegahertz, Whole());
+        if (sensor.EndsWith("_watts", StringComparison.Ordinal)) return Format(K.DeviceWatts, Whole());
+        return sensor switch
+        {
+            "disk_read" or "disk_write" or "net_in" or "net_out" or "swap_io" => Format(K.DevicePerSecond, Bytes((long)value)),
+            "mem_free" or "mem_cached" or "host_mem_free" or "swap_used" or "disk_free" or "gpu_mem_used" => Bytes((long)value),
+            _ => value.ToString("0.#", Culture),
+        };
+    }
+
+    /// <summary>The name of a curve in the legend.</summary>
+    public string CurveName(string sensor) =>
+        sensor == DevicePage.Memory ? this[K.DeviceMemory] : sensor.StartsWith("gpu", StringComparison.Ordinal) ? "GPU" : "CPU";
+
+    public string CurveTick(DeviceSpan span, DateTimeOffset at) => span == DeviceSpan.Week ? BarLabel(at, BarUnit.Weekday) : TimeOfDay(at);
+
+    /// <summary>One step of the curves, for the pointer: "14:20: CPU 24 % · GPU 100 %". Null where nothing was measured.</summary>
+    public string? CurveTip(DeviceCurves curves, IReadOnlyList<Curve> lines, int step)
+    {
+        var parts = lines.Where(l => l.Points[step] is not null)
+            .Select(l => CurveName(l.Sensor) + " " + (l.Sensor == DevicePage.Memory ? Percent(l.Points[step]!.Value) : SensorValue(l.Sensor, l.Points[step]!.Value))).ToList();
+        if (parts.Count == 0) return null;
+        var at = curves.Start + curves.Step * step;
+        return (curves.Span == DeviceSpan.Week ? BarLabel(at, BarUnit.Weekday) + " " : "") + TimeOfDay(at) + ": " + string.Join(Separator, parts);
+    }
+
     // MARK: Statistics
 
     public string SpanName(StatisticsSpan span) => span switch

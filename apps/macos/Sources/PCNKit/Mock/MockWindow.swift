@@ -122,6 +122,32 @@ extension MockWorld {
         return LoadHistory(minutes: minutes, devices: curves)
     }
 
+    /// What a device would have measured: load in waves, a warm graphics card on the desktop PC.
+    func measurements(of name: String, hours: Int, now: Date) -> DeviceMeasurements {
+        guard let device = device(name) else { return DeviceMeasurements() }
+        let step: TimeInterval = hours > 48 ? 3600 : 60
+        let end = (now.timeIntervalSince1970 / step).rounded(.down) * step
+        let points = (0..<Int(Double(hours) * 3600 / step)).reversed().map { back in
+            let at = Date(timeIntervalSince1970: end - Double(back) * step)
+            let hour = at.timeIntervalSince1970 / 3600
+            let busy = max(0, sin(hour / 3.1) + sin(hour / 1.3) * 0.4)
+            var values = [
+                "cpu_percent": Measure(samples: 6, mean: min(100, 8 + 70 * busy + 5 * sin(hour * 23))),
+                "mem_free": Measure(samples: 6, mean: Double(device.load.memTotal.bytes) * (0.7 - 0.35 * busy)),
+            ]
+            if device.load.gpuPercent != nil {
+                let gpu = max(0, sin(hour / 4.7 + 1)) * 95
+                values["gpu_percent"] = Measure(samples: 6, mean: gpu)
+                values["gpu_temp"] = Measure(samples: 6, mean: 36 + gpu * 0.35)
+            }
+            return MeasurePoint(at: at, values: values)
+        }
+        return DeviceMeasurements(points: points, slowdown: 0.7, influences: [
+            Influence(sensor: "swap_used", effect: 0.12, mean: 15 * 0x1p20, spread: 40 * 0x1p20),
+            Influence(sensor: "cpu_mhz", effect: -0.04, mean: 3400, spread: 350),
+        ], runs: 59)
+    }
+
     // MARK: Changes
 
     /// Applies a settings change within the bounds the agent enforces.

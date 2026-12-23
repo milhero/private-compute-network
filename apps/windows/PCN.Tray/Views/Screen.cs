@@ -2,6 +2,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using PCN.Core.Display;
 using PCN.Core.LocalApi;
 using PCN.Core.Models;
@@ -18,6 +19,8 @@ public enum PageKind
     Projects,
     Statistics,
     Settings,
+    /// <summary>One device; opened with <see cref="IAppActions.ShowDevice"/>.</summary>
+    Device,
 }
 
 /// <summary>What the pages ask the app to do.</summary>
@@ -41,6 +44,9 @@ public interface IAppActions
     /// <summary>Opens the history on the runs a filter names, such as those of one device.</summary>
     void ShowHistory(HistoryFilter filter);
 
+    /// <summary>Opens the page of a device.</summary>
+    void ShowDevice(string device);
+
     void Quit();
 }
 
@@ -61,6 +67,11 @@ internal abstract class Screen : Grid
     protected readonly Grid HeaderRow;
     protected readonly ScrollViewer Scroller;
     private readonly Border body = new() { Padding = new Thickness(Ui.PagePadding, 0, Ui.PagePadding, Ui.PagePadding) };
+    private readonly Grid titleCell = new()
+    {
+        ColumnSpacing = 14,
+        ColumnDefinitions = { new ColumnDefinition { Width = Parts.Auto }, new ColumnDefinition { Width = Parts.Star } },
+    };
     private readonly StackPanel headerEnd = new() { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
 
     private readonly Dictionary<string, Latest> latest = [];
@@ -72,7 +83,8 @@ internal abstract class Screen : Grid
         RowDefinitions.Add(new RowDefinition { Height = Parts.Star });
         HeaderRow = Parts.Columns(Parts.Star, Parts.Auto);
         HeaderRow.Padding = new Thickness(Ui.PagePadding, 22, Ui.PagePadding, 18);
-        HeaderRow.Children.Add(Parts.Text(title, 24, FontWeights.SemiBold, ctx.Palette.Text));
+        titleCell.Children.Add(Parts.Text(title, 24, FontWeights.SemiBold, ctx.Palette.Text));
+        HeaderRow.Children.Add(titleCell);
         HeaderRow.Children.Add(headerEnd.At(1));
         Children.Add(HeaderRow);
         Scroller = new ScrollViewer
@@ -101,6 +113,9 @@ internal abstract class Screen : Grid
 
     protected Palette P => Ctx.Palette;
     protected Texts T => Ctx.Texts;
+
+    /// <summary>Adds a note right after the title, e.g. what a device is doing.</summary>
+    protected void AddToTitle(FrameworkElement note) => titleCell.Children.Add(note.At(1));
 
     /// <summary>Adds a control to the right end of the title row, e.g. the period choice.</summary>
     protected void AddToHeader(UIElement element) => headerEnd.Children.Add(element);
@@ -132,8 +147,10 @@ internal abstract class Screen : Grid
     /// Runs a load on the UI thread and hands the result or the error to the page. With a
     /// <paramref name="kind"/>, an answer that arrives after the answer to a newer load of the
     /// same kind is dropped, so a quick switch from month to week ends on the week.
+    /// <paramref name="unavailable"/> takes the place of <paramref name="fail"/> when the agent does
+    /// not offer what was asked for.
     /// </summary>
-    protected async void Load<TValue>(Func<Task<TValue>> load, Action<TValue> show, Action<string> fail, string? kind = null)
+    protected async void Load<TValue>(Func<Task<TValue>> load, Action<TValue> show, Action<string> fail, string? kind = null, Action? unavailable = null)
     {
         Latest? order = null;
         if (kind is not null && !latest.TryGetValue(kind, out order)) latest[kind] = order = new Latest();
@@ -147,6 +164,10 @@ internal abstract class Screen : Grid
         catch (OperationCanceledException)
         {
         }
+        catch (BackendException e) when (unavailable is not null && e.Kind == BackendErrorKind.Unavailable)
+        {
+            if (Current()) unavailable();
+        }
         catch (Exception e) when (e is BackendException or HttpRequestException or IOException)
         {
             if (Current()) fail(T.LoadProblem(e));
@@ -157,6 +178,27 @@ internal abstract class Screen : Grid
             CrashLog.Write("load", e);
             if (Current()) fail(T.LoadProblem(e));
         }
+    }
+
+    /// <summary>A job in one line: dot, name, detail, and on the right a short note.</summary>
+    protected Button CompactRow(Job job, Brush dot, string detail, string trailing) =>
+        CompactRow(job, dot, detail, trailing, out _);
+
+    protected Button CompactRow(Job job, Brush dot, string detail, string trailing, out TextBlock note)
+    {
+        var row = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
+        row.ColumnSpacing = 10;
+        row.Children.Add(Parts.Dot(dot).At(0));
+        row.Children.Add(new NameLine(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text),
+            detail.Length > 0 ? Parts.Text(detail, 12.5, brush: P.SecondaryText) : null, 10).At(1));
+        note = Parts.Text(trailing, 12, brush: P.TertiaryText).At(2);
+        note.MaxWidth = 220;
+        ToolTipService.SetToolTip(note, trailing.Length > 0 ? trailing : null);
+        row.Children.Add(note);
+        var button = Parts.RowButton(row, Texts.JobName(job), P, new Thickness(6, 5, 6, 5));
+        button.Margin = new Thickness(-6, 0, -6, 0);
+        button.Click += (_, _) => Ctx.Actions.ShowLog(job);
+        return button;
     }
 
     /// <summary>A calm line in place of content that could not be loaded, with a retry button.</summary>

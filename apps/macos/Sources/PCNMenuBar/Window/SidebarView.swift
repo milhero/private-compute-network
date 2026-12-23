@@ -2,7 +2,7 @@ import PCNKit
 import SwiftUI
 
 /// Navigation, the devices with their state and load of the last hour, and the connection to
-/// the hub at the foot. A click on a device offers to pause, resume or wake it.
+/// the hub at the foot. A click on a device opens its page, a right click pauses, resumes or wakes it.
 struct SidebarView: View {
     @Environment(NetworkModel.self) private var model
     @Environment(PageData.self) private var data
@@ -132,7 +132,20 @@ private struct DeviceRow: View {
     private var notSetUp: Bool { device.state == .notSetUp }
 
     var body: some View {
-        HoverRow(vertical: 7, horizontal: 10) {
+        Button { window.showDevice(device.device.name) } label: { row }
+            .buttonStyle(.plain)
+            .disabled(notSetUp)
+            .opacity(notSetUp ? 0.55 : 1)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(open ? .isSelected : [])
+            .contextMenu { if !notSetUp { menu } }
+            .help(device.load == nil ? status : status + "\n" + texts.loadDetail(device.device.load))
+    }
+
+    private var open: Bool { window.page == .device && window.device == device.device.name }
+
+    private var row: some View {
+        HoverRow(vertical: 7, horizontal: 10, pressed: open) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Dot(color: Palette.color(for: device.state, accent: accent))
@@ -153,20 +166,6 @@ private struct DeviceRow: View {
                 .padding(.leading, 15)
             }
         }
-        .opacity(notSetUp ? 0.55 : 1)
-        .accessibilityElement(children: .combine)
-        // A left click opens the same menu: a row that lights up should do something.
-        .overlay {
-            if !notSetUp {
-                Menu { menu } label: { Color.clear.contentShape(Rectangle()) }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .accessibilityLabel(device.device.name)
-            }
-        }
-        .contextMenu { if !notSetUp { menu } }
-        .help(device.load == nil ? status : status + "\n" + texts.loadDetail(device.device.load))
     }
 
     private var status: String {
@@ -192,14 +191,5 @@ private struct DeviceRow: View {
         }
     }
 
-    private func pause(_ mode: PauseMode) {
-        let name = device.device.name
-        Task {
-            do {
-                try await model.pause(device: name, mode: mode)
-            } catch {
-                window.problem = texts.loadProblem(error)
-            }
-        }
-    }
+    private func pause(_ mode: PauseMode) { window.pause(device.device.name, mode, model, texts) }
 }

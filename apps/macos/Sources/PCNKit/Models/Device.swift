@@ -6,6 +6,8 @@ public struct Device: Sendable, Hashable, Identifiable {
     /// The roles of its certificate; empty when the hub sent none.
     public var roles: [String] = []
     public var tags: [String] = []
+    /// The only projects whose jobs it takes; empty means all.
+    public var projects: [String] = []
     public var os: String = ""
     public var arch: String = ""
     public var online: Bool = false
@@ -45,6 +47,13 @@ public struct Device: Sendable, Hashable, Identifiable {
         public var cpuPercent: Double = 0
         /// The load of the graphics processor; nil when the device cannot tell.
         public var gpuPercent: Double?
+        public var cores: Int = 0
+        public var cpuTemperature: Double?
+        public var gpuTemperature: Double?
+        public var gpuWatts: Double?
+        /// The memory of the PC around a WSL agent; zero when the agent runs on the machine itself.
+        public var hostMemFree: ByteCount = .zero
+        public var hostMemTotal: ByteCount = .zero
         public var memFree: ByteCount = .zero
         public var memTotal: ByteCount = .zero
         public var diskFree: ByteCount = .zero
@@ -80,7 +89,7 @@ extension JobUsage: Decodable {
 
 extension Device: Decodable {
     private enum Keys: String, CodingKey {
-        case name, roles, tags, os, arch, online, paused, blocked, limits, load, running, version, wake, color
+        case name, roles, tags, projects, os, arch, online, paused, blocked, limits, load, running, version, wake, color
         case blockedReason = "blocked_reason"
         case lastSeen = "last_seen"
     }
@@ -91,6 +100,7 @@ extension Device: Decodable {
         name = try c.decode(String.self, forKey: .name)
         roles = c.value(.roles, or: [])
         tags = c.value(.tags, or: [])
+        projects = c.value(.projects, or: [])
         os = c.value(.os, or: "")
         arch = c.value(.arch, or: "")
         online = c.value(.online, or: false)
@@ -132,6 +142,11 @@ extension Device.Limits: Decodable {
 }
 
 extension Device.Load {
+    /// The memory of the whole machine, not only of its WSL part.
+    public var memory: (free: ByteCount, total: ByteCount) {
+        hostMemTotal > .zero ? (hostMemFree, hostMemTotal) : (memFree, memTotal)
+    }
+
     /// The busier of processor and graphics. A device is as slow as its fullest part, so the two
     /// are never averaged: with a full GPU windows stutter however idle the processor is.
     public var busiest: (percent: Double, isGPU: Bool) {
@@ -143,7 +158,8 @@ extension Device.Load {
 extension Device.Load: Decodable {
     private enum Keys: String, CodingKey {
         case cpuPercent = "cpu_percent", memFree = "mem_free", memTotal = "mem_total"
-        case diskFree = "disk_free", cacheUsed = "cache_used", jobs, sensors
+        case diskFree = "disk_free", cacheUsed = "cache_used", jobs, sensors, cores
+        case hostMemFree = "host_mem_free", hostMemTotal = "host_mem_total"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -154,6 +170,14 @@ extension Device.Load: Decodable {
         diskFree = c.value(.diskFree, or: .zero)
         cacheUsed = c.value(.cacheUsed, or: .zero)
         jobs = c.value(.jobs, or: [:])
-        gpuPercent = c.value(.sensors, or: [String: Double]())["gpu_percent"]
+        cores = c.value(.cores, or: 0)
+        hostMemFree = c.value(.hostMemFree, or: .zero)
+        hostMemTotal = c.value(.hostMemTotal, or: .zero)
+        // What the device cannot measure is missing, which is not the same as zero.
+        let sensors = c.value(.sensors, or: [String: Double]())
+        gpuPercent = sensors["gpu_percent"]
+        cpuTemperature = sensors["cpu_temp"]
+        gpuTemperature = sensors["gpu_temp"]
+        gpuWatts = sensors["gpu_watts"]
     }
 }

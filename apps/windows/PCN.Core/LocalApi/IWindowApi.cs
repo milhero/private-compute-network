@@ -12,6 +12,12 @@ public interface IWindowApi
     Task<Stats> GetStatsAsync(StatsQuery query, CancellationToken cancellationToken = default);
     Task<LoadHistory> GetLoadAsync(int minutes, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// What a device measured over the last hours; <paramref name="values"/> names what the points
+    /// hold. Throws <see cref="BackendErrorKind.Unavailable"/> when the agent is too old to pass it on.
+    /// </summary>
+    Task<DeviceMeasurements> GetMeasurementsAsync(string device, int hours, IReadOnlyList<string> values, CancellationToken cancellationToken = default);
+
     /// <summary>The log from <paramref name="offset"/> (in bytes) as far as it is written now.</summary>
     Task<LogChunk> GetLogAsync(string job, long offset, CancellationToken cancellationToken = default);
 

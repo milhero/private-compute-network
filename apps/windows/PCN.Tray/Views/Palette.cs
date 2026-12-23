@@ -94,6 +94,10 @@ internal sealed class Palette
         return Brush(devices[colorName]);
     }
 
+    /// <summary>The same colour for a part of the machine in every chart: processor, graphics, memory.</summary>
+    public SolidColorBrush Series(string sensor) =>
+        Brush(devices[sensor == DevicePage.Memory ? "teal" : sensor.StartsWith("gpu", StringComparison.Ordinal) ? "purple" : "blue"]);
+
     /// <summary>The colours the hub gave, kept for the app's run so a short loss of the hub changes nothing.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Seen = new();
 

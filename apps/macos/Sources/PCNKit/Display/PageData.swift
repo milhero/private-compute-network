@@ -97,6 +97,14 @@ public final class PageData {
         return try await cached("load") { try await backend.load(minutes: Sidebar.curveMinutes) }
     }
 
+    /// What a device measured over a span, for its page.
+    public func measurements(_ device: String, _ span: DeviceSpan) async throws -> DeviceMeasurements {
+        let backend = backend
+        return try await cached("measured:\(span):\(device)") {
+            try await backend.measurements(device: device, hours: span.hours, values: DevicePage.values)
+        }
+    }
+
     public func jobs(_ query: JobQuery) async throws -> [Job] {
         let backend = backend
         let key = "jobs:" + query.queryItems.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")

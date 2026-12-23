@@ -58,6 +58,9 @@ internal sealed class PageData(IWindowApi api, TimeZoneInfo zone)
 
     public Task<LoadHistory> LoadAsync() => Cached("load", () => Api.GetLoadAsync(Sidebar.CurveMinutes));
 
+    public Task<DeviceMeasurements> MeasurementsAsync(string device, DeviceSpan span) =>
+        Cached($"measured:{span}:{device}", () => Api.GetMeasurementsAsync(device, DevicePage.Hours(span), DevicePage.Values));
+
     public Task<IReadOnlyList<Job>> JobsAsync(JobQuery query) => Cached("jobs:" + query.ToPathAndQuery(), () => Api.GetJobsAsync(query));
 
     /// <summary>The most jobs <see cref="AllJobsSinceAsync"/> reads.</summary>

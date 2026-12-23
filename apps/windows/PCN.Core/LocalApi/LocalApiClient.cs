@@ -119,6 +119,10 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
         Decode(await SendAsync(HttpMethod.Get, $"/v1/load?minutes={minutes}", null, cancellationToken).ConfigureAwait(false),
             WireFormat.ParseLoadHistory);
 
+    public async Task<DeviceMeasurements> GetMeasurementsAsync(string device, int hours, IReadOnlyList<string> values, CancellationToken cancellationToken = default) =>
+        Decode(await SendAsync(HttpMethod.Get, $"/v1/devices/{EscapeSegment(device)}/measurements?hours={hours}&values={string.Join(",", values)}", null, cancellationToken)
+            .ConfigureAwait(false), WireFormat.ParseMeasurements);
+
     public async Task<LogChunk> GetLogAsync(string job, long offset, CancellationToken cancellationToken = default)
     {
         var data = await SendAsync(HttpMethod.Get, $"/v1/jobs/{EscapeSegment(job)}/logs?offset={offset}", null, cancellationToken)

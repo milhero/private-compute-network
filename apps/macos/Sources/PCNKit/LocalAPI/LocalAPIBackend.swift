@@ -71,6 +71,13 @@ public struct LocalAPIBackend: Backend {
         try decode(LoadHistory.self, from: try await send("GET", "/v1/load", query: [URLQueryItem(name: "minutes", value: String(minutes))]))
     }
 
+    public func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements {
+        try decode(DeviceMeasurements.self, from: try await send("GET", "/v1/devices/\(Self.escape(device))/measurements", query: [
+            URLQueryItem(name: "hours", value: String(hours)),
+            URLQueryItem(name: "values", value: values.joined(separator: ",")),
+        ]))
+    }
+
     public func log(job: String, offset: Int64) async throws -> LogChunk {
         let data = try await send("GET", "/v1/jobs/\(Self.escape(job))/logs", query: [URLQueryItem(name: "offset", value: String(offset))])
         return LogChunk(text: String(decoding: data, as: UTF8.self), next: offset + Int64(data.count))

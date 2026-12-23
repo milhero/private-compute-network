@@ -250,27 +250,6 @@ internal sealed class OverviewScreen : Screen
         return Parts.Stack(8, Orientation.Vertical, device, name, progress, detail, more, buttons);
     }
 
-    /// <summary>A job in one line: dot, name, detail, and on the right a short note.</summary>
-    private Button CompactRow(Job job, Microsoft.UI.Xaml.Media.Brush dot, string detail, string trailing) =>
-        CompactRow(job, dot, detail, trailing, out _);
-
-    private Button CompactRow(Job job, Microsoft.UI.Xaml.Media.Brush dot, string detail, string trailing, out TextBlock note)
-    {
-        var row = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
-        row.ColumnSpacing = 10;
-        row.Children.Add(Parts.Dot(dot).At(0));
-        row.Children.Add(new NameLine(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text),
-            detail.Length > 0 ? Parts.Text(detail, 12.5, brush: P.SecondaryText) : null, 10).At(1));
-        note = Parts.Text(trailing, 12, brush: P.TertiaryText).At(2);
-        note.MaxWidth = 220;
-        ToolTipService.SetToolTip(note, trailing.Length > 0 ? trailing : null);
-        row.Children.Add(note);
-        var button = Parts.RowButton(row, Texts.JobName(job), P, new Thickness(6, 5, 6, 5));
-        button.Margin = new Thickness(-6, 0, -6, 0);
-        button.Click += (_, _) => Ctx.Actions.ShowLog(job);
-        return button;
-    }
-
     private void RenderChart(OverviewModel model)
     {
         chart.Children.Clear();

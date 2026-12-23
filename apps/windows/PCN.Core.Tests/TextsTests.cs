@@ -51,8 +51,8 @@ public partial class TextsTests
             // Every numbered string must survive formatting with enough arguments; reason texts
             // use named placeholders and are filled by Texts.Reason.
             if (key.StartsWith("Code_", StringComparison.Ordinal)) continue;
-            _ = string.Format(CultureInfo.InvariantCulture, english, "a", "b", "c");
-            _ = string.Format(CultureInfo.InvariantCulture, de[key], "a", "b", "c");
+            _ = string.Format(CultureInfo.InvariantCulture, english, "a", "b", "c", "d");
+            _ = string.Format(CultureInfo.InvariantCulture, de[key], "a", "b", "c", "d");
         }
     }
 

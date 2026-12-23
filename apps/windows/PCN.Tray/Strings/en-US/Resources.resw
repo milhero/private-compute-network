@@ -1096,4 +1096,202 @@
   <data name="Range_ThreeDays" xml:space="preserve">
     <value>Last 3 days</value>
   </data>
+  <data name="Device_SpanHour" xml:space="preserve">
+    <value>1 hour</value>
+  </data>
+  <data name="Device_SpanDay" xml:space="preserve">
+    <value>24 hours</value>
+  </data>
+  <data name="Device_Processor" xml:space="preserve">
+    <value>Processor</value>
+  </data>
+  <data name="Device_Graphics" xml:space="preserve">
+    <value>Graphics</value>
+  </data>
+  <data name="Device_MemoryFree" xml:space="preserve">
+    <value>Memory free</value>
+  </data>
+  <data name="Device_DiskFree" xml:space="preserve">
+    <value>Disk free</value>
+  </data>
+  <data name="Device_Of" xml:space="preserve">
+    <value>of {0}</value>
+  </data>
+  <data name="Device_Cores" xml:space="preserve">
+    <value>{0} cores</value>
+  </data>
+  <data name="Device_Cache" xml:space="preserve">
+    <value>{0} of cache</value>
+  </data>
+  <data name="Device_Load" xml:space="preserve">
+    <value>Load</value>
+  </data>
+  <data name="Device_Memory" xml:space="preserve">
+    <value>Memory</value>
+  </data>
+  <data name="Device_Temperature" xml:space="preserve">
+    <value>Temperature</value>
+  </data>
+  <data name="Device_NoHistory" xml:space="preserve">
+    <value>No measurements in this time.</value>
+  </data>
+  <data name="Device_AgentTooOld" xml:space="preserve">
+    <value>The pcn-agent on this PC is too old to pass on the measurements. They show here once it is updated.</value>
+  </data>
+  <data name="Device_Slows" xml:space="preserve">
+    <value>What slows jobs here</value>
+  </data>
+  <data name="Device_Beside" xml:space="preserve">
+    <value>When jobs together use all cores, each takes about {0} longer.</value>
+  </data>
+  <data name="Device_Longer" xml:space="preserve">
+    <value>{0}: at {1} instead of {2} a job takes {3} longer.</value>
+  </data>
+  <data name="Device_Shorter" xml:space="preserve">
+    <value>{0}: at {1} instead of {2} a job takes {3} less time.</value>
+  </data>
+  <data name="Device_NothingSlows" xml:space="preserve">
+    <value>No measurement has clearly changed how long jobs take ({0} runs so far).</value>
+  </data>
+  <data name="Device_Limits" xml:space="preserve">
+    <value>Open to jobs</value>
+  </data>
+  <data name="Device_LimitCores" xml:space="preserve">
+    <value>Cores</value>
+  </data>
+  <data name="Device_OfTotal" xml:space="preserve">
+    <value>{0} of {1}</value>
+  </data>
+  <data name="Device_LimitJobs" xml:space="preserve">
+    <value>At once</value>
+  </data>
+  <data name="Device_AllProjects" xml:space="preserve">
+    <value>all</value>
+  </data>
+  <data name="Device_Yes" xml:space="preserve">
+    <value>yes</value>
+  </data>
+  <data name="Device_No" xml:space="preserve">
+    <value>no</value>
+  </data>
+  <data name="Device_RecentJobs" xml:space="preserve">
+    <value>Recent jobs</value>
+  </data>
+  <data name="Device_AllJobs" xml:space="preserve">
+    <value>All in the history</value>
+  </data>
+  <data name="Device_Celsius" xml:space="preserve">
+    <value>{0} °C</value>
+  </data>
+  <data name="Device_Watts" xml:space="preserve">
+    <value>{0} W</value>
+  </data>
+  <data name="Device_Megahertz" xml:space="preserve">
+    <value>{0} MHz</value>
+  </data>
+  <data name="Device_PerSecond" xml:space="preserve">
+    <value>{0}/s</value>
+  </data>
+  <data name="Sensor_cpu_percent" xml:space="preserve">
+    <value>Processor load</value>
+  </data>
+  <data name="Sensor_foreign_cpu_percent" xml:space="preserve">
+    <value>Load from other programs</value>
+  </data>
+  <data name="Sensor_busiest_core_percent" xml:space="preserve">
+    <value>Busiest core</value>
+  </data>
+  <data name="Sensor_iowait_percent" xml:space="preserve">
+    <value>Waiting for the disk</value>
+  </data>
+  <data name="Sensor_steal_percent" xml:space="preserve">
+    <value>Taken by the server host</value>
+  </data>
+  <data name="Sensor_load1" xml:space="preserve">
+    <value>Work in the queue</value>
+  </data>
+  <data name="Sensor_runnable" xml:space="preserve">
+    <value>Running threads</value>
+  </data>
+  <data name="Sensor_cpu_mhz" xml:space="preserve">
+    <value>Processor clock</value>
+  </data>
+  <data name="Sensor_cpu_temp" xml:space="preserve">
+    <value>Processor temperature</value>
+  </data>
+  <data name="Sensor_cpu_speed_limit_percent" xml:space="preserve">
+    <value>Processor speed allowed</value>
+  </data>
+  <data name="Sensor_cpu_wait_percent" xml:space="preserve">
+    <value>Waiting for the processor</value>
+  </data>
+  <data name="Sensor_mem_wait_percent" xml:space="preserve">
+    <value>Waiting for memory</value>
+  </data>
+  <data name="Sensor_disk_wait_percent" xml:space="preserve">
+    <value>Waiting for the disk</value>
+  </data>
+  <data name="Sensor_mem_stall_percent" xml:space="preserve">
+    <value>Standstill for memory</value>
+  </data>
+  <data name="Sensor_disk_stall_percent" xml:space="preserve">
+    <value>Standstill for the disk</value>
+  </data>
+  <data name="Sensor_mem_free" xml:space="preserve">
+    <value>Free memory</value>
+  </data>
+  <data name="Sensor_host_mem_free" xml:space="preserve">
+    <value>Free memory of the PC</value>
+  </data>
+  <data name="Sensor_mem_cached" xml:space="preserve">
+    <value>File cache</value>
+  </data>
+  <data name="Sensor_mem_pressure" xml:space="preserve">
+    <value>Memory pressure</value>
+  </data>
+  <data name="Sensor_swap_used" xml:space="preserve">
+    <value>Swapped out memory</value>
+  </data>
+  <data name="Sensor_swap_io" xml:space="preserve">
+    <value>Swapping</value>
+  </data>
+  <data name="Sensor_disk_free" xml:space="preserve">
+    <value>Free disk space</value>
+  </data>
+  <data name="Sensor_disk_read" xml:space="preserve">
+    <value>Reading from the disk</value>
+  </data>
+  <data name="Sensor_disk_write" xml:space="preserve">
+    <value>Writing to the disk</value>
+  </data>
+  <data name="Sensor_disk_busy_percent" xml:space="preserve">
+    <value>Disk load</value>
+  </data>
+  <data name="Sensor_net_in" xml:space="preserve">
+    <value>Network in</value>
+  </data>
+  <data name="Sensor_net_out" xml:space="preserve">
+    <value>Network out</value>
+  </data>
+  <data name="Sensor_gpu_percent" xml:space="preserve">
+    <value>Graphics load</value>
+  </data>
+  <data name="Sensor_gpu_mem_used" xml:space="preserve">
+    <value>Graphics memory used</value>
+  </data>
+  <data name="Sensor_gpu_temp" xml:space="preserve">
+    <value>Graphics temperature</value>
+  </data>
+  <data name="Sensor_gpu_watts" xml:space="preserve">
+    <value>Graphics power</value>
+  </data>
+  <data name="Sensor_gpu_mhz" xml:space="preserve">
+    <value>Graphics clock</value>
+  </data>
+  <data name="Sensor_jobs" xml:space="preserve">
+    <value>Jobs at once</value>
+  </data>
+  <data name="Sensor_job_cpus" xml:space="preserve">
+    <value>Cores used by jobs</value>
+  </data>
 </root>

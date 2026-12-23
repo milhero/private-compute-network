@@ -10,7 +10,8 @@ history and your projects; a settings window; and a compact view in the menu bar
 - **Window** (from "Open window" in the menu bar, or by opening the app again in
   Finder, Spotlight or the Dock):
   - **Sidebar**: the pages, every device with its state, the load of its busiest
-    part (CPU or GPU) and its curve (click one to pause, resume or wake it), and the connection to the hub.
+    part (CPU or GPU) and its curve; a click opens the device, a right click pauses,
+    resumes or wakes it, and the connection to the hub.
   - **Overview**: running and next jobs, the week's figures with time saved, a
     chart of computing time, a timeline of the last hours and the latest results.
   - **Jobs**: what runs, what waits and why, with estimates per device. Each job
@@ -25,6 +26,9 @@ history and your projects; a settings window; and a compact view in the menu bar
     days or ever: jobs, compute time, the share that passed and the time saved,
     over time, per device (unused ones too) and per project. A click on a device
     or project shows its runs in the history.
+  - **Device**: one device: its load, memory and temperatures now and over the last
+    hour, day or week, what the hub found to slow jobs on it, what jobs may use, and
+    its last jobs; with buttons to pause, resume or wake it.
   - ⌘1 to ⌘5 open the pages, ⌘R loads the open one again.
 - **Settings window** (⌘, or "Settings…" in the menu bar), with the usual tabs:
   - **General**: language, formats, open at login, menu bar icon, Dock icon.
@@ -150,7 +154,7 @@ open "build.noindex/Private Compute Network.app" --args --mock-scenario=hub-down
 ```
 
 Two more arguments help to look at one place without clicking, with the mock
-only: `--page=overview`, `jobs`, `history`, `projects` or `statistics` opens the window on that
+only: `--page=overview`, `jobs`, `history`, `projects`, `statistics` or `device` opens the window on that
 page (`--page=jobs+log` or `history+log` with a log beside it), and
 `--settings=general`, `appearance`, `thisMac`, `notifications`, `network` or
 `about` opens the settings window on that tab. Settings can be given as
