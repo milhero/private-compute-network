@@ -27,6 +27,8 @@ const (
 	// RoleSubmit may submit jobs for the projects its device is enrolled for and read only those
 	// jobs. It is meant for a machine that faces the internet, such as a web server.
 	RoleSubmit Role = "submit"
+	// RoleAdmin may let devices in and remove them.
+	RoleAdmin Role = "admin"
 )
 
 // Kind groups jobs for forecasts and defaults.
@@ -503,6 +505,9 @@ const (
 	ErrCodeInternal     = "internal"
 	ErrCodeNotWakeable  = "not_wakeable"
 	ErrCodeBusy         = "busy"
+	ErrCodeWrongNumber  = "wrong_number"
+	ErrCodeNameTaken    = "name_taken"
+	ErrCodeWrongProgram = "wrong_program"
 )
 
 // LocalName is the one thing the agent's local API tells without a token: which device this is.
