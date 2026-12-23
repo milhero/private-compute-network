@@ -31,7 +31,9 @@ history and your projects; a settings window; and a compact view in the menu bar
     value, the control goes back and its reason shows below it.
   - **Notifications**: when a job fails, when it is done.
   - **Network**: the hub, the devices with role, version and last seen, which
-    device to wake and whether the hub wakes it by itself.
+    device to wake and whether the hub wakes it by itself. Add a device shows the
+    command for the new one and asks for the number it shows; Remove a device
+    takes one out. Both need the role `admin`.
   - **About**: versions, the agent's log, the documentation.
 - **Menu bar**: a monochrome icon with this Mac's state (idle, computing, paused,
   not taking jobs, hub unreachable, agent not running) and a compact view: the
@@ -121,7 +123,8 @@ unavailable.
 Start the app with `--mock`, or set `PCN_MOCK=1`, to use a simulated network
 instead of the real agent. The simulation has three devices: a VPS, a Windows
 PC that goes to sleep and can be woken, and this Mac. Jobs arrive, run, finish
-and sometimes fail.
+and sometimes fail. A device invited in the settings answers after a few
+seconds; its number is 123456.
 
 The `Demo data` badge in the window shows that it is not real.
 

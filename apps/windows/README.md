@@ -55,7 +55,9 @@ Settings > General it can quit instead.
   - *Notifications*: when a job fails, when a job is done.
   - *Network*: the hub's address and since when it is connected, every device
     with its roles, version and when it was last seen, which device to wake
-    and whether the hub may wake a device by itself.
+    and whether the hub may wake a device by itself. *Add a device* shows the
+    command for the new one and asks for the number it shows; *Remove a device*
+    takes one out. Both need the role `admin`.
   - *About*: the versions of the app and the agent, the app's folder, and the
     documentation.
 
