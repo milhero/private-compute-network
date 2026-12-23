@@ -19,7 +19,11 @@ integration is fixed to a network: address, CA and name come from joining.
 
 ## Install
 
-From the repository on your computer:
+With [HACS](https://hacs.xyz): in HACS open the menu with the three dots, Custom repositories, add
+`https://github.com/milhero/private-compute-network` as an integration, then download Private Compute
+Network and restart Home Assistant. HACS shows updates like those of any other integration.
+
+Without HACS, from the repository on your computer:
 
 ```sh
 deploy/homeassistant/install.sh --host HA_HOST --user SSH_USER [--port 22] [--identity ~/.ssh/KEY]
@@ -33,7 +37,7 @@ newest three stay, `--keep N` changes that). It needs neither rsync nor SFTP on 
 Restart Home Assistant afterwards (Settings > System > Restart, or `ha core restart` in the add-on).
 New code is loaded only on restart.
 
-Without the script, copy the folder `custom_components/pcn` into `custom_components` of the Home
+Or copy the folder `custom_components/pcn` into `custom_components` of the Home
 Assistant configuration by any means (Samba, File editor) and restart.
 
 ## Joining the network
