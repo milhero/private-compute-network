@@ -85,7 +85,7 @@ func (a *App) client() (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.New(id)
+	return a.connect(id)
 }
 
 // agentConfig is this device's agent.yml, or defaults when there is none.

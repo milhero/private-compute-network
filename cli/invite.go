@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -11,24 +12,12 @@ import (
 	"github.com/milhero/private-compute-network/internal/invite"
 )
 
-func (a *App) desk() (invite.Desk, *client.Client, error) {
-	c, err := a.client()
+func (a *App) desk(ctx context.Context) (invite.Desk, error) {
+	c, err := a.adminClient(ctx)
 	if err != nil {
-		return invite.Desk{}, nil, err
+		return invite.Desk{}, err
 	}
-	return invite.Desk{Host: c, Out: a.Out, Prompt: a.Prompt, Hub: c.URL(), Command: "pcn"}, c, nil
-}
-
-// adminError says how to get the right to manage devices.
-func (a *App) adminError(err error) error {
-	if !client.IsCode(err, api.ErrCodeForbidden) {
-		return err
-	}
-	name := "DEVICE"
-	if id, ierr := a.identity(); ierr == nil {
-		name = id.Name
-	}
-	return fmt.Errorf("this device may not manage others. On one that may, run it there; or on the hub: pcn-hub grant %s admin", name)
+	return invite.Desk{Host: c, Out: a.Out, Prompt: a.Prompt, Hub: c.URL(), Command: "pcn"}, nil
 }
 
 func (a *App) inviteCmd() *cobra.Command {
@@ -40,13 +29,10 @@ func (a *App) inviteCmd() *cobra.Command {
 Without a terminal, let it in with pcn confirm.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, c, err := a.desk()
+			// Before the questions: whoever may not invite should not have to answer them.
+			d, err := a.desk(cmd.Context())
 			if err != nil {
 				return err
-			}
-			// Before the questions: whoever may not invite should not have to answer them.
-			if _, err := c.Invitations(cmd.Context()); err != nil {
-				return a.adminError(err)
 			}
 			if err := u.Ask(cmd.Context(), a.Prompt); err != nil {
 				return err
@@ -69,11 +55,11 @@ func (a *App) confirmCmd() *cobra.Command {
 		Short: "Let a new device in that shows this number",
 		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, _, err := a.desk()
+			d, err := a.desk(cmd.Context())
 			if err != nil {
 				return err
 			}
-			return a.adminError(d.Confirm(cmd.Context(), first(args), device))
+			return d.Confirm(cmd.Context(), first(args), device)
 		},
 	}
 	cmd.Flags().StringVar(&device, "device", "", "which device, when several wait")
@@ -124,7 +110,7 @@ func (a *App) removeCmd() *cobra.Command {
 		Long:  "Removes a device. Its certificates stop working at once, and jobs that run on it start again elsewhere.\nIt needs a new invitation to come back.",
 		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := a.client()
+			c, err := a.adminClient(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -138,7 +124,7 @@ func (a *App) removeCmd() *cobra.Command {
 				if client.IsCode(err, api.ErrCodeNotFound) {
 					return fmt.Errorf("no device %q", name)
 				}
-				return a.adminError(err)
+				return err
 			}
 			fmt.Fprintf(a.Out, "%s is removed.\n", name)
 			return nil

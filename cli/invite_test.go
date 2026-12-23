@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/testhub"
 )
 
@@ -37,6 +39,78 @@ func (o *output) find(t *testing.T, re string) string {
 	}
 	t.Fatalf("no %s in\n%s", re, o.b.String())
 	return ""
+}
+
+func notAfter(t *testing.T, id config.Identity) time.Time {
+	t.Helper()
+	b, err := os.ReadFile(id.CertPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := pki.ParseCert(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert.NotAfter
+}
+
+// A device that only sends jobs has no agent that would keep its certificate from expiring.
+func TestCommandsRenewTheCertificate(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, t.TempDir())
+	app.enroll(t, h, h.URL)
+	id, err := app.identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// old replaces the certificate by one that ends in ten days.
+	old := func() {
+		t.Helper()
+		key, csr, err := pki.NewKeyAndCSR(id.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, serial, end, err := h.Server.CA.Issue(csr, id.Name, []api.Role{api.RoleClient}, 10*24*time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Server.Store.RecordCert(id.Name, serial, end); err != nil {
+			t.Fatal(err)
+		}
+		if err := id.SaveEnrollment(key, api.EnrollResponse{CertPEM: string(cert), CAPEM: string(h.Server.CA.CertPEM)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old()
+	for range 2 { // the second time with the new certificate
+		if code := app.call("devices"); code != 0 {
+			t.Fatal(app.err)
+		}
+		if left := time.Until(notAfter(t, id)); left < 80*24*time.Hour {
+			t.Fatalf("ends in %s", left)
+		}
+	}
+	// Right after a try another one waits, so that an unreachable hub does not slow every command.
+	old()
+	if code := app.call("devices"); code != 0 || time.Until(notAfter(t, id)) > 11*24*time.Hour {
+		t.Fatalf("tried again at once: %s", app.err)
+	}
+}
+
+// pcn-hub grant takes effect with the next command, not with the next renewal in some weeks.
+func TestGrantedAdminMayInviteAtOnce(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, t.TempDir())
+	app.enroll(t, h, h.URL)
+	if code := app.call("invite", "--for", "send"); code == 0 || !strings.Contains(app.err.String(), "pcn-hub grant laptop admin") {
+		t.Fatalf("%d %s", code, app.err)
+	}
+	if err := h.Server.Store.GrantRole("laptop", api.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.call("invite", "--for", "send"); code != 0 {
+		t.Fatal(app.err)
+	}
 }
 
 func TestAddAndRemoveADevice(t *testing.T) {

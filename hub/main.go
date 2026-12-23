@@ -501,5 +501,5 @@ func grantMessage(role api.Role, d api.Device) string {
 	if slices.Contains(d.Roles, api.RoleAgent) {
 		return fmt.Sprintf("granted %s to %s; its agent renews its certificate within a minute", role, d.Name)
 	}
-	return fmt.Sprintf("granted %s to %s; the device gets it with its next certificate renewal", role, d.Name)
+	return fmt.Sprintf("granted %s to %s; it counts from the device's next certificate on", role, d.Name)
 }

@@ -443,7 +443,7 @@ func (a *App) doctorCmd() *cobra.Command {
 					}
 				}
 				report("identity", status, true)
-				if c, err := client.New(id); err != nil {
+				if c, err := a.connect(id); err != nil {
 					report("hub", err.Error(), false)
 				} else if h, err := c.Health(ctx); err != nil {
 					report("hub", err.Error(), false)
