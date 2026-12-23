@@ -281,7 +281,7 @@ func (m topModel) selectedJob() (api.Job, bool) {
 	return m.data.Jobs[m.sel[focusJobs]], true
 }
 
-// Colours: dark and calm, colour only where it carries meaning.
+// Colours: dark, colour only where it carries meaning.
 var (
 	stText   = lipgloss.NewStyle().Foreground(lipgloss.Color("#cdd6f4"))
 	stDim    = lipgloss.NewStyle().Foreground(lipgloss.Color("#6c7086"))
