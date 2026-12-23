@@ -185,7 +185,17 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// From here on the device knows the code. Mistakes it can correct leave the invitation open.
-	if !api.ValidDeviceName(req.Name) || !api.ValidSystem(req.System) {
+	if req.Look {
+		resp := api.JoinResponse{State: inv.State, Proof: join.HubProof(inv.Key, ca, req, "")}
+		resp.Roles = inv.Roles
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+	subject := req.Name
+	if req.Split {
+		subject = api.SenderName(req.Name)
+	}
+	if !api.ValidDeviceName(req.Name) || !api.ValidDeviceName(subject) || !api.ValidSystem(req.System) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes, and the system a plain name")
 		return
 	}
@@ -193,16 +203,20 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "the nonce is not the one the device committed to")
 		return
 	}
-	if _, err := pki.CheckCSR([]byte(req.CSRPEM), req.Name); err != nil {
+	if _, err := pki.CheckCSR([]byte(req.CSRPEM), subject); err != nil {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
 		return
 	}
 	if runs := slices.Contains(inv.Roles, api.RoleAgent); runs != req.Agent {
-		msg := "this invitation is for a device that runs jobs; use it with pcn-agent join"
+		msg := "this invitation is for a device that runs jobs; use it with pcn setup"
 		if !runs {
-			msg = "this invitation is for a device that sends jobs; use it with pcn join"
+			msg = "this invitation is for a device that only sends jobs; use it with pcn setup"
 		}
 		writeError(w, http.StatusConflict, api.ErrCodeWrongProgram, msg)
+		return
+	}
+	if req.Split && !slices.Contains(inv.Roles, api.RoleClient) && !slices.Contains(inv.Roles, api.RoleSubmit) {
+		writeError(w, http.StatusConflict, api.ErrCodeWrongProgram, "this invitation is for a device that only runs jobs; use it with pcn setup")
 		return
 	}
 	if inv, err = s.Store.AnswerInvitation(inv.ID, req, join.NewNonce()); err != nil {
@@ -219,9 +233,16 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	resp := api.JoinResponse{State: inv.State, Nonce: inv.Nonce, Proof: join.HubProof(inv.Key, ca, req, inv.Nonce)}
 	resp.Roles = inv.Roles
 	if inv.State == api.InvitationConfirmed && req.Nonce != "" {
-		if resp.EnrollResponse, err = s.sign(inv.Device, inv.Roles, req.CSRPEM); err != nil {
+		name, roles := inv.Sender()
+		if resp.EnrollResponse, err = s.sign(name, roles, req.CSRPEM); err != nil {
 			s.storeError(w, err)
 			return
+		}
+		if inv.Split {
+			if resp.AgentCode, err = s.Store.AgentCode(inv); err != nil {
+				s.storeError(w, err)
+				return
+			}
 		}
 		_ = s.Store.Audit(inv.Device, "joined", inv.Device, "roles "+joinRoles(inv.Roles))
 		s.deviceChanged(inv.Device)

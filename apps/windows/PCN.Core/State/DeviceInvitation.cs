@@ -43,8 +43,8 @@ public sealed partial class DeviceInvitation(IDeviceAdmin admin, string? hub)
     /// <summary>What to run on the new device, or the code alone where a program asks for it.</summary>
     public string? Command =>
         Step != InviteStep.Code || Invitation?.Code is not { } code ? null
-        : Purpose.Program() is { } program ? $"{program} join {code}" + (Address is null ? "" : $" --hub {Address}")
-        : code;
+        : Purpose == DevicePurpose.HomeAssistant ? code
+        : $"pcn setup {code}" + (Address is null ? "" : $" --hub {Address}");
 
     /// <summary>The hub's address when a new device does not find it alone.</summary>
     public string? Address => hub is null || IsFoundByName(hub) ? null : hub;

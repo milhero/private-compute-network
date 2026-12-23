@@ -71,7 +71,7 @@ struct DeviceInvitationTests {
         invitation.managing = true
         await invitation.start()
         #expect(await hub.roles == ["agent", "client", "admin"])
-        #expect(invitation.command == "pcn-agent join U43A-E37M-YF3U-IAM5")
+        #expect(invitation.command == "pcn setup U43A-E37M-YF3U-IAM5")
 
         // Looking again keeps the code, which only the first answer has.
         await invitation.look()
@@ -147,7 +147,7 @@ struct DeviceInvitationTests {
         let invitation = invitation(at: "https://10.0.0.1:7443")
         invitation.purpose = .send
         await invitation.start()
-        #expect(invitation.command == "pcn join U43A-E37M-YF3U-IAM5 --hub https://10.0.0.1:7443")
+        #expect(invitation.command == "pcn setup U43A-E37M-YF3U-IAM5 --hub https://10.0.0.1:7443")
         for other in ["https://pcn-1a2b3c4d.local.example.org:7443", "https://pcn-xyz.local", "nonsense"] {
             #expect(!DeviceInvitation.isFoundByName(other))
         }

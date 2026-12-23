@@ -8,7 +8,6 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/client"
-	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/invite"
 )
 
@@ -94,19 +93,7 @@ func (a *App) joinCmd() *cobra.Command {
 				return fmt.Errorf("this computer is already in a network, as %q", id.Name)
 			}
 			j.Code = first(args)
-			done, err := j.Join(cmd.Context(), a.Out, a.Prompt)
-			if err != nil {
-				return err
-			}
-			id := config.Identity{Dir: a.Paths.Config, Role: "client", Hub: done.Hub, Name: done.Name}
-			if err := id.SaveEnrollment(done.KeyPEM, done.Response); err != nil {
-				return err
-			}
-			if err := config.SaveClient(id); err != nil {
-				return err
-			}
-			fmt.Fprintf(a.Out, "%s is in. See your devices with pcn devices, and try them with pcn hello.\n", done.Name)
-			return nil
+			return a.joinToSend(cmd.Context(), j)
 		},
 	}
 	j.Flags(cmd)

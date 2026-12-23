@@ -85,7 +85,7 @@ func ClientIdentity(dir string) (Identity, error) {
 			return a, nil
 		}
 	}
-	return Identity{}, errors.New("this device is in no network yet; make a code with pcn invite on one that is, then run pcn join here")
+	return Identity{}, errors.New("this device is in no network yet; make a code with pcn invite on one that is, then run pcn setup here")
 }
 
 // SaveClient writes client.yml.

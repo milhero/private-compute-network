@@ -189,15 +189,15 @@ export class Managing {
   }
 
   code() {
-    const {f, info} = this.app, {program} = purposes[this.purpose], {code} = this.made;
-    const command = program ? `${program} join ${code}${info.hub_for_new ? ' --hub ' + info.hub_for_new : ''}` : code;
+    const {f, info} = this.app, {asks} = purposes[this.purpose], {code} = this.made;
+    const command = asks ? code : `pcn setup ${code}${info.hub_for_new ? ' --hub ' + info.hub_for_new : ''}`;
     return [
-      h('p', null, f.t(program ? 'Invite_Command' : 'Invite_HomeAssistantCode')),
+      h('p', null, f.t(asks ? 'Invite_HomeAssistantCode' : 'Invite_Command')),
       h('div', {class: 'command'}, h('code', null, command), button(f.t(this.copied ? 'Copied' : 'Copy'), async () => {
         await navigator.clipboard.writeText(command).then(() => { this.copied = true; }, () => {});
         this.app.redraw();
       }, 'small')),
-      !program && info.hub_for_new && h('p', null, f.t('Invite_HubAddress', info.hub_for_new)),
+      asks && info.hub_for_new && h('p', null, f.t('Invite_HubAddress', info.hub_for_new)),
       h('p', {class: 'soft'}, f.t('Invite_Waiting', f.timeOfDay(Date.parse(this.made.expires)))),
       h('div', {class: 'actions end'}, this.closing),
     ];

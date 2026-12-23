@@ -25,7 +25,7 @@ type joiner struct {
 	key    []byte
 	number chan string
 	done   chan error
-	resp   api.EnrollResponse
+	resp   api.JoinResponse
 }
 
 func startJoin(t *testing.T, hub, code, name string, agent bool) *joiner {
@@ -406,7 +406,7 @@ func TestRemovedRoleEndsAtOnce(t *testing.T) {
 func saved(t *testing.T, j *joiner, name, hub string) config.Identity {
 	t.Helper()
 	id := config.Identity{Dir: t.TempDir(), Role: "agent", Hub: hub, Name: name}
-	if err := id.SaveEnrollment(j.key, j.resp); err != nil {
+	if err := id.SaveEnrollment(j.key, j.resp.EnrollResponse); err != nil {
 		t.Fatal(err)
 	}
 	return id

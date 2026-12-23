@@ -42,6 +42,7 @@ install_file() {
 }
 
 command -v docker >/dev/null || { echo "Docker is missing, jobs run in its containers: https://docs.docker.com/engine/install/" >&2; exit 1; }
+$dry || docker info >/dev/null 2>&1 || { echo "Docker does not answer; start it first: systemctl enable --now docker" >&2; exit 1; }
 command -v nft >/dev/null || { echo "nft is missing, it keeps jobs off your network; install the package nftables" >&2; exit 1; }
 if docker network ls --format '{{.Name}} {{.ID}}' >/dev/null 2>&1; then
 	for net in $(docker network ls -q); do
@@ -123,9 +124,6 @@ run systemctl start pcn-agent.service
 if [[ -f /etc/pcn/agent.crt ]]; then
 	echo "agent running; check with: systemctl status pcn-agent"
 else
-	echo
-	echo "This device is in no network yet. Make a code with: pcn invite --for run (add --app on a PC with the tray app)"
-	poolflag=""
-	[[ "$pool" == 10.213.0.0/16 ]] || poolflag=" --pool $pool"
-	echo "Then here: sudo pcn-agent join CODE$poolflag"
+	echo "the agent starts to work once this computer has joined a network"
+	[[ "$pool" == 10.213.0.0/16 ]] || echo "join with the same addresses: sudo pcn-agent join CODE --pool $pool"
 fi

@@ -2614,13 +2614,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für einen Mac. Linux und Windows brauchen zwei Einladungen, je eine zum Ausführen und zum Senden."
+            "value": "Ein Rechner zum Arbeiten, der auch rechnet. Er sieht alle Jobs."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For a Mac. Linux and Windows need two invitations, one for each."
+            "value": "A computer to work on that also runs jobs. It sees every job."
           }
         }
       }
@@ -5622,13 +5622,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Mac gehört noch zu keinem Netzwerk. Mit pcn-agent join hinzufügen."
+            "value": "Dieser Mac gehört noch zu keinem Netzwerk. Mit pcn setup hinzufügen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Mac has not joined a network yet. Add it with pcn-agent join."
+            "value": "This Mac has not joined a network yet. Add it with pcn setup."
           }
         }
       }

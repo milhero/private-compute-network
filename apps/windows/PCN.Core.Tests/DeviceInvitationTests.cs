@@ -67,7 +67,7 @@ public class DeviceInvitationTests
         invitation.Managing = true;
         await invitation.StartAsync();
         Assert.Equal(["agent", "client", "admin"], hub.Roles);
-        Assert.Equal("pcn-agent join U43A-E37M-YF3U-IAM5", invitation.Command);
+        Assert.Equal("pcn setup U43A-E37M-YF3U-IAM5", invitation.Command);
 
         // Looking again keeps the code, which only the first answer has.
         await invitation.LookAsync();
@@ -150,7 +150,7 @@ public class DeviceInvitationTests
         var invitation = Invitation("https://10.0.0.1:7443");
         invitation.Purpose = DevicePurpose.Send;
         await invitation.StartAsync();
-        Assert.Equal("pcn join U43A-E37M-YF3U-IAM5 --hub https://10.0.0.1:7443", invitation.Command);
+        Assert.Equal("pcn setup U43A-E37M-YF3U-IAM5 --hub https://10.0.0.1:7443", invitation.Command);
         foreach (var other in new[] { "https://pcn-1a2b3c4d.local.example.org:7443", "https://pcn-xyz.local", "nonsense" })
             Assert.False(DeviceInvitation.IsFoundByName(other));
     }

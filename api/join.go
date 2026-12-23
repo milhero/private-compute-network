@@ -10,6 +10,9 @@ var deviceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 // ValidDeviceName reports whether a device may have the name.
 func ValidDeviceName(n string) bool { return deviceName.MatchString(n) }
 
+// SenderName is the name under which a computer sends jobs when its agent has an identity of its own.
+func SenderName(device string) string { return device + "-cli" }
+
 var systemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$`)
 
 // ValidSystem reports whether s can be the name of an operating system. It is shown in terminals, so
@@ -72,9 +75,15 @@ type JoinRequest struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	System string `json:"system"`
-	// Agent is set by pcn-agent, the program that runs jobs.
+	// Agent is set for a device that runs jobs.
 	Agent  bool   `json:"agent"`
 	CSRPEM string `json:"csr_pem"`
+	// Look only asks what the invitation is for and leaves it open.
+	Look bool `json:"look,omitempty"`
+	// Split is for a computer that runs jobs and sends them while its agent belongs to another user. It
+	// gets two identities: the certificate is for sending and names SenderName(Name), and with AgentCode
+	// from the answer pcn-agent enrolls as Name.
+	Split bool `json:"split,omitempty"`
 	// Commitment fixes the device's Nonce before the hub has sent its own.
 	Commitment string `json:"commitment"`
 	Nonce      string `json:"nonce,omitempty"`
@@ -90,4 +99,5 @@ type JoinResponse struct {
 	// Proof shows that the hub knows the code.
 	Proof string `json:"proof"`
 	EnrollResponse
+	AgentCode string `json:"agent_code,omitempty"`
 }

@@ -54,15 +54,6 @@ public enum DevicePurpose: String, Sendable, CaseIterable, Identifiable {
     /// Only a computer somebody works on may add and remove devices.
     public var mayManage: Bool { self == .both || self == .send }
 
-    /// The program that joins: the agent where jobs run, else the command line. Home Assistant asks for the code itself.
-    public var program: String? {
-        switch self {
-        case .both, .run, .runApp: "pcn-agent"
-        case .send: "pcn"
-        case .homeAssistant: nil
-        }
-    }
-
     public func roles(managing: Bool) -> [String] {
         let roles = switch self {
         case .both: ["agent", "client"]

@@ -962,7 +962,7 @@
     <value>Run jobs and send them</value>
   </data>
   <data name="Invite_BothDetail" xml:space="preserve">
-    <value>For a Mac. Linux and Windows need two invitations, one for each.</value>
+    <value>A computer to work on that also runs jobs. It sees every job.</value>
   </data>
   <data name="Invite_Run" xml:space="preserve">
     <value>Only run jobs</value>

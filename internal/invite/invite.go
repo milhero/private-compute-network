@@ -75,10 +75,10 @@ func (u *Purpose) Ask(ctx context.Context, p prompt.Prompter) error {
 	}
 	var err error
 	u.For, err = p.Choose(ctx, "What is the new device for?", []prompt.Option{
-		{Value: Both, Label: "Run jobs and send them", Detail: "a Mac; on Linux and Windows make two invitations"},
+		{Value: Both, Label: "Run jobs and send them", Detail: "a computer you work on"},
 		{Value: Run, Label: "Run jobs", Detail: "a server or a computer that helps out; it sees only its own jobs"},
 		{Value: runApp, Label: "Run jobs, with the desktop app", Detail: "a Windows PC; the app shows every job"},
-		{Value: Send, Label: "Send jobs", Detail: "a computer you work on"},
+		{Value: Send, Label: "Send jobs", Detail: "a computer you work on that shall not run any"},
 		{Value: HomeAssistant, Label: "Home Assistant", Detail: "it sees devices and jobs, and can pause and wake devices"},
 	})
 	if u.For == runApp {
@@ -167,14 +167,11 @@ func (d Desk) explain(req api.InvitationRequest, inv api.Invitation) {
 		}
 		return
 	}
-	program, where := "pcn", ""
-	if slices.Contains(req.Roles, api.RoleAgent) {
-		program = "pcn-agent"
-	}
+	where := ""
 	if !found {
 		where = " --hub " + d.Hub
 	}
-	fmt.Fprintf(d.Out, "On the new device, within %s:\n\n  %s join %s%s\n\n", within, program, inv.Code, where)
+	fmt.Fprintf(d.Out, "On the new device, within %s:\n\n  pcn setup %s%s\n\n", within, inv.Code, where)
 }
 
 func (d Desk) wait(ctx context.Context, id string) error {

@@ -962,7 +962,7 @@
     <value>Jobs ausführen und senden</value>
   </data>
   <data name="Invite_BothDetail" xml:space="preserve">
-    <value>Für einen Mac. Linux und Windows brauchen zwei Einladungen, je eine zum Ausführen und zum Senden.</value>
+    <value>Ein Rechner zum Arbeiten, der auch rechnet. Er sieht alle Jobs.</value>
   </data>
   <data name="Invite_Run" xml:space="preserve">
     <value>Nur Jobs ausführen</value>

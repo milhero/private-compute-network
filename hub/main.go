@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -156,6 +157,7 @@ func main() {
 	var codeName, codeRoles string
 	var codeProjects, codeTags []string
 	var codeTTL time.Duration
+	var codeJSON bool
 	codeCmd := &cobra.Command{
 		Use:   "code",
 		Short: "Create a one-time join code for a device",
@@ -200,6 +202,9 @@ func main() {
 				return err
 			}
 			hubURL := c.url(fp)
+			if codeJSON {
+				return json.NewEncoder(os.Stdout).Encode(map[string]string{"hub": hubURL, "code": code, "ca": fp})
+			}
 			tool := "pcn-agent"
 			if !slices.Contains(roles, api.RoleAgent) {
 				tool = "pcn"
@@ -214,6 +219,7 @@ func main() {
 	codeCmd.Flags().StringSliceVar(&codeProjects, "projects", nil, "limit the device to these projects: it submits and runs only their jobs and gets only their secrets")
 	codeCmd.Flags().StringSliceVar(&codeTags, "tags", nil, "tags the hub sets for the device; it cannot drop them (e.g. vps)")
 	codeCmd.Flags().DurationVar(&codeTTL, "ttl", 15*time.Minute, "validity")
+	codeCmd.Flags().BoolVar(&codeJSON, "json", false, "machine readable output")
 
 	revokeCmd := &cobra.Command{
 		Use:   "revoke <device>",

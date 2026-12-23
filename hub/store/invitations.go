@@ -31,6 +31,9 @@ CREATE TABLE invitations (
 );
 `
 
+// schemaV21 notes that the device gets two identities, see api.JoinRequest.
+const schemaV21 = `ALTER TABLE invitations ADD COLUMN split INTEGER NOT NULL DEFAULT 0;`
+
 // maxTries is how many numbers may be typed for one invitation.
 const maxTries = 3
 
@@ -49,6 +52,33 @@ type Invitation struct {
 	api.Invitation
 	Key                               []byte
 	CSRPEM, Commitment, Nonce, Number string
+	// Split is set when the device sends jobs under a name of its own.
+	Split bool
+}
+
+// identities are the names the device gets and what each may do. The one that asks for a certificate
+// comes last.
+func (inv Invitation) identities() (names []string, grants []Grant) {
+	all := Grant{Roles: inv.Roles, Projects: inv.Projects, Tags: inv.Tags}
+	if !inv.Split {
+		return []string{inv.Device}, []Grant{all}
+	}
+	runs, sends := all, all
+	runs.Roles = []api.Role{api.RoleAgent}
+	sends.Roles = slices.DeleteFunc(slices.Clone(all.Roles), func(r api.Role) bool { return r == api.RoleAgent })
+	return []string{inv.Device, api.SenderName(inv.Device)}, []Grant{runs, sends}
+}
+
+// Sender is the name and the roles the device's certificate is for.
+func (inv Invitation) Sender() (name string, roles []api.Role) {
+	names, grants := inv.identities()
+	return names[len(names)-1], grants[len(grants)-1].Roles
+}
+
+// AgentCode makes the code with which the agent of a split device enrolls.
+func (s *Store) AgentCode(inv Invitation) (string, error) {
+	names, grants := inv.identities()
+	return s.CreateCode(names[0], grants[0], collectTime)
 }
 
 // Invite stores an invitation.
@@ -87,7 +117,7 @@ func (s *Store) Invitations() ([]api.Invitation, error) {
 }
 
 func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
-	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries,
+	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries, split,
 		EXISTS(SELECT 1 FROM devices d WHERE d.name = device AND d.revoked = 1)
 		FROM invitations WHERE expires >= ? `+where, slices.Concat([]any{ms(s.Now())}, args)...)
 	if err != nil {
@@ -101,7 +131,7 @@ func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
 		var expires int64
 		var tries int
 		if err := rows.Scan(&inv.ID, &inv.Key, &roles, &projects, &tags, &inv.CreatedBy, &expires, &state, &inv.Device, &inv.System, &inv.CSRPEM,
-			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Replaces); err != nil {
+			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Split, &inv.Replaces); err != nil {
 			return nil, err
 		}
 		inv.Roles, inv.Projects, inv.Tags = splitList[api.Role](roles), splitList[string](projects), splitList[string](tags)
@@ -119,18 +149,19 @@ func (s *Store) AnswerInvitation(id string, r api.JoinRequest, nonce string) (In
 		return inv, err
 	}
 	if inv.CSRPEM == "" {
-		if err := s.nameFree(r.Name); err != nil {
+		inv.Device, inv.Split = r.Name, r.Split
+		if err := s.namesFree(inv); err != nil {
 			return inv, err
 		}
-		if _, err := s.db.Exec(`UPDATE invitations SET device = ?, system = ?, csr = ?, commitment = ?, nonce = ? WHERE id = ? AND csr = ''`,
-			r.Name, r.System, r.CSRPEM, r.Commitment, nonce, id); err != nil {
+		if _, err := s.db.Exec(`UPDATE invitations SET device = ?, system = ?, csr = ?, commitment = ?, nonce = ?, split = ? WHERE id = ? AND csr = ''`,
+			r.Name, r.System, r.CSRPEM, r.Commitment, nonce, r.Split, id); err != nil {
 			return inv, err
 		}
 		if inv, err = s.Invitation(id); err != nil {
 			return inv, err
 		}
 	}
-	if inv.CSRPEM != r.CSRPEM || inv.Commitment != r.Commitment {
+	if inv.CSRPEM != r.CSRPEM || inv.Commitment != r.Commitment || inv.Split != r.Split {
 		return inv, ErrAlreadyAnswered
 	}
 	return inv, nil
@@ -145,15 +176,16 @@ func (s *Store) ShowNumber(id, number string) (Invitation, error) {
 	return s.Invitation(id)
 }
 
-func (s *Store) nameFree(name string) error {
-	switch _, err := s.DeviceRoles(name); {
-	case err == nil:
-		return ErrNameTaken
-	case errors.Is(err, ErrNotFound):
-		return nil
-	default:
-		return err
+func (s *Store) namesFree(inv Invitation) error {
+	names, _ := inv.identities()
+	for _, name := range names {
+		if _, err := s.DeviceRoles(name); err == nil {
+			return ErrNameTaken
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
 	}
+	return nil
 }
 
 // ConfirmInvitation lets the device in that answered, when number is the one it shows. Every call
@@ -177,11 +209,14 @@ func (s *Store) ConfirmInvitation(id, number string) (api.Invitation, error) {
 		}
 		return inv.Invitation, errors.Join(ErrWrongNumber, err)
 	}
-	if err := s.nameFree(inv.Device); err != nil {
+	if err := s.namesFree(inv); err != nil {
 		return inv.Invitation, err
 	}
-	if err := s.Enroll(inv.Device, Grant{Roles: inv.Roles, Projects: inv.Projects, Tags: inv.Tags}); err != nil {
-		return inv.Invitation, err
+	names, grants := inv.identities()
+	for i, name := range names {
+		if err := s.Enroll(name, grants[i]); err != nil {
+			return inv.Invitation, err
+		}
 	}
 	if _, err := s.db.Exec(`UPDATE invitations SET state = ?, expires = ? WHERE id = ?`,
 		string(api.InvitationConfirmed), ms(s.Now().Add(collectTime)), id); err != nil {

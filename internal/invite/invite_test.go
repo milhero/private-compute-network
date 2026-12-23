@@ -59,7 +59,7 @@ func adminDesk(t *testing.T, h *testhub.Hub, out io.Writer, p prompt.Prompter) D
 }
 
 var (
-	codeShown   = regexp.MustCompile(`(pcn|pcn-agent) join ([A-Z2-7-]{19}) --hub (\S+)`)
+	codeShown   = regexp.MustCompile(`pcn setup ([A-Z2-7-]{19}) --hub (\S+)`)
 	numberShown = regexp.MustCompile(`(?m)^  (\d{3} \d{3})$`)
 )
 
@@ -115,7 +115,7 @@ func TestTwoPeopleAtTwoComputers(t *testing.T) {
 		invited <- err
 	}()
 	m := lookFor(t, deskOut, codeShown)
-	if m[1] != "pcn-agent" || m[3] != h.URL {
+	if m[2] != h.URL {
 		t.Fatalf("told to run %q", m[0])
 	}
 
@@ -135,7 +135,7 @@ func TestTwoPeopleAtTwoComputers(t *testing.T) {
 	joined := make(chan error, 1)
 	go func() {
 		var err error
-		done, err = Joining{Code: m[2], Hub: m[3], Agent: true}.Join(ctx, airIn, atAir)
+		done, err = Joining{Code: m[1], Hub: m[2], Agent: true}.Join(ctx, airIn, atAir)
 		joined <- err
 	}()
 	number := lookFor(t, airOut, numberShown)[1]
@@ -182,10 +182,10 @@ func TestJoinAsksEveryHubNearby(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := codeShown.FindStringSubmatch(out.String())
-	if m == nil || m[1] != "pcn" || !strings.Contains(out.String(), "pcn confirm NUMBER") {
+	if m == nil || !strings.Contains(out.String(), "pcn confirm NUMBER") {
 		t.Fatal(out.String())
 	}
-	code, err := join.Parse(m[2])
+	code, err := join.Parse(m[1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestJoinAsksEveryHubNearby(t *testing.T) {
 	}
 
 	browse = func(context.Context) ([]lan.Found, error) { return nil, nil }
-	if _, err := (Joining{Code: m[2], Name: "b"}).Join(context.Background(), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "no hub answered") {
+	if _, err := (Joining{Code: m[1], Name: "b"}).Join(context.Background(), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "no hub answered") {
 		t.Fatal(err)
 	}
 	browse = func(context.Context) ([]lan.Found, error) {
@@ -234,7 +234,7 @@ func TestHomeAssistantGetsTheCodeAlone(t *testing.T) {
 		if err := d.Invite(context.Background(), req); err != nil {
 			t.Fatal(err)
 		}
-		if s := out.String(); strings.Contains(s, "pcn join") || !strings.Contains(s, "add the integration") || strings.Contains(s, hub) != address {
+		if s := out.String(); strings.Contains(s, "pcn setup") || !strings.Contains(s, "add the integration") || strings.Contains(s, hub) != address {
 			t.Errorf("at %s:\n%s", hub, s)
 		}
 	}

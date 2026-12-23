@@ -20,44 +20,41 @@ fail() {
 	exit 1
 }
 
-# let_in PURPOSE NAME COMMAND...: invites a device, joins with COMMAND and confirms its number.
+# let_in PURPOSE NAME: invites this account as another computer and confirms the number it shows.
 let_in() {
-	local purpose="$1" name="$2" log="$work/$2.log" code number="" pid
-	shift 2
-	code="$(pcn-hub invite --for "$purpose" | grep -oE '[0-9A-Z]{4}(-[0-9A-Z]{4}){3}' | head -n1)"
-	"$@" join "$code" --name "$name" > "$log" 2>&1 &
+	local log="$work/$2.log" code number="" pid
+	code="$(PCN_HOME="$first" pcn invite --for "$1" | grep -oE '[0-9A-Z]{4}(-[0-9A-Z]{4}){3}' | head -n1)"
+	PCN_HOME="${3:-}" pcn setup "$code" --name "$2" > "$log" 2>&1 &
 	pid=$!
 	for _ in $(seq 180); do
 		number="$(grep -oE '^  [0-9]{3} [0-9]{3}$' "$log" || true)"
 		[[ -z "$number" ]] && kill -0 "$pid" 2>/dev/null || break
 		sleep 1
 	done
-	[[ -n "$number" ]] || { cat "$log"; fail "$name shows no number"; }
-	pcn-hub confirm "$number"
-	wait "$pid" || { cat "$log"; fail "$name did not get in"; }
+	[[ -n "$number" ]] || { cat "$log"; fail "$2 shows no number"; }
+	PCN_HOME="$first" pcn confirm "$number"
+	wait "$pid" || { cat "$log"; fail "$2 did not get in"; }
 	cat "$log"
 }
 
-step "hub"
 sudo loginctl enable-linger "$USER"
 for _ in $(seq 20); do [[ -S "$XDG_RUNTIME_DIR/bus" ]] && break; sleep 1; done
-pcn-hub init
-pcn-hub service install
 
-step "agent"
-sudo "$bin/pcn-agent" service install
-sudo "$bin/pcn-agent" service install | tee "$work/again"
-grep -q "^installed:" "$work/again" && fail "a second install changed something"
-let_in run box sudo pcn-agent
+step "first computer"
+first=""
+pcn setup --new --for both --name box | tee "$work/box.log"
 grep -q "isolation: ok" "$work/box.log" || fail "the isolation is not verified"
 grep -q "the agent is running" "$work/box.log" || fail "the agent did not start by itself"
+grep -q "box works" "$work/box.log" || fail "the first job did not run"
+sudo pcn-agent service install | tee "$work/again"
+grep -q "^installed:" "$work/again" && fail "a second install changed something"
 
 step "computer that sends jobs"
-let_in send laptop pcn
+let_in send laptop "$work/laptop"
+PCN_HOME="$work/laptop" pcn hello box
 pcn devices
 
 step "jobs"
-pcn hello box
 mkdir "$work/project" && cd "$work/project" && git init -q
 # The address of this machine on its network: a job must reach the internet, but not this.
 mine="$(ip -4 route get 1.1.1.1 | grep -oE 'src [0-9.]+' | cut -d' ' -f2)"
@@ -85,7 +82,21 @@ pcn hello box
 step "removal"
 docker run -d --label pcn.managed=true debian:stable-slim sleep 600 # as if a job had been cut off
 sudo pcn-agent service uninstall
+grep -q . /etc/systemd/system/pcn-* 2>/dev/null && fail "a service stayed"
 sudo nft list table inet pcn_isolation 2>/dev/null && fail "the firewall rules stayed"
 sudo "$here/../../deploy/check-leftovers.sh" || fail "something stayed"
+
+step "a computer that runs jobs and sends them joins"
+# This machine once more, as if it were another one: without identities, but the first may still invite.
+mkdir -p "$work/first/config"
+mv ~/.config/pcn/client.* ~/.config/pcn/ca.crt "$work/first/config/"
+sudo rm -rf /etc/pcn /var/lib/pcn
+first="$work/first"
+let_in both other
+pcn hello other
+sudo pcn-agent check
+
+step "removal"
+sudo pcn-agent service uninstall
 pcn-hub service uninstall
 step "done"

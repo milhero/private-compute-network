@@ -98,7 +98,7 @@ func awaitNetwork(ctx context.Context, out io.Writer, dir string, every time.Dur
 	if id.Exists() {
 		return nil
 	}
-	fmt.Fprintln(out, "this device is in no network yet; waiting for: pcn-agent join")
+	fmt.Fprintln(out, "this device is in no network yet; waiting for: pcn setup")
 	for !id.Exists() {
 		select {
 		case <-ctx.Done():

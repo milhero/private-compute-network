@@ -119,13 +119,13 @@ func TestAddAndRemoveADevice(t *testing.T) {
 	if err := config.SaveClient(h.Enroll(t, mac.Paths.Config, "mac", h.URL, api.RoleClient, api.RoleAdmin)); err != nil {
 		t.Fatal(err)
 	}
-	if code := air.call("devices"); code == 0 || !strings.Contains(air.err.String(), "pcn join") {
+	if code := air.call("devices"); code == 0 || !strings.Contains(air.err.String(), "pcn setup") {
 		t.Fatalf("%d %s", code, air.err)
 	}
 	if code := mac.call("invite", "--for", "send"); code != 0 {
 		t.Fatal(mac.err)
 	}
-	m := regexp.MustCompile(`pcn join (\S+) --hub (\S+)`).FindStringSubmatch(mac.out.String())
+	m := regexp.MustCompile(`pcn setup (\S+) --hub (\S+)`).FindStringSubmatch(mac.out.String())
 	if m == nil {
 		t.Fatal(mac.out)
 	}

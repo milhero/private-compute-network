@@ -1,27 +1,134 @@
 # Setting up a pcn network
 
-The order matters only in one place: the hub must exist before devices can join. Every address and
-name below is an example; the scripts take them as options.
+The programs are `pcn` (the command line), `pcn-agent` (runs jobs) and `pcn-hub` (keeps the queue, decides
+where a job runs and issues the certificates). Keep them in one folder, best one on your `PATH`.
+`make build` puts them into `dist/<os>-<arch>/`.
 
-## 1. Build
+Every address and name below is an example.
+
+## 1. The first computer
 
 ```sh
-make build            # dist/<os>-<arch>/pcn, pcn-agent and pcn-hub
-make test
+pcn setup
 ```
 
-## 2. Hub
+It asks whether you have a network already and what this computer is for: running jobs, sending them, or
+both. Then it starts the hub, sets up the agent, gives both their certificates and runs a small first
+job. It prints every program it runs, and asks for your password only for the parts that need it: the
+service of the agent and the firewall rules that keep jobs off your network.
 
-One machine is the hub: it keeps the queue, decides where a job runs and issues the certificates. It
-can be one of the computers that run jobs, a machine that is always on, or a small Linux container of
-its own. While the hub is off, `pcn run --wait` runs jobs on the machine they were started on.
+What has to be there before:
 
-### On one of your computers
+| | to run jobs | to send them |
+|---|---|---|
+| Mac | Apple silicon, macOS 26 or later, [Apple container](https://github.com/apple/container/releases) started with `container system start` | any Mac |
+| Linux | Docker and nftables, systemd | any |
+| Windows | the agent in WSL2, see [Windows](#windows) | any |
+
+The hub does not need a machine of its own. It can be a laptop: while the hub is off, `pcn run --wait`
+runs jobs on the machine they were started on. Where it runs all the time, for example on a server at
+home, see [a hub elsewhere](#3-a-hub-elsewhere).
+
+## 2. Adding devices
+
+1. On a computer that may manage devices: `pcn invite`. It asks what the new one is for and shows a
+   code such as `K7QM-2FXD-9PLA-WX3B`.
+2. On the new one: `pcn setup CODE`. It finds the hub on the local network, takes the computer's name
+   and shows a number with six digits.
+3. Type the number where the code was made. The device is in.
+4. `pcn invite` offers a small first job for a device that runs jobs. It takes the way of every job, so
+   when it comes back, yours can run there too. `pcn hello NAME` does the same at any time.
+
+The desktop apps do the same under Settings, Network, Manage devices, and [`pcn ui`](browser.md) in the
+browser under Manage devices.
+
+The number is made from the new device's key, so it fits only the device in front of you. After three
+wrong ones the invitation ends. A code is for one device and is valid for 15 minutes (`--ttl`). It is
+never sent: device and hub prove to each other that they know it, and somebody who answers in the
+hub's place learns nothing they could use. Show it to nobody all the same: a stranger who has it could
+take the new device into a network of their own. If a device says that it is in and the other side
+still waits for it, that has happened. When the hub is not on the new device's network, the
+command contains its address (`--hub`).
+
+The first computer that sends jobs may add and remove devices from then on, others only when they are
+invited with `--admin`. `pcn remove DEVICE` ends a device's certificates at once. On the hub,
+`pcn-hub grant DEVICE admin` gives that right to a device that is already in, and
+`pcn-hub grant --remove DEVICE admin` takes it back. It needs the role `client`, because whoever
+lets devices in could also let one in that may do everything; `pcn-hub grant DEVICE client,admin` gives
+both.
+
+Where the agent has an account of its own, on Linux and in WSL, a computer that runs jobs and sends them
+gets two identities from one invitation: `pc` for the agent, which may only run jobs, and `pc-cli` for
+you. On a Mac one identity does both.
+
+In scripts, `--for run|send|both|home-assistant` answers the question and `pcn confirm NUMBER` lets
+the device in. On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.
+
+Home Assistant joins the same way, see [home-assistant.md](home-assistant.md#joining-the-network).
+`pcn-hub code` makes a code that needs no number, bound to one name, for programs that join by
+themselves.
+
+Roles: `agent` runs jobs, `client` may do everything (your own computers), `observer` reads state
+without logs and may pause and wake devices (Home Assistant), `operator` may in addition read every
+job with its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
+`submit` may only submit and follow its own jobs, `admin` may add and remove devices.
+A computer with the menu bar or tray app needs `operator` (or `client`) next to `agent`: the app sees
+what the agent's certificate may see. `--for run --app` invites such a device; without `--app` it gets
+`agent` alone, which is what a server should have. A device that joined without it gets the role later
+with `runuser -u pcn-hub -- pcn-hub grant pc operator`; its agent renews its certificate within a
+minute.
+`--projects` limits a device to some projects: it submits and runs only their jobs and receives only
+their secrets. `--tags` sets tags the device cannot drop from its own reports.
+
+### Backup and moving the hub
+
+```sh
+pcn-hub backup hub.tar.gz     # certificate authority, keys, settings, database; the hub may keep running
+pcn-hub restore hub.tar.gz    # on the new machine, instead of init
+```
+
+The restored hub is the same hub: devices need no new code, and with discovery they find it by
+themselves. Jobs that were waiting or running at the time of the backup are cancelled. Toolbox images
+are left out unless `--toolboxes` is given. Whoever has the file can act as your hub and read the
+stored secrets, so keep it like a password or encrypt it: `pcn-hub backup - | age -p > hub.age`.
+Stop the old hub before you start the new one.
+
+### What `pcn setup` runs
+
+Each part is a command of its own, for a machine that needs other settings or for scripts:
+
+```sh
+pcn-agent service install     # the agent as a service, with the firewall rules; on Linux with sudo
+pcn-agent join CODE           # lets the agent in; on Linux with sudo
+pcn join CODE                 # lets a computer in that only sends jobs
+```
+
+`pcn-agent service install` copies the programs to `/usr/local/bin` (those from a package or from
+Homebrew stay where they are) and starts the agent, now and after every restart. `--dry-run` shows
+what it would do, `pcn-agent service uninstall` takes it back.
+
+- On Linux it makes the user `pcn` and loads the firewall rules that keep jobs off your network.
+- On a Mac it adds the LaunchAgent `pcn.agent` and the pf anchor `com.apple/pcn`, kept loaded by the
+  LaunchDaemon `pcn.isolation`. The anchor blocks the job networks from every private address and from
+  the Mac itself.
+
+`pcn-agent join` first tries on the device what jobs need: the container runtime, the isolation and
+looking up names. Jobs cannot reach the home network, so they cannot ask a router for names either.
+Where that is the device's resolver, they get 9.9.9.9 and 1.1.1.1 instead; `--dns` sets others.
+`pcn-agent check` repeats all this later. The service from the installer waits for the device to join
+and starts by itself.
+
+## 3. A hub elsewhere
+
+The hub keeps the queue, decides where a job runs and issues the certificates. `pcn setup` puts it on
+the first computer. On a machine that is always on, start it there instead and let every computer join.
+
+### On any computer
 
 ```sh
 pcn-hub init              # creates the certificate authority and the settings, prints the hub's address
 pcn-hub service install   # starts the hub now and at every login (macOS, Linux with systemd)
-pcn-hub invite            # shows a code for the first computer, see "Adding devices"
+pcn-hub invite            # shows a code for the first computer: pcn setup CODE
 ```
 
 The address is a name such as `https://pcn-1a2b3c4d.local:7443`. It comes from the certificate
@@ -62,79 +169,9 @@ This installs `pcn-hub` as a service, creates the certificate authority, prepare
 to the server, sets the firewall (API port from the home network and, through the tunnel, from the
 server only) and turns on automatic security updates. It prints the hub's tunnel key.
 
-### Adding devices
+## 4. A server on the internet
 
-A device joins with a code and is let in with a number:
-
-1. `pcn invite` on a computer that may manage devices, or `pcn-hub invite` on the hub, asks what the
-   new device is for and shows a code such as `K7QM-2FXD-9PLA-WX3B`.
-2. On the new device, type the command shown next to it: `pcn-agent join CODE` where jobs run,
-   `pcn join CODE` where they are only sent. It finds the hub on the local network, takes the
-   computer's name and shows a number with six digits.
-3. Type the number where the code was made. The device is in.
-4. `pcn invite` offers a small first job for a device that runs jobs. It takes the way of every job, so
-   when it comes back, yours can run there too. `pcn hello NAME` does the same at any time.
-
-The desktop apps do the same under Settings, Network, Manage devices, and [`pcn ui`](browser.md) in the
-browser under Manage devices.
-
-`pcn-agent join` first tries on the device what jobs need: the container runtime, the isolation and
-looking up names. Jobs cannot reach the home network, so they cannot ask a router for names either.
-Where that is the device's resolver, they get 9.9.9.9 and 1.1.1.1 instead; `--dns` sets others.
-`pcn-agent check` repeats all this later. The service from the installer waits for the device to join
-and starts by itself.
-
-The number is made from the new device's key, so it fits only the device in front of you. After three
-wrong ones the invitation ends. A code is for one device and is valid for 15 minutes (`--ttl`). It is
-never sent: device and hub prove to each other that they know it, and somebody who answers in the
-hub's place learns nothing they could use. Show it to nobody all the same: a stranger who has it could
-take the new device into a network of their own. If a device says that it is in and the other side
-still waits for it, that has happened. When the hub is not on the new device's network, the
-command contains its address (`--hub`).
-
-The first computer that sends jobs may add and remove devices from then on, others only when they are
-invited with `--admin`. `pcn remove DEVICE` ends a device's certificates at once. On the hub,
-`pcn-hub grant DEVICE admin` gives that right to a device that is already in, and
-`pcn-hub grant --remove DEVICE admin` takes it back. It needs the role `client`, because whoever
-lets devices in could also let one in that may do everything; `pcn-hub grant DEVICE client,admin` gives
-both.
-
-On a Mac one invitation covers running and sending jobs. On Linux and Windows the agent has an
-identity of its own, so such a computer is invited twice, for example as `pc` and `pc-cli`.
-
-In scripts, `--for run|send|both|home-assistant` answers the question and `pcn confirm NUMBER` lets
-the device in. On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.
-
-Home Assistant joins the same way, see [home-assistant.md](home-assistant.md#joining-the-network).
-`pcn-hub code` makes a code that needs no number, bound to one name, for programs that join by
-themselves.
-
-Roles: `agent` runs jobs, `client` may do everything (your own computers), `observer` reads state
-without logs and may pause and wake devices (Home Assistant), `operator` may in addition read every
-job with its log and cancel any job, but not submit jobs or change secrets (computers with the desktop app),
-`submit` may only submit and follow its own jobs, `admin` may add and remove devices.
-A computer with the menu bar or tray app needs `operator` (or `client`) next to `agent`: the app sees
-what the agent's certificate may see. `--for run --app` invites such a device; without `--app` it gets
-`agent` alone, which is what a server should have. A device that joined without it gets the role later
-with `runuser -u pcn-hub -- pcn-hub grant pc operator`; its agent renews its certificate within a
-minute.
-`--projects` limits a device to some projects: it submits and runs only their jobs and receives only
-their secrets. `--tags` sets tags the device cannot drop from its own reports.
-
-### Backup and moving the hub
-
-```sh
-pcn-hub backup hub.tar.gz     # certificate authority, keys, settings, database; the hub may keep running
-pcn-hub restore hub.tar.gz    # on the new machine, instead of init
-```
-
-The restored hub is the same hub: devices need no new code, and with discovery they find it by
-themselves. Jobs that were waiting or running at the time of the backup are cancelled. Toolbox images
-are left out unless `--toolboxes` is given. Whoever has the file can act as your hub and read the
-stored secrets, so keep it like a password or encrypt it: `pcn-hub backup - | age -p > hub.age`.
-Stop the old hub before you start the new one.
-
-## 3. Server (Linux with Docker)
+For a server that runs jobs but must not be trusted with everything:
 
 ```sh
 sudo deploy/vps/setup-vps.sh --bin ~/pcn/linux-amd64 --hub-pubkey KEY
@@ -171,22 +208,16 @@ hub ask the server to check the home connection from outside for the attack surf
 
 Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-update`.
 
-## 4. Other Linux machines and WSL2
+## 5. Notes for each system
 
-```sh
-sudo ./pcn-agent service install     # from the folder with pcn and pcn-agent
-sudo pcn-agent join CODE
-```
+### Windows
 
-The first command copies the programs to `/usr/local/bin` (those a package put into `/usr/bin` stay
-there), makes the user `pcn`, loads the firewall rules that keep jobs off your network and starts the
-agent, now and after every restart. It needs Docker and nftables. `--dry-run` shows what it would do,
-`sudo pcn-agent service uninstall` takes it back.
-
-On a Windows PC, install Docker Engine inside a WSL2 distribution with systemd enabled (from
+Jobs run in WSL2. Install Docker Engine inside a WSL2 distribution with systemd enabled (from
 Docker's apt repository or `apt install docker.io`). If Docker Desktop is installed, turn its WSL
 integration off for that distribution: Desktop's engine runs only while someone is signed in, and its
-`docker` command would take the place of the distribution's own. Install the agent there, then run
+`docker` command would take the place of the distribution's own. In it, run
+`pcn setup CODE` as on Linux. To the network it is a computer of its own, and it needs the hub's address
+(`--hub`), because multicast does not reach it. Then run
 `deploy/windows/setup-pc.ps1` in an elevated PowerShell. It starts the distribution at boot, so the
 agent runs before anyone signs in, turns on Wake-on-LAN for the wired network card and prints the
 `pcn wake` line for the hub. Waking, shutting down and the lock while gaming are described in
@@ -202,21 +233,9 @@ GPU jobs (`resources.gpu: true`, with `limits.gpu: true` in agent.yml) need the 
 Toolkit at version 1.17.8 or later: older versions can be attacked by the image of a job. Keep it up
 to date with the system updates.
 
-## 5. Mac (Apple container)
+### Mac
 
-Needs Apple silicon, macOS 26 or later and [Apple container](https://github.com/apple/container/releases)
-installed and started (`container system start`). Every job runs in its own small virtual machine.
-Run this as your own user, without sudo; it asks for the admin password for the system parts:
-
-```sh
-./pcn-agent service install     # from the folder with pcn and pcn-agent
-pcn-agent join CODE
-```
-
-The first command copies the programs to `/usr/local/bin` (Homebrew's stay where they are), adds the
-LaunchAgent `pcn.agent` and the pf anchor `com.apple/pcn`, kept loaded by the LaunchDaemon
-`pcn.isolation`. The anchor blocks the job networks from every private address and from the Mac itself.
-`--dry-run` shows what it would do, `pcn-agent service uninstall` takes it back.
+Every job runs in its own small virtual machine.
 
 The Mac app (a window, a settings window and a menu bar icon) is built on the Mac with Xcode:
 `apps/macos/build.sh --install` builds the app, replaces the copy in `/Applications` and opens it ([apps/macos/README.md](../apps/macos/README.md)). It reports to the agent

@@ -194,14 +194,14 @@ export function tidyLog(text, limit) {
   return text.slice(line >= 0 && line + 1 < text.length ? line + 1 : text.length - limit);
 }
 
-// What a new device is for, with its roles and the program that joins. Home Assistant asks for the code
-// itself.
+// What a new device is for, with its roles. Home Assistant asks for the code itself, the others are set up
+// with a command.
 export const purposes = {
-  both: {roles: ['agent', 'client'], program: 'pcn-agent', manages: true},
-  run: {roles: ['agent'], program: 'pcn-agent'},
-  runApp: {roles: ['agent', 'operator'], program: 'pcn-agent'},
-  send: {roles: ['client'], program: 'pcn', manages: true},
-  homeAssistant: {roles: ['observer']},
+  both: {roles: ['agent', 'client'], manages: true},
+  run: {roles: ['agent']},
+  runApp: {roles: ['agent', 'operator']},
+  send: {roles: ['client'], manages: true},
+  homeAssistant: {roles: ['observer'], asks: true},
 };
 
 // The six digits in what somebody typed, or null while it is no number yet.

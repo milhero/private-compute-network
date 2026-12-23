@@ -41,8 +41,8 @@ public final class DeviceInvitation: Identifiable {
     /// What to run on the new device, or the code alone where a program asks for it.
     public var command: String? {
         guard case .code(let invitation) = step, let code = invitation.code else { return nil }
-        guard let program = purpose.program else { return code }
-        return "\(program) join \(code)" + (address.map { " --hub \($0)" } ?? "")
+        guard purpose != .homeAssistant else { return code }
+        return "pcn setup \(code)" + (address.map { " --hub \($0)" } ?? "")
     }
 
     /// The hub's address when a new device does not find it alone.

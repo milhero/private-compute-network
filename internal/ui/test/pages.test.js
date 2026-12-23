@@ -83,7 +83,7 @@ test('invite a device and take it back', async () => {
   click(t('AddDevice'));
   await loaded(t('Nav_Projects'), () => buttons(t('Invite_Next')).length > 0);
   click(t('Invite_Next'));
-  await loaded(t('Nav_Projects'), () => /pcn-agent join [A-Z0-9-]{19} --hub https:\/\/127/.test(text()));
+  await loaded(t('Nav_Projects'), () => /pcn setup [A-Z0-9-]{19} --hub https:\/\/127/.test(text()));
   click(t('Cancel'));
   await loaded(t('Nav_Projects'), () => !root.querySelector('code'));
 });

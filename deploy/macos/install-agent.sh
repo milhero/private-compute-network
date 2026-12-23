@@ -132,9 +132,6 @@ conf="${PCN_HOME:-$HOME/Library/Application Support/Private Compute Network}/con
 if [[ -f "$conf" ]]; then
 	echo "agent (re)started; check with: pcn-agent check"
 else
-	cat <<NEXT
-This Mac is in no network yet. Make a code with: pcn invite (pcn-hub invite for the first device)
-Then here: pcn-agent join CODE
-NEXT
+	echo "the agent starts to work once this Mac has joined a network"
 fi
 echo "== done"

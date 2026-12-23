@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -76,6 +77,13 @@ func enrollCmd() *cobra.Command {
 			if err := d.prepare(cmd.Context(), os.Stdout, p); err != nil {
 				return err
 			}
+			if code == "-" {
+				// Anybody on this device can read the arguments of a program.
+				if code, err = bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+					return err
+				}
+				code = strings.TrimSpace(code)
+			}
 			e := prompt.Enrollment{Hub: hub, Name: name, Code: code, CA: ca}
 			if err := e.Complete(cmd.Context(), prompt.Terminal(os.Stdin, os.Stderr), "pcn-agent enroll"); err != nil {
 				return err
@@ -97,7 +105,7 @@ func enrollCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&hub, "hub", "", "hub URL, e.g. https://10.86.0.1:7443")
 	cmd.Flags().StringVar(&name, "name", "", "device name")
-	cmd.Flags().StringVar(&code, "code", "", "one-time code")
+	cmd.Flags().StringVar(&code, "code", "", "one-time code, - reads it from the input")
 	cmd.Flags().StringVar(&ca, "ca", "", "hub CA fingerprint (sha256:...)")
 	d.flags(cmd)
 	return cmd
@@ -133,7 +141,7 @@ func joinCmd() *cobra.Command {
 				return err
 			}
 			id.Hub, id.Name = done.Hub, done.Name
-			return d.save(ctx, id, done.KeyPEM, done.Response)
+			return d.save(ctx, id, done.KeyPEM, done.Response.EnrollResponse)
 		},
 	}
 	j.Flags(cmd)

@@ -71,7 +71,14 @@ func HubProof(key []byte, ca string, r api.JoinRequest, nonce string) string {
 func Equal(a, b string) bool { return hmac.Equal([]byte(a), []byte(b)) }
 
 func proof(key []byte, from, ca string, r api.JoinRequest, hubNonce string) string {
-	return hex.EncodeToString(mac(key, from, ca, r.ID, r.Name, r.System, strconv.FormatBool(r.Agent), r.CSRPEM, r.Commitment, r.Nonce, hubNonce))
+	parts := []string{from, ca, r.ID, r.Name, r.System, strconv.FormatBool(r.Agent), r.CSRPEM, r.Commitment, r.Nonce, hubNonce}
+	if r.Look {
+		parts = append(parts, "look")
+	}
+	if r.Split {
+		parts = append(parts, "split")
+	}
+	return hex.EncodeToString(mac(key, parts...))
 }
 
 // Number is what the new device shows and somebody types where the invitation was made. It belongs to

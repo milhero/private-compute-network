@@ -25,20 +25,10 @@ var (
 
 // Join answers an invitation at hub and waits until somebody has confirmed it. show gets the number
 // to type where the invitation was made, once the hub has proved that it knows the code.
-func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, show func(number string, roles []api.Role)) (api.EnrollResponse, error) {
-	ca, err := firstContact(ctx, hub)
+func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, show func(number string, roles []api.Role)) (api.JoinResponse, error) {
+	c, ca, err := stranger(ctx, hub)
 	if err != nil {
-		return api.EnrollResponse{}, err
-	}
-	// Whoever it was: from now on only the same one. If that is not the hub that made the invitation,
-	// the proofs do not fit, because they contain the CA.
-	cfg, err := pki.EnrollTLS(ca)
-	if err != nil {
-		return api.EnrollResponse{}, err
-	}
-	c, err := newClient(hub, cfg)
-	if err != nil {
-		return api.EnrollResponse{}, err
+		return api.JoinResponse{}, err
 	}
 	key, nonce := code.Key(), join.NewNonce()
 	req.ID, req.Commitment, req.Nonce = code.ID(), join.Commitment(nonce), ""
@@ -51,31 +41,64 @@ func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, 
 		case err != nil && shown && ctx.Err() == nil && IsUnreachable(err):
 			// The hub or the network is away for a moment.
 		case err != nil:
-			return api.EnrollResponse{}, err
+			return api.JoinResponse{}, err
 		case !join.Equal(resp.Proof, join.HubProof(key, ca, req, resp.Nonce)), !join.ValidNonce(resp.Nonce), hubNonce != "" && resp.Nonce != hubNonce:
-			return api.EnrollResponse{}, ErrNotYourHub
+			return api.JoinResponse{}, ErrNotYourHub
 		case hubNonce == "":
 			// The hub's part of the number is fixed, so this device may show its own.
 			hubNonce, req.Nonce = resp.Nonce, nonce
 			req.Proof = join.DeviceProof(key, ca, req)
 			continue
 		case resp.State == api.InvitationRefused:
-			return api.EnrollResponse{}, ErrJoinRefused
+			return api.JoinResponse{}, ErrJoinRefused
 		case resp.State == api.InvitationConfirmed:
 			if fp, err := pki.Fingerprint([]byte(resp.CAPEM)); err != nil || fp != ca {
-				return api.EnrollResponse{}, ErrNotYourHub
+				return api.JoinResponse{}, ErrNotYourHub
 			}
-			return resp.EnrollResponse, nil
+			return resp, nil
 		case !shown:
 			shown = true
 			show(join.Number(key, ca, req, hubNonce), resp.Roles)
 		}
 		select {
 		case <-ctx.Done():
-			return api.EnrollResponse{}, ctx.Err()
+			return api.JoinResponse{}, ctx.Err()
 		case <-time.After(joinEvery):
 		}
 	}
+}
+
+// Look asks the hub what the invitation with this code allows, without answering it.
+func Look(ctx context.Context, hub string, code join.Code) ([]api.Role, error) {
+	c, ca, err := stranger(ctx, hub)
+	if err != nil {
+		return nil, err
+	}
+	req := api.JoinRequest{ID: code.ID(), Look: true}
+	req.Proof = join.DeviceProof(code.Key(), ca, req)
+	var resp api.JoinResponse
+	if err := c.call(ctx, http.MethodPost, "/v1/join", req, &resp); err != nil {
+		return nil, err
+	}
+	if !join.Equal(resp.Proof, join.HubProof(code.Key(), ca, req, "")) {
+		return nil, ErrNotYourHub
+	}
+	return resp.Roles, nil
+}
+
+// stranger connects to a hub of which only the address is known. Whoever answers first: from then on
+// only the same one. If that is not the hub that made the invitation, the proofs do not fit, because
+// they contain the CA.
+func stranger(ctx context.Context, hub string) (c *Client, ca string, err error) {
+	if ca, err = firstContact(ctx, hub); err != nil {
+		return nil, "", err
+	}
+	cfg, err := pki.EnrollTLS(ca)
+	if err != nil {
+		return nil, "", err
+	}
+	c, err = newClient(hub, cfg)
+	return c, ca, err
 }
 
 // firstContact returns the fingerprint of the CA that hub presents.
