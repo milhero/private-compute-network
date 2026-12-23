@@ -13,21 +13,22 @@ func TestServiceFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("has neither launchd nor systemd")
 	}
-	s, err := newService("darwin", "/Users/ann", "501", "/opt/homebrew/bin/pcn-hub", "/Users/ann/Library/Application Support/R&D/hub.yml")
+	s, err := newService("darwin", "/Users/ann", "ann", "/opt/homebrew/bin/pcn-hub", "/Users/ann/Library/Application Support/R&D/hub.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.file != "/Users/ann/Library/LaunchAgents/pcn.hub.plist" || !strings.Contains(s.content, "<string>/Users/ann/Library/Application Support/R&amp;D/hub.yml</string>") {
+	plist := s.start[0].input
+	if !strings.Contains(plist, "<string>/Users/ann/Library/Application Support/R&amp;D/hub.yml</string>") || !strings.Contains(plist, "<string>ann</string>") {
 		t.Errorf("%+v", s)
 	}
-	for d := xml.NewDecoder(strings.NewReader(s.content)); ; {
+	for d := xml.NewDecoder(strings.NewReader(plist)); ; {
 		if _, err := d.Token(); err == io.EOF {
 			break
 		} else if err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, err = newService("linux", "/home/ann", "1000", "/home/ann/my apps/pcn-hub", "/home/ann/100%/$x/hub.yml")
+	s, err = newService("linux", "/home/ann", "ann", "/home/ann/my apps/pcn-hub", "/home/ann/100%/$x/hub.yml")
 	if err != nil {
 		t.Fatal(err)
 	}

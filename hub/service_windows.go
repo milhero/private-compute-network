@@ -4,20 +4,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"os/user"
 	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
 )
-
-func accountName() (string, error) {
-	u, err := user.Current()
-	if err != nil {
-		return "", err
-	}
-	return u.Username, nil
-}
 
 // needsAdministrator reports whether Windows has to be asked before this program may add a service.
 func needsAdministrator() bool { return !windows.GetCurrentProcessToken().IsElevated() }

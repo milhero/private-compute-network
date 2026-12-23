@@ -13,7 +13,7 @@ export PATH="$bin:$PATH"
 
 restart() {
 	if [[ "$(uname)" == Darwin ]]; then
-		launchctl kickstart -k "gui/$(id -u)/pcn.hub"
+		sudo launchctl kickstart -k system/pcn.hub
 	else
 		powershell -NoProfile -Command "Stop-ScheduledTask -TaskName 'pcn hub'; Start-ScheduledTask -TaskName 'pcn hub'"
 	fi
