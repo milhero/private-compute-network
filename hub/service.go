@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -12,10 +14,12 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/milhero/private-compute-network/internal/fsutil"
+	"github.com/milhero/private-compute-network/internal/lan"
 	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
@@ -27,14 +31,9 @@ type service struct {
 	// content is what this program writes to file itself.
 	content string
 	// start and stop are the commands around that.
-	start, stop []step
+	start, stop [][]string
 	env         []string
 	logs        string
-}
-
-type step struct {
-	args  []string
-	input string
 }
 
 //go:embed service.ps1
@@ -42,39 +41,30 @@ var windowsTask string
 
 const launchdLabel = "pcn.hub"
 
-// On a Mac the hub is a daemon and not an agent of the user, because macOS lets an agent hear nothing from
-// the local network before somebody has allowed it in a dialog, and asks again after an update of a program
-// that is not signed. The shell runs as root and gets the file on its input; launchd needs a moment
-// between the end of a service and its next start.
-const (
-	launchdInstall = `cat > "$1" && chmod 644 "$1" || exit 1
-for i in 1 2 3 4 5; do launchctl bootstrap system "$1" && exit; sleep 1; done
-exit 1`
-	launchdUninstall = `launchctl bootout "system/$2" || ! launchctl print "system/$2" >/dev/null 2>&1 || exit 1
-rm -f "$1"`
-)
+// launchd needs a moment between the end of a service and its next start.
+const launchdStart = `for i in 1 2 3 4 5; do launchctl bootstrap "$1" "$2" && exit; sleep 1; done; exit 1`
 
 func newService(goos, home, account, exe, config string) (service, error) {
 	log := strings.TrimSuffix(config, ".yml") + ".log"
 	switch goos {
 	case "darwin":
-		file := "/Library/LaunchDaemons/" + launchdLabel + ".plist"
+		file, domain := filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist"), "gui/"+account
 		return service{
-			file:  file,
-			start: []step{{[]string{"sudo", "sh", "-c", launchdInstall, "sh", file}, launchdPlist(account, home, exe, config, log)}},
-			stop:  []step{{[]string{"sudo", "sh", "-c", launchdUninstall, "sh", file, launchdLabel}, ""}},
+			file: file, content: launchdPlist(exe, config, log),
+			start: [][]string{{"sh", "-c", launchdStart, "sh", domain, file}},
+			stop:  [][]string{{"launchctl", "bootout", domain + "/" + launchdLabel}},
 			logs:  log,
 		}, nil
 	case "linux":
 		return service{
 			file: filepath.Join(home, ".config", "systemd", "user", "pcn-hub.service"), content: systemdUnit(exe, config),
-			start: []step{{[]string{"systemctl", "--user", "daemon-reload"}, ""}, {[]string{"systemctl", "--user", "enable", "--now", "pcn-hub.service"}, ""}},
-			stop:  []step{{[]string{"systemctl", "--user", "disable", "--now", "pcn-hub.service"}, ""}},
+			start: [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "pcn-hub.service"}},
+			stop:  [][]string{{"systemctl", "--user", "disable", "--now", "pcn-hub.service"}},
 			logs:  "journalctl --user -u pcn-hub",
 		}, nil
 	case "windows":
-		shell := func(do string) []step {
-			return []step{{[]string{"powershell", "-NoProfile", "-NonInteractive", "-Command", windowsTask + "\n" + do}, ""}}
+		shell := func(do string) [][]string {
+			return [][]string{{"powershell", "-NoProfile", "-NonInteractive", "-Command", windowsTask + "\n" + do}}
 		}
 		return service{
 			start: shell("Install-Hub"), stop: shell("Uninstall-Hub"),
@@ -85,7 +75,7 @@ func newService(goos, home, account, exe, config string) (service, error) {
 	return service{}, errors.New("not available on " + goos + "; start pcn-hub serve yourself")
 }
 
-func launchdPlist(account, home, exe, config, log string) string {
+func launchdPlist(exe, config, log string) string {
 	esc := func(s string) string {
 		var b strings.Builder
 		_ = xml.EscapeText(&b, []byte(s))
@@ -97,13 +87,6 @@ func launchdPlist(account, home, exe, config, log string) string {
 <dict>
 	<key>Label</key>
 	<string>` + launchdLabel + `</string>
-	<key>UserName</key>
-	<string>` + esc(account) + `</string>
-	<key>EnvironmentVariables</key>
-	<dict>
-		<key>HOME</key>
-		<string>` + esc(home) + `</string>
-	</dict>
 	<key>ProgramArguments</key>
 	<array>
 		<string>` + esc(exe) + `</string>
@@ -145,7 +128,35 @@ WantedBy=default.target
 `
 }
 
-func serviceCmd(configPath *string) *cobra.Command {
+// checkFindable looks for the hub the way the other computers do and says what to do when it does not answer.
+// macOS keeps the local network from a program until its user has allowed it, and tells the program nothing.
+func checkFindable(ctx context.Context, name string, person bool) {
+	answers := func() bool {
+		ctx, stop := context.WithTimeout(ctx, 3*time.Second)
+		defer stop()
+		found := false
+		_ = lan.Lookup(ctx, name, func(netip.Addr) { found = true; stop() })
+		return found
+	}
+	if answers() || answers() {
+		return
+	}
+	if runtime.GOOS != "darwin" {
+		fmt.Println("The hub does not answer to its name on this network. Your other computers need its address then: --hub https://ADDRESS:7443")
+		return
+	}
+	fmt.Println("macOS asks whether pcn-hub may find devices on your local network. Allow it, or your other computers do not find the hub.")
+	for start := time.Now(); person && time.Since(start) < 2*time.Minute && ctx.Err() == nil; {
+		if answers() {
+			fmt.Println("Your other computers can find the hub now.")
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	fmt.Println("The hub is not found yet. Look for pcn-hub in System Settings, Privacy & Security, Local Network. Until then the other computers need its address: --hub https://ADDRESS:7443")
+}
+
+func serviceCmd(configPath *string, person bool) *cobra.Command {
 	var account string
 	mine := func() (service, error) {
 		if filepath.Dir(*configPath) == paths.SystemConfig {
@@ -172,15 +183,18 @@ func serviceCmd(configPath *string) *cobra.Command {
 				return service{}, err
 			}
 			account = u.Username
+			if runtime.GOOS == "darwin" {
+				account = u.Uid
+			}
 		}
 		return newService(runtime.GOOS, home, account, exe, config)
 	}
-	run := func(s service, cmds []step) error {
+	run := func(s service, cmds [][]string) error {
 		for _, c := range cmds {
-			cmd := exec.Command(c.args[0], c.args[1:]...)
-			cmd.Env, cmd.Stdin = append(os.Environ(), s.env...), strings.NewReader(c.input)
+			cmd := exec.Command(c[0], c[1:]...)
+			cmd.Env = append(os.Environ(), s.env...)
 			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf("%s: %w: %s", c.args[0], err, strings.TrimSpace(string(out)))
+				return fmt.Errorf("%s: %w: %s", c[0], err, strings.TrimSpace(string(out)))
 			}
 		}
 		return nil
@@ -196,9 +210,6 @@ func serviceCmd(configPath *string) *cobra.Command {
 		if needsAdministrator() {
 			fmt.Println("Windows asks whether pcn-hub may make changes: it starts with the computer, and your other computers may reach it.")
 			return elevated("install")
-		}
-		if runtime.GOOS == "darwin" {
-			fmt.Println("Your password is needed once: the hub starts with the computer, in your account.")
 		}
 		_ = run(s, s.stop) // an earlier version may still run
 		if s.content != "" {
@@ -226,28 +237,44 @@ func serviceCmd(configPath *string) *cobra.Command {
 		}
 		return os.Remove(s.file)
 	}
-	cmd := &cobra.Command{Use: "service", Short: "Start the hub with the computer"}
+	when := "with the computer"
+	if runtime.GOOS == "darwin" {
+		when = "when you log in"
+	}
+	cmd := &cobra.Command{Use: "service", Short: "Start the hub " + when}
 	cmd.PersistentFlags().StringVar(&account, "user", "", "the account the hub runs as")
 	_ = cmd.PersistentFlags().MarkHidden("user")
 	cmd.AddCommand(&cobra.Command{
-		Use: "install", Short: "Start the hub now and with the computer", Args: cobra.NoArgs,
+		Use: "install", Short: "Start the hub now and " + when, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := mine()
 			if err != nil {
 				return err
 			}
-			if _, err := loadConfig(*configPath); err != nil {
+			c, err := loadConfig(*configPath)
+			if err != nil {
 				return fmt.Errorf("no hub here yet, run pcn-hub init first: %w", err)
 			}
 			if err := install(s); err != nil {
 				return err
 			}
-			fmt.Printf("the hub runs now and starts with the computer\nlog: %s\n", s.logs)
+			fmt.Printf("the hub runs now and starts %s\nlog: %s\n", when, s.logs)
 			if runtime.GOOS == "linux" && exec.Command("loginctl", "enable-linger").Run() != nil {
 				fmt.Println("It ends when you log out. To let it run on: sudo loginctl enable-linger $USER")
 			}
 			for _, n := range closedNetworks() {
 				fmt.Printf("Windows treats the network %q as public, so your other computers cannot reach the hub there. If it is yours, make it a private one: Settings, Network & internet, the network's properties.\n", n)
+			}
+			if c.Discovery {
+				ca, err := os.ReadFile(c.path(filepath.Join("ca", "ca.crt")))
+				if err != nil {
+					return err
+				}
+				fp, err := pki.Fingerprint(ca)
+				if err != nil {
+					return err
+				}
+				checkFindable(cmd.Context(), lan.HubName(fp), person)
 			}
 			return nil
 		},

@@ -355,7 +355,7 @@ func main() {
 
 	grantCmd.Flags().BoolVar(&takeBack, "remove", false, "take the role away instead; that counts at once")
 
-	root.AddCommand(initCmd, serveCmd, inviteCmd(&configPath, ask), confirmCmd(&configPath, ask), codeCmd, grantCmd, revokeCmd, devicesCmd, backupCmd(&configPath), restoreCmd(&configPath, home.Data), serviceCmd(&configPath))
+	root.AddCommand(initCmd, serveCmd, inviteCmd(&configPath, ask), confirmCmd(&configPath, ask), codeCmd, grantCmd, revokeCmd, devicesCmd, backupCmd(&configPath), restoreCmd(&configPath, home.Data), serviceCmd(&configPath, ask != nil))
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if ask == nil {
 			return cmd.Help()

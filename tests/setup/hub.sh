@@ -13,7 +13,7 @@ export PATH="$bin:$PATH"
 
 restart() {
 	if [[ "$(uname)" == Darwin ]]; then
-		sudo launchctl kickstart -k system/pcn.hub
+		launchctl kickstart -k "gui/$(id -u)/pcn.hub"
 	else
 		powershell -NoProfile -Command "Stop-ScheduledTask -TaskName 'pcn hub'; Start-ScheduledTask -TaskName 'pcn hub'"
 	fi
@@ -30,7 +30,13 @@ hublog="$(sed -n 's/^log: //p' "$work/box.log" | tr -d '\r')"
 pcn devices
 
 step "second computer"
-let_in send laptop "$work/laptop"
+address=()
+if [[ "$(uname)" == Darwin ]]; then
+	# macOS keeps the local network from both programs until somebody clicks on Allow; see the last step.
+	grep -q "Local Network" "$work/box.log" || fail "it does not say what to allow"
+	address=(--hub https://127.0.0.1:7443)
+fi
+let_in send laptop "$work/laptop" ${address[@]+"${address[@]}"}
 PCN_HOME="$work/laptop" pcn devices
 
 step "after a restart of the hub"
@@ -44,4 +50,13 @@ PCN_HOME="$work/laptop" pcn devices && fail "the removed computer still gets ans
 pcn-hub service uninstall
 pcn devices && fail "the hub still runs"
 pcn-hub service uninstall && fail "it was removed twice"
+
+if [[ "$(uname)" == Darwin ]]; then
+	step "finding the hub, as root, which macOS allows"
+	sudo "$bin/pcn-hub" --config "$HOME/Library/Application Support/Private Compute Network/config/hub/hub.yml" serve --log "$work/root.log" &
+	sleep 3
+	sudo env PCN_HOME="$work/root" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x 2>&1 | tee "$work/found" || true
+	sudo killall pcn-hub
+	grep -q "the hub does not know this code" "$work/found" || fail "the hub was not found"
+fi
 step "done"

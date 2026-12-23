@@ -13,12 +13,12 @@ func TestServiceFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("has neither launchd nor systemd")
 	}
-	s, err := newService("darwin", "/Users/ann", "ann", "/opt/homebrew/bin/pcn-hub", "/Users/ann/Library/Application Support/R&D/hub.yml")
+	s, err := newService("darwin", "/Users/ann", "501", "/opt/homebrew/bin/pcn-hub", "/Users/ann/Library/Application Support/R&D/hub.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plist := s.start[0].input
-	if !strings.Contains(plist, "<string>/Users/ann/Library/Application Support/R&amp;D/hub.yml</string>") || !strings.Contains(plist, "<string>ann</string>") {
+	plist := s.content
+	if s.file != "/Users/ann/Library/LaunchAgents/pcn.hub.plist" || !strings.Contains(plist, "<string>/Users/ann/Library/Application Support/R&amp;D/hub.yml</string>") {
 		t.Errorf("%+v", s)
 	}
 	for d := xml.NewDecoder(strings.NewReader(plist)); ; {
