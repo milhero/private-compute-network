@@ -8,8 +8,9 @@ fail() {
 	if [[ "$(uname)" == Linux ]]; then
 		journalctl --user -u pcn-hub --no-pager -n 30 >&2 || true
 		sudo journalctl -u pcn-agent --no-pager -n 30 >&2 || true
-	elif [[ -n "${hublog:-}" ]]; then
-		tail -n 30 "$hublog" >&2 || true
+	else
+		[[ -z "${hublog:-}" ]] || tail -n 30 "$hublog" >&2 || true
+		[[ "${purpose:-}" != both ]] || inside journalctl -u pcn-agent --no-pager -n 30 >&2 || true
 	fi
 	exit 1
 }

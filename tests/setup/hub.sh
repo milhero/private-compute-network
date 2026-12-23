@@ -23,7 +23,7 @@ purpose=send
 if [[ "$(uname)" != Darwin ]]; then
 	purpose=both
 	export WSL_UTF8=1
-	inside() { MSYS_NO_PATHCONV=1 wsl --distribution pcn --user root --exec "$@"; }
+	inside() { MSYS_NO_PATHCONV=1 wsl --distribution pcn --user root --exec "$@" < /dev/null; }
 	# The hub answers on private networks only, and Windows calls a new one public.
 	powershell -NoProfile -Command "Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private"
 fi
@@ -52,7 +52,7 @@ jobs:
       ! curl -s --insecure --max-time 5 -o /dev/null https://$windows:7443
       sleep 15
 YML
-	(cd "$work/project" && git init -q && pcn run reach --wait --no-fallback) > "$work/reach.log" 2>&1 &
+	(cd "$work/project" && git init -q && pcn run reach --wait --no-fallback --queue-timeout 2m) > "$work/reach.log" 2>&1 &
 	reach=$!
 	awake=""
 	for _ in $(seq 40); do
