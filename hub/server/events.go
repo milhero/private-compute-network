@@ -52,13 +52,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_ = rc.Flush()
 	id := identity(r)
+	ctx, cancel := s.whileAllowed(r)
+	defer cancel()
 	ch, stop := s.Events.Subscribe()
 	defer stop()
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-s.stopping:
 			return

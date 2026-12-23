@@ -24,6 +24,8 @@ CREATE TABLE invitations (
     device     TEXT NOT NULL DEFAULT '',
     system     TEXT NOT NULL DEFAULT '',
     csr        TEXT NOT NULL DEFAULT '',
+    commitment TEXT NOT NULL DEFAULT '',
+    nonce      TEXT NOT NULL DEFAULT '',
     number     TEXT NOT NULL DEFAULT '',
     tries      INTEGER NOT NULL DEFAULT 0
 );
@@ -32,7 +34,7 @@ CREATE TABLE invitations (
 // maxTries is how many numbers may be typed for one invitation.
 const maxTries = 3
 
-// collectTime is how long a confirmed device has to fetch its certificate at least.
+// collectTime is how long a confirmed device has to fetch its certificate.
 const collectTime = 5 * time.Minute
 
 // Errors of invitations.
@@ -45,8 +47,8 @@ var (
 // Invitation is an invitation with what only the hub may know.
 type Invitation struct {
 	api.Invitation
-	Key            []byte
-	CSRPEM, Number string
+	Key                               []byte
+	CSRPEM, Commitment, Nonce, Number string
 }
 
 // Invite stores an invitation.
@@ -85,7 +87,8 @@ func (s *Store) Invitations() ([]api.Invitation, error) {
 }
 
 func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
-	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, number, tries
+	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries,
+		EXISTS(SELECT 1 FROM devices d WHERE d.name = device AND d.revoked = 1)
 		FROM invitations WHERE expires >= ? `+where, slices.Concat([]any{ms(s.Now())}, args)...)
 	if err != nil {
 		return nil, err
@@ -97,7 +100,8 @@ func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
 		var roles, projects, tags, state string
 		var expires int64
 		var tries int
-		if err := rows.Scan(&inv.ID, &inv.Key, &roles, &projects, &tags, &inv.CreatedBy, &expires, &state, &inv.Device, &inv.System, &inv.CSRPEM, &inv.Number, &tries); err != nil {
+		if err := rows.Scan(&inv.ID, &inv.Key, &roles, &projects, &tags, &inv.CreatedBy, &expires, &state, &inv.Device, &inv.System, &inv.CSRPEM,
+			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Replaces); err != nil {
 			return nil, err
 		}
 		inv.Roles, inv.Projects, inv.Tags = splitList[api.Role](roles), splitList[string](projects), splitList[string](tags)
@@ -107,29 +111,38 @@ func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
 	return out, rows.Err()
 }
 
-// AnswerInvitation notes the first device that knows the code. The same device may ask again; the
-// invitation is used up for any other.
-func (s *Store) AnswerInvitation(id string, r api.JoinRequest, number string) (Invitation, error) {
+// AnswerInvitation keeps an invitation for the first device that knows the code. The same device may
+// ask again; the invitation is used up for any other. nonce is the hub's part of the number.
+func (s *Store) AnswerInvitation(id string, r api.JoinRequest, nonce string) (Invitation, error) {
 	inv, err := s.Invitation(id)
 	if err != nil {
 		return inv, err
 	}
-	if inv.State == api.InvitationOpen {
+	if inv.CSRPEM == "" {
 		if err := s.nameFree(r.Name); err != nil {
 			return inv, err
 		}
-		if _, err := s.db.Exec(`UPDATE invitations SET state = ?, device = ?, system = ?, csr = ?, number = ? WHERE id = ? AND state = ?`,
-			string(api.InvitationAnswered), r.Name, r.System, r.CSRPEM, number, id, string(api.InvitationOpen)); err != nil {
+		if _, err := s.db.Exec(`UPDATE invitations SET device = ?, system = ?, csr = ?, commitment = ?, nonce = ? WHERE id = ? AND csr = ''`,
+			r.Name, r.System, r.CSRPEM, r.Commitment, nonce, id); err != nil {
 			return inv, err
 		}
 		if inv, err = s.Invitation(id); err != nil {
 			return inv, err
 		}
 	}
-	if inv.CSRPEM != r.CSRPEM {
+	if inv.CSRPEM != r.CSRPEM || inv.Commitment != r.Commitment {
 		return inv, ErrAlreadyAnswered
 	}
 	return inv, nil
+}
+
+// ShowNumber notes which number the device shows. From now on it can be confirmed.
+func (s *Store) ShowNumber(id, number string) (Invitation, error) {
+	if _, err := s.db.Exec(`UPDATE invitations SET state = ?, number = ? WHERE id = ? AND state = ?`,
+		string(api.InvitationAnswered), number, id, string(api.InvitationOpen)); err != nil {
+		return Invitation{}, err
+	}
+	return s.Invitation(id)
 }
 
 func (s *Store) nameFree(name string) error {
@@ -170,7 +183,7 @@ func (s *Store) ConfirmInvitation(id, number string) (api.Invitation, error) {
 	if err := s.Enroll(inv.Device, Grant{Roles: inv.Roles, Projects: inv.Projects, Tags: inv.Tags}); err != nil {
 		return inv.Invitation, err
 	}
-	if _, err := s.db.Exec(`UPDATE invitations SET state = ?, expires = max(expires, ?) WHERE id = ?`,
+	if _, err := s.db.Exec(`UPDATE invitations SET state = ?, expires = ? WHERE id = ?`,
 		string(api.InvitationConfirmed), ms(s.Now().Add(collectTime)), id); err != nil {
 		return inv.Invitation, err
 	}

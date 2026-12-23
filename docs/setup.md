@@ -75,13 +75,16 @@ A device joins with a code and is let in with a number:
 The number is made from the new device's key, so it fits only the device in front of you. After three
 wrong ones the invitation ends. A code is for one device and is valid for 15 minutes (`--ttl`). It is
 never sent: device and hub prove to each other that they know it, and somebody who answers in the
-hub's place learns nothing they could use. When the hub is not on the new device's network, the
+hub's place learns nothing they could use. Show it to nobody all the same: a stranger who has it could
+take the new device into a network of their own. If a device says that it is in and the other side
+still waits for it, that has happened. When the hub is not on the new device's network, the
 command contains its address (`--hub`).
 
 The first computer that sends jobs may add and remove devices from then on, others only when they are
 invited with `--admin`. `pcn remove DEVICE` ends a device's certificates at once. On the hub,
 `pcn-hub grant DEVICE admin` gives that right to a device that is already in, and
-`pcn-hub grant --remove DEVICE admin` takes it back.
+`pcn-hub grant --remove DEVICE admin` takes it back. It needs the role `client`: whoever lets devices
+in could also let one in that may do everything.
 
 On a Mac one invitation covers running and sending jobs. On Linux and Windows the agent has an
 identity of its own, so such a computer is invited twice, for example as `pc` and `pc-cli`.

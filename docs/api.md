@@ -1,6 +1,6 @@
 # API v1
 
-HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` and `POST /v1/join` requires a client certificate issued by the hub CA. Roles (`agent`, `client`, `observer`, `operator`, `submit`, `admin`) count when both the certificate and the hub's device list have them: a role taken away ends at once, a new one comes with the next renewal. Errors return a non-2xx status with `APIError {code, message, fields}`; `fields` names what is wrong with each field of a request, by its path such as `limits.cpus`.
+HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` and `POST /v1/join` requires a client certificate issued by the hub CA. Roles (`agent`, `client`, `observer`, `operator`, `submit`, `admin`) count when both the certificate and the hub's device list have them: a role taken away ends at once, open streams included, and a new one comes with the next renewal. Errors return a non-2xx status with `APIError {code, message, fields}`; `fields` names what is wrong with each field of a request, by its path such as `limits.cpus`.
 
 Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), times are RFC 3339.
 
@@ -32,9 +32,13 @@ key over that fingerprint and its request. The hub checks it against its own CA 
 own `proof`. A server in between has another CA, so neither side accepts the other through it. Details
 are in [`internal/join`](../internal/join/join.go).
 
-The number is another HMAC over the CA and the device's CSR. The device repeats the same request every
-two seconds; once somebody has confirmed the number, the answer has `state` `confirmed` and carries
-the certificate as in `EnrollResponse`. The first device that proves the code takes the invitation.
+The number protects against somebody who has seen the code. It is another HMAC, over the CA, the
+device's CSR and a random `nonce` from each side. The device first sends only a `commitment` to its
+nonce, the hub answers with its own, and then the device reveals: neither side can try keys or nonces
+until a certain number comes out. From then on the device repeats its request every two seconds. Once
+somebody has confirmed the number, the answer has `state` `confirmed` and carries the certificate as
+in `EnrollResponse`, for five minutes or until the device is removed. The first device that proves the
+code takes the invitation.
 `409` with `name_taken` or `wrong_program` (an invitation to run jobs answered by `pcn`, or the
 reverse) leaves it open.
 

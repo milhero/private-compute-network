@@ -44,8 +44,9 @@ func CheckGrant(roles []api.Role, projects, tags []string) error {
 		return errors.New("--projects limits a device, but the client role may do everything; use submit")
 	case has(api.RoleOperator) && limited:
 		return errors.New("--projects limits a device, but the operator role sees every job")
-	case has(api.RoleAdmin) && !has(api.RoleClient) && !has(api.RoleOperator):
-		return errors.New("the admin role is for your own computers; it goes with client or operator")
+	case has(api.RoleAdmin) && !has(api.RoleClient):
+		// It can let in a device that may do everything, so it is no smaller right than that.
+		return errors.New("the admin role is for your own computers and needs the client role")
 	}
 	return nil
 }
@@ -182,8 +183,12 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// From here on the device knows the code. Mistakes it can correct leave the invitation open.
-	if !api.ValidDeviceName(req.Name) || len(req.System) > 64 {
-		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes")
+	if !api.ValidDeviceName(req.Name) || !api.ValidSystem(req.System) {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "device name must be lowercase letters, digits and dashes, and the system a plain name")
+		return
+	}
+	if req.Commitment == "" || req.Nonce != "" && join.Commitment(req.Nonce) != req.Commitment {
+		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "the nonce is not the one the device committed to")
 		return
 	}
 	if _, err := pki.CheckCSR([]byte(req.CSRPEM), req.Name); err != nil {
@@ -198,17 +203,20 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, api.ErrCodeWrongProgram, msg)
 		return
 	}
-	fresh := inv.State == api.InvitationOpen
-	if inv, err = s.Store.AnswerInvitation(inv.ID, req, join.Number(inv.Key, ca, req.CSRPEM)); err != nil {
+	if inv, err = s.Store.AnswerInvitation(inv.ID, req, join.NewNonce()); err != nil {
 		s.invitationError(w, err)
 		return
 	}
-	if fresh {
+	if inv.State == api.InvitationOpen && req.Nonce != "" {
+		if inv, err = s.Store.ShowNumber(inv.ID, join.Number(inv.Key, ca, req, inv.Nonce)); err != nil {
+			s.invitationError(w, err)
+			return
+		}
 		_ = s.Store.Audit(req.Name, "join", req.Name, r.RemoteAddr)
 	}
-	resp := api.JoinResponse{State: inv.State, Proof: join.HubProof(inv.Key, ca, req)}
+	resp := api.JoinResponse{State: inv.State, Nonce: inv.Nonce, Proof: join.HubProof(inv.Key, ca, req, inv.Nonce)}
 	resp.Roles = inv.Roles
-	if inv.State == api.InvitationConfirmed {
+	if inv.State == api.InvitationConfirmed && req.Nonce != "" {
 		if resp.EnrollResponse, err = s.sign(inv.Device, inv.Roles, req.CSRPEM); err != nil {
 			s.storeError(w, err)
 			return

@@ -39,6 +39,8 @@ type Server struct {
 	Log     *slog.Logger
 	// LeasePoll can be shortened in tests.
 	LeasePoll time.Duration
+	// Recheck is how often an open stream looks whether its device may still have it.
+	Recheck time.Duration
 
 	enrollLimit *rateLimiter
 	signers     signerCache
@@ -48,7 +50,7 @@ type Server struct {
 
 // New wires a server; it also becomes the scheduler's notifier.
 func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server {
-	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Load: loadhist.New(time.Hour), Log: log, LeasePoll: LeasePoll, enrollLimit: newRateLimiter(20, time.Minute), stopping: make(chan struct{})}
+	s := &Server{Store: st, Blobs: bl, CA: ca, Events: NewBroker(), Load: loadhist.New(time.Hour), Log: log, LeasePoll: LeasePoll, Recheck: 5 * time.Second, enrollLimit: newRateLimiter(20, time.Minute), stopping: make(chan struct{})}
 	s.Waker = &wol.Waker{Store: st}
 	s.Sched = sched.New(st, s, log)
 	s.Sched.BlobSize = bl.Size

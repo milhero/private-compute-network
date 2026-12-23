@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
 
@@ -26,6 +28,31 @@ type ctxKey struct{}
 func identity(r *http.Request) Identity {
 	id, _ := r.Context().Value(ctxKey{}).(Identity)
 	return id
+}
+
+// whileAllowed is the request's context for answers that stay open. It ends when the device is removed
+// or loses one of its roles; a device that is still in connects again.
+func (s *Server) whileAllowed(r *http.Request) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(r.Context())
+	id := identity(r)
+	go func() {
+		t := time.NewTicker(s.Recheck)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			stored, err := s.Store.CertRoles(id.Serial)
+			lost := slices.ContainsFunc(id.Roles, func(role api.Role) bool { return !slices.Contains(stored, role) })
+			if errors.Is(err, store.ErrNotFound) || err == nil && lost {
+				cancel()
+				return
+			}
+		}
+	}()
+	return ctx, cancel
 }
 
 // auth requires a verified, non-revoked client certificate with one of the allowed roles.

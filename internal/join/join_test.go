@@ -26,7 +26,7 @@ func TestCodeAsTyped(t *testing.T) {
 
 func TestProofCoversEverything(t *testing.T) {
 	key := New().Key()
-	r := api.JoinRequest{ID: "i", Name: "air", System: "macOS", CSRPEM: "csr"}
+	r := api.JoinRequest{ID: "i", Name: "air", System: "macOS", CSRPEM: "csr", Commitment: "c", Nonce: "n"}
 	seen := map[string]string{}
 	add := func(what, p string) {
 		if other, ok := seen[p]; ok {
@@ -35,20 +35,43 @@ func TestProofCoversEverything(t *testing.T) {
 		seen[p] = what
 	}
 	add("device", DeviceProof(key, "ca", r))
-	add("hub", HubProof(key, "ca", r))
+	add("hub", HubProof(key, "ca", r, "h"))
+	add("another hub nonce", HubProof(key, "ca", r, "g"))
 	add("another ca", DeviceProof(key, "cb", r))
 	add("another key", DeviceProof(New().Key(), "ca", r))
 	for what, change := range map[string]func(*api.JoinRequest){
 		"id": func(r *api.JoinRequest) { r.ID = "j" }, "name": func(r *api.JoinRequest) { r.Name = "airm"; r.System = "acOS" },
 		"system": func(r *api.JoinRequest) { r.System = "Linux" }, "agent": func(r *api.JoinRequest) { r.Agent = true },
-		"csr": func(r *api.JoinRequest) { r.CSRPEM = "other" },
+		"csr": func(r *api.JoinRequest) { r.CSRPEM = "other" }, "commitment": func(r *api.JoinRequest) { r.Commitment = "d" },
+		"nonce": func(r *api.JoinRequest) { r.Nonce = "m" },
 	} {
 		o := r
 		change(&o)
 		add(what, DeviceProof(key, "ca", o))
 	}
-	if n := Number(key, "ca", "csr"); len(n) != 6 || n == Number(key, "ca", "other") && n == Number(key, "cb", "csr") {
-		t.Error(n)
+}
+
+func TestNumberBelongsToBothSides(t *testing.T) {
+	key := New().Key()
+	r := api.JoinRequest{CSRPEM: "csr", Nonce: "n"}
+	csr, nonce := r, r
+	csr.CSRPEM, nonce.Nonce = "other", "m"
+	n := Number(key, "ca", r, "h")
+	if len(n) != 6 || n != Number(key, "ca", r, "h") {
+		t.Fatal(n)
+	}
+	// One of these may be the same by chance, not two.
+	same := 0
+	for _, other := range []string{Number(key, "cb", r, "h"), Number(key, "ca", csr, "h"), Number(key, "ca", nonce, "h"), Number(key, "ca", r, "g")} {
+		if other == n {
+			same++
+		}
+	}
+	if same > 1 {
+		t.Errorf("%d of 4 changes leave the number as it is", same)
+	}
+	if a := NewNonce(); a == NewNonce() || Commitment(a) == Commitment(NewNonce()) || Commitment(a) != Commitment(a) {
+		t.Error("nonces")
 	}
 }
 

@@ -90,7 +90,13 @@ func TestHubConfirms(t *testing.T) {
 	if _, err := join.Parse(inv.Code); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AnswerInvitation(inv.ID, api.JoinRequest{Name: "air", CSRPEM: "csr"}, "123456"); err != nil {
+	if _, err := st.AnswerInvitation(inv.ID, api.JoinRequest{Name: "air", CSRPEM: "csr"}, "nonce"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Confirm(ctx, "123456", ""); err == nil || !strings.Contains(err.Error(), "no device waits") {
+		t.Fatalf("confirmed before the device had a number: %v", err)
+	}
+	if _, err := st.ShowNumber(inv.ID, "123456"); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Confirm(ctx, "654321", ""); err == nil || !strings.Contains(err.Error(), "2 tries left") {
@@ -107,5 +113,14 @@ func TestHubConfirms(t *testing.T) {
 	}
 	if err := takeRole(st, "air", api.RoleClient); err == nil {
 		t.Fatal("took the last role")
+	}
+	if err := st.GrantRole("air", api.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if err := takeRole(st, "air", api.RoleClient); err == nil || !strings.Contains(err.Error(), "admin away first") {
+		t.Fatalf("left an admin without client: %v", err)
+	}
+	if err := takeRole(st, "air", api.RoleAdmin); err != nil {
+		t.Fatal(err)
 	}
 }

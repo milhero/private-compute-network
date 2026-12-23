@@ -183,6 +183,9 @@ func takeRole(st *store.Store, name string, role api.Role) error {
 	if !slices.Contains(have, role) {
 		return fmt.Errorf("%s does not have the role %s", name, role)
 	}
+	if left := slices.DeleteFunc(slices.Clone(have), func(r api.Role) bool { return r == role }); role == api.RoleClient && slices.Contains(left, api.RoleAdmin) {
+		return errors.New("the admin role needs the client role; take admin away first")
+	}
 	if err := st.RemoveRole(name, role); err != nil {
 		return err
 	}

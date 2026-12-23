@@ -54,22 +54,43 @@ func (c Code) ID() string { return hex.EncodeToString(mac([]byte(c), "id")[:16])
 func (c Code) Key() []byte { return mac([]byte(c), "key") }
 
 // DeviceProof shows the hub that the device knows the code and saw the CA with that fingerprint.
-func DeviceProof(key []byte, ca string, r api.JoinRequest) string { return proof(key, "device", ca, r) }
+func DeviceProof(key []byte, ca string, r api.JoinRequest) string {
+	return proof(key, "device", ca, r, "")
+}
 
-// HubProof shows the device that r reached a hub that knows the code and has that CA.
-func HubProof(key []byte, ca string, r api.JoinRequest) string { return proof(key, "hub", ca, r) }
+// HubProof shows the device that r reached a hub that knows the code and has that CA, and that nonce is
+// the hub's.
+func HubProof(key []byte, ca string, r api.JoinRequest, nonce string) string {
+	return proof(key, "hub", ca, r, nonce)
+}
 
 // Equal compares two proofs.
 func Equal(a, b string) bool { return hmac.Equal([]byte(a), []byte(b)) }
 
-func proof(key []byte, from, ca string, r api.JoinRequest) string {
-	return hex.EncodeToString(mac(key, from, ca, r.ID, r.Name, r.System, strconv.FormatBool(r.Agent), r.CSRPEM))
+func proof(key []byte, from, ca string, r api.JoinRequest, hubNonce string) string {
+	return hex.EncodeToString(mac(key, from, ca, r.ID, r.Name, r.System, strconv.FormatBool(r.Agent), r.CSRPEM, r.Commitment, r.Nonce, hubNonce))
 }
 
 // Number is what the new device shows and somebody types where the invitation was made. It belongs to
-// the key of the device, so another one that got hold of the code shows another number.
-func Number(key []byte, ca, csrPEM string) string {
-	return fmt.Sprintf("%06d", binary.BigEndian.Uint64(mac(key, "number", ca, csrPEM))%1_000_000)
+// the key of the device and the CA of the hub, so whoever got hold of the code and answers for one of
+// them causes another number.
+//
+// Six digits are few enough to try keys until one fits. So neither side can know the number while it
+// can still choose: the device commits to its nonce, then the hub sends one, then the device reveals.
+func Number(key []byte, ca string, r api.JoinRequest, hubNonce string) string {
+	return fmt.Sprintf("%06d", binary.BigEndian.Uint64(mac(key, "number", ca, r.CSRPEM, r.Nonce, hubNonce))%1_000_000)
+}
+
+// NewNonce returns a fresh random value for one side of the number.
+func NewNonce() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Commitment fixes a nonce without showing it.
+func Commitment(nonce string) string {
+	return hex.EncodeToString(mac([]byte(nonce), "commitment"))
 }
 
 // mac authenticates the parts; their lengths keep them apart.

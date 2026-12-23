@@ -96,7 +96,7 @@ func (s *Store) Enroll(name string, g Grant) error {
 		name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), joinList(g.Tags), ms(s.Now())); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name); err != nil {
+	if err := endIdentity(tx, name); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -235,14 +235,31 @@ func (s *Store) CertRoles(serial string) ([]api.Role, error) {
 
 // Revoke disables a device and all its certificates.
 func (s *Store) Revoke(name string) error {
-	res, err := s.db.Exec(`UPDATE devices SET revoked = 1 WHERE name = ? AND revoked = 0`, name)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE devices SET revoked = 1 WHERE name = ? AND revoked = 0`, name)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	_, err = s.db.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name)
+	if err := endIdentity(tx, name); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// endIdentity revokes the certificates issued to a name, and the invitation it came in with: that one
+// would hand out another certificate.
+func endIdentity(tx *sql.Tx, name string) error {
+	if _, err := tx.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM invitations WHERE device = ? AND state = ?`, name, string(api.InvitationConfirmed))
 	return err
 }
 

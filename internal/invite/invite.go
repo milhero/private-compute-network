@@ -79,7 +79,7 @@ func (u *Purpose) Ask(ctx context.Context, p prompt.Prompter) error {
 	if u.For == runApp {
 		u.For, u.App = Run, true
 	}
-	if err != nil || u.Admin || len(u.Projects) > 0 || u.For == Run {
+	if err != nil || u.Admin || len(u.Projects) > 0 || u.For == Run { // only a computer of yours may manage devices
 		return err
 	}
 	v, err := p.Choose(ctx, "May it manage devices too, that is add and remove them?", []prompt.Option{{Value: "no", Label: "No"}, {Value: "yes", Label: "Yes"}})
@@ -175,6 +175,9 @@ func (d Desk) wait(ctx context.Context, id string) error {
 // ask reads numbers until one is right or none may follow.
 func (d Desk) ask(ctx context.Context, inv api.Invitation) error {
 	fmt.Fprintf(d.Out, "\n%s (%s) wants to join and shows a number.\n", inv.Device, inv.System)
+	if inv.Replaces {
+		fmt.Fprintf(d.Out, "A removed device was called %s, too. The new one takes over its jobs and history.\n", inv.Device)
+	}
 	for {
 		number, err := d.Prompt.Ask(ctx, prompt.Question{Label: "Number on " + inv.Device, Hint: "6 digits", Check: checkNumber})
 		if err != nil {

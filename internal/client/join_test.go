@@ -263,6 +263,117 @@ func TestImpostorCannotPassAnInvitationOn(t *testing.T) {
 	}
 }
 
+// answer speaks to the hub as a device that knows the code, without the client's care.
+func answer(t *testing.T, h *testhub.Hub, code string, change func(*api.JoinRequest)) (int, api.JoinResponse) {
+	t.Helper()
+	parsed, err := join.Parse(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, csr, err := pki.NewKeyAndCSR("air")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := api.JoinRequest{ID: parsed.ID(), Name: "air", System: "macOS", CSRPEM: string(csr), Commitment: join.Commitment("n")}
+	change(&r)
+	r.Proof = join.DeviceProof(parsed.Key(), h.Fingerprint, r)
+	cfg, err := pki.EnrollTLS(h.Fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(r)
+	resp, err := (&http.Client{Transport: &http.Transport{TLSClientConfig: cfg}}).Post(h.URL+"/v1/join", "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out api.JoinResponse
+	json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// Whoever knows the code could try keys until the number fits, if it were known before the key is fixed.
+func TestDeviceCannotChooseItsNumber(t *testing.T) {
+	h := testhub.New(t)
+	mac := admin(t, h)
+	inv := invite(t, mac, api.RoleClient)
+	var csr string
+	code, first := answer(t, h, inv.Code, func(r *api.JoinRequest) { csr = r.CSRPEM })
+	if code != http.StatusOK || first.State != api.InvitationOpen || first.Nonce == "" {
+		t.Fatalf("%d %+v", code, first)
+	}
+	for what, change := range map[string]func(*api.JoinRequest){
+		"another nonce":      func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, "m" },
+		"another commitment": func(r *api.JoinRequest) { r.CSRPEM, r.Nonce, r.Commitment = csr, "m", join.Commitment("m") },
+		"another key":        func(r *api.JoinRequest) { r.Nonce = "n" },
+		"no commitment":      func(r *api.JoinRequest) { r.CSRPEM, r.Commitment = csr, "" },
+		"a terminal code":    func(r *api.JoinRequest) { r.CSRPEM, r.System = csr, "macOS\x1b[2J" },
+	} {
+		if code, _ := answer(t, h, inv.Code, change); code < 400 {
+			t.Errorf("%s: accepted", what)
+		}
+	}
+	code, second := answer(t, h, inv.Code, func(r *api.JoinRequest) { r.CSRPEM, r.Nonce = csr, "n" })
+	if code != http.StatusOK || second.State != api.InvitationAnswered || second.Nonce != first.Nonce {
+		t.Fatalf("%d %+v", code, second)
+	}
+}
+
+// A removed device still has the code and its key. Neither may bring it back, not even when another
+// one gets its name.
+func TestRemovedDeviceGetsNoNewCertificate(t *testing.T) {
+	ctx := context.Background()
+	h := testhub.New(t)
+	mac := admin(t, h)
+	inv := invite(t, mac, api.RoleClient)
+	air := startJoin(t, h.URL, inv.Code, "air", false)
+	if _, err := mac.ConfirmInvitation(ctx, inv.ID, air.shown(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := air.end(t); err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.New(saved(t, air, "air", h.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An open connection ends as well, not only new requests.
+	events, err := c.Do(ctx, http.MethodGet, "/v1/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Body.Close()
+	if err := mac.RemoveDevice(ctx, "air"); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { io.Copy(io.Discard, events.Body); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still gets events after it was removed")
+	}
+	if _, err := mac.Invitation(ctx, inv.ID); !client.IsCode(err, api.ErrCodeNotFound) {
+		t.Fatalf("the invitation is still there: %v", err)
+	}
+
+	again := invite(t, mac, api.RoleClient)
+	next := startJoin(t, h.URL, again.Code, "air", false)
+	number := next.shown(t)
+	if seen, err := mac.Invitation(ctx, again.ID); err != nil || !seen.Replaces {
+		t.Fatalf("nobody is told that the name was used before: %+v %v", seen, err)
+	}
+	if _, err := mac.ConfirmInvitation(ctx, again.ID, number); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.end(t); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Devices(ctx); !client.IsCode(err, api.ErrCodeUnauthorized) {
+		t.Fatalf("the removed device is back: %v", err)
+	}
+}
+
 // The hub's own list decides, not a certificate from before.
 func TestRemovedRoleEndsAtOnce(t *testing.T) {
 	ctx := context.Background()

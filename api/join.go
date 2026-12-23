@@ -10,6 +10,12 @@ var deviceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 // ValidDeviceName reports whether a device may have the name.
 func ValidDeviceName(n string) bool { return deviceName.MatchString(n) }
 
+var systemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$`)
+
+// ValidSystem reports whether s can be the name of an operating system. It is shown in terminals, so
+// it must not contain anything that controls them.
+func ValidSystem(s string) bool { return systemName.MatchString(s) }
+
 // InvitationState is how far a new device has come.
 type InvitationState string
 
@@ -44,8 +50,11 @@ type Invitation struct {
 	Projects []string `json:"projects,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	// Device and System are what the device that answered says about itself.
-	Device    string    `json:"device,omitempty"`
-	System    string    `json:"system,omitempty"`
+	Device string `json:"device,omitempty"`
+	System string `json:"system,omitempty"`
+	// Replaces is set when a device of that name was in the network before and has been removed. The
+	// new one takes its place, its jobs and history included.
+	Replaces  bool      `json:"replaces,omitempty"`
 	TriesLeft int       `json:"tries_left"`
 	CreatedBy string    `json:"created_by"`
 	Expires   time.Time `json:"expires"`
@@ -56,7 +65,8 @@ type ConfirmRequest struct {
 	Number string `json:"number"`
 }
 
-// JoinRequest answers an invitation. A device repeats it until it is let in.
+// JoinRequest answers an invitation. A device sends it a first time with Commitment alone, then with
+// Nonce, and repeats it until it is let in.
 type JoinRequest struct {
 	// ID stands for the code, which is never sent.
 	ID     string `json:"id"`
@@ -65,6 +75,9 @@ type JoinRequest struct {
 	// Agent is set by pcn-agent, the program that runs jobs.
 	Agent  bool   `json:"agent"`
 	CSRPEM string `json:"csr_pem"`
+	// Commitment fixes the device's Nonce before the hub has sent its own.
+	Commitment string `json:"commitment"`
+	Nonce      string `json:"nonce,omitempty"`
 	// Proof shows that the device knows the code and which CA it was shown.
 	Proof string `json:"proof"`
 }
@@ -72,6 +85,8 @@ type JoinRequest struct {
 // JoinResponse says how far the device has come. The certificate comes once it is confirmed.
 type JoinResponse struct {
 	State InvitationState `json:"state"`
+	// Nonce is the hub's part of the number, the same in every answer.
+	Nonce string `json:"nonce"`
 	// Proof shows that the hub knows the code.
 	Proof string `json:"proof"`
 	EnrollResponse

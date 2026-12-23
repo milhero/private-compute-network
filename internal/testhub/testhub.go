@@ -53,6 +53,7 @@ func New(t testing.TB) *Hub {
 	}
 	h.Server = server.New(st, bl, ca, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	h.Server.LeasePoll = time.Second
+	h.Server.Recheck = 100 * time.Millisecond
 	certPEM, keyPEM, err := ca.IssueServer([]string{"127.0.0.1"}, pki.ServerValidity)
 	if err != nil {
 		t.Fatal(err)

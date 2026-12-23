@@ -41,10 +41,10 @@ func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, 
 	if err != nil {
 		return api.EnrollResponse{}, err
 	}
-	key := code.Key()
-	req.ID = code.ID()
+	key, nonce := code.Key(), join.NewNonce()
+	req.ID, req.Commitment, req.Nonce = code.ID(), join.Commitment(nonce), ""
 	req.Proof = join.DeviceProof(key, ca, req)
-	shown := false
+	hubNonce, shown := "", false
 	for {
 		var resp api.JoinResponse
 		err := c.call(ctx, http.MethodPost, "/v1/join", req, &resp)
@@ -53,8 +53,13 @@ func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, 
 			// The hub or the network is away for a moment.
 		case err != nil:
 			return api.EnrollResponse{}, err
-		case !join.Equal(resp.Proof, join.HubProof(key, ca, req)):
+		case !join.Equal(resp.Proof, join.HubProof(key, ca, req, resp.Nonce)), resp.Nonce == "", hubNonce != "" && resp.Nonce != hubNonce:
 			return api.EnrollResponse{}, ErrNotYourHub
+		case hubNonce == "":
+			// The hub's part of the number is fixed, so this device may show its own.
+			hubNonce, req.Nonce = resp.Nonce, nonce
+			req.Proof = join.DeviceProof(key, ca, req)
+			continue
 		case resp.State == api.InvitationRefused:
 			return api.EnrollResponse{}, ErrJoinRefused
 		case resp.State == api.InvitationConfirmed:
@@ -64,7 +69,7 @@ func Join(ctx context.Context, hub string, code join.Code, req api.JoinRequest, 
 			return resp.EnrollResponse, nil
 		case !shown:
 			shown = true
-			show(join.Number(key, ca, req.CSRPEM), resp.Roles)
+			show(join.Number(key, ca, req, hubNonce), resp.Roles)
 		}
 		select {
 		case <-ctx.Done():
