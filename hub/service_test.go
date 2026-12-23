@@ -3,11 +3,15 @@ package main
 import (
 	"encoding/xml"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestServiceFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("has neither launchd nor systemd")
+	}
 	s, err := newService("darwin", "/Users/ann", "501", "/opt/homebrew/bin/pcn-hub", "/Users/ann/Library/Application Support/R&D/hub.yml")
 	if err != nil {
 		t.Fatal(err)

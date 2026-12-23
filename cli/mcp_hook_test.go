@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +193,9 @@ func hookNetwork(t *testing.T, pc, server time.Duration) *testhub.Hub {
 
 // The server's command line has a certificate of its own that may only submit.
 func TestHookMovesASuiteOffTheServer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a server runs Linux")
+	}
 	h := hookNetwork(t, 4*time.Minute, 12*time.Minute)
 	app := newApp(t, hookRepo(t))
 	if err := config.SaveClient(h.Enroll(t, app.Paths.Config, "vps-cli", h.URL, api.RoleSubmit)); err != nil {

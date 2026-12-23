@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -147,6 +148,9 @@ func TestEnrollTLSPinsCA(t *testing.T) {
 }
 
 func TestWriteFileAtomicModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("has no modes; the access list of the user's profile keeps others out")
+	}
 	dir := t.TempDir()
 	for _, perm := range []os.FileMode{0o600, 0o644} {
 		path := filepath.Join(dir, "f"+perm.String())

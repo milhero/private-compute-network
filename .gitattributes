@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# Test data with Windows line endings on purpose.
+apps/windows/PCN.Core.Tests/Fixtures/events.txt -text
