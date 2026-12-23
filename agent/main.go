@@ -37,6 +37,7 @@ func main() {
 	root := &cobra.Command{
 		Use:           "pcn-agent",
 		Short:         "Run jobs from the Private Compute Network hub on this device",
+		Version:       version.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          func(cmd *cobra.Command, args []string) error { return run() },
@@ -47,7 +48,6 @@ func main() {
 		enrollCmd(),
 		checkCmd(),
 		serviceCmd(),
-		&cobra.Command{Use: "version", Short: "Print the version", Run: func(cmd *cobra.Command, args []string) { fmt.Println(version.Version) }},
 	)
 	if err := root.ExecuteContext(context.Background()); err != nil {
 		if errors.Is(err, prompt.ErrCanceled) {
