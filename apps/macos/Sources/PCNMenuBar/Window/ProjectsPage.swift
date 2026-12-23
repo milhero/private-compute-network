@@ -125,7 +125,7 @@ private struct RunRow: View {
                 Dot(color: Palette.color(for: job.state, accent: accent))
                 Line(Texts.jobTitle(job), size: 12.5, mono: true)
                 Spacer(minLength: 4)
-                Line(job.device ?? "–", size: 12, color: Palette.secondaryText, mono: true)
+                Line(texts.place(job), size: 12, color: Palette.secondaryText, mono: true)
                     .frame(maxWidth: 160, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
                 Text(job.finished.map(texts.dateAndTime) ?? "")

@@ -163,6 +163,7 @@ public static class TextKeys
     public const string CodeRunsElsewhere = "Code_runs_elsewhere";
     public const string CodeNoHistory = "Code_no_history";
     public const string CodeBusyPercent = "Code_busy_percent";
+    public const string Reused = "Reused";
     public const string StateUnknown = "State_Unknown";
     public const string StateQueued = "State_Queued";
     public const string StateAssigned = "State_Assigned";

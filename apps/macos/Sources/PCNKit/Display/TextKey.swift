@@ -322,6 +322,7 @@ public enum TextKey: String, Sendable, CaseIterable {
     case resumeDeviceFailed = "ResumeDevice_Failed"
     case resumeThisPc = "ResumeThisPc"
     case retry = "Retry"
+    case reused = "Reused"
     case running = "Running"
     case runningNothing = "RunningNothing"
     case runningNow = "RunningNow"

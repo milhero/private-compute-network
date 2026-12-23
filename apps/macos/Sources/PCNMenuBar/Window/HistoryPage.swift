@@ -225,7 +225,7 @@ private struct TableRow: View {
             WeightedColumns(weights: weights) {
                 Line(Texts.jobTitle(job), size: 12.5, mono: true)
                 Line(job.spec.project, size: 12.5, color: Palette.secondaryText, hover: job.spec.project)
-                Line(job.device ?? "–", size: 12.5, color: Palette.secondaryText, mono: true)
+                Line(texts.place(job), size: 12.5, color: Palette.secondaryText, mono: true)
                 Line(row.start.map(texts.dateAndTime) ?? "–", size: 12.5, color: Palette.secondaryText)
                 Line(row.duration.map(texts.length) ?? "–", size: 12.5, color: Palette.secondaryText)
                 HStack(spacing: 7) {

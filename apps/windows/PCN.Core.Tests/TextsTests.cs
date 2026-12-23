@@ -376,6 +376,11 @@ public partial class TextsTests
 
         var done = failed with { State = JobState.Succeeded, ExitCode = 0 };
         Assert.Equal(("build finished", "web · vps · 4:00"), En.Notification(done, Now));
+        var reused = done with { Device = null, Reused = "j-abcdefghij" };
+        Assert.Equal(("build finished", "web · Reused"), En.Notification(reused, Now));
+        Assert.Equal("Übernommen", De.Place(reused));
+        Assert.Equal("vps", De.Place(done));
+        Assert.Null(HistoryPage.Rows([reused], Now)[0].Duration);
         Assert.Equal("build timed out", En.Notification(failed with { State = JobState.TimedOut }, Now).Title);
         Assert.Equal("build ging verloren", De.Notification(failed with { State = JobState.Lost }, Now).Title);
     }

@@ -14,6 +14,8 @@ public struct Job: Sendable, Hashable, Identifiable {
     public var error: String?
     /// The CLI ran the job locally while the hub was unreachable.
     public var local: Bool = false
+    /// The job whose result this one took instead of running, so it has no device; nil when it ran.
+    public var reused: String?
     public var created: Date?
     public var started: Date?
     public var finished: Date?
@@ -54,9 +56,9 @@ public struct Job: Sendable, Hashable, Identifiable {
         }
     }
 
-    /// Seconds since the job started, or nil before it started.
+    /// Seconds since the job started, or nil before it started and when it never ran.
     public func elapsed(at now: Date) -> TimeInterval? {
-        guard let started else { return nil }
+        guard let started, reused == nil else { return nil }
         return max(0, (finished ?? now).timeIntervalSince(started))
     }
 
@@ -92,7 +94,7 @@ public struct Job: Sendable, Hashable, Identifiable {
 
 extension Job: Decodable {
     private enum Keys: String, CodingKey {
-        case id, spec, state, device, attempt, commit, dirty, error, local, created, started, finished
+        case id, spec, state, device, attempt, commit, dirty, error, local, reused, created, started, finished
         case forecast, waiting, estimates, comparison, timings
         case waitingReason = "waiting_reason"
         case submittedBy = "submitted_by", exitCode = "exit_code"
@@ -112,6 +114,7 @@ extension Job: Decodable {
         exitCode = c.optional(.exitCode)
         error = c.nonEmptyString(.error)
         local = c.value(.local, or: false)
+        reused = c.nonEmptyString(.reused)
         created = c.optional(.created)
         started = c.optional(.started)
         finished = c.optional(.finished)

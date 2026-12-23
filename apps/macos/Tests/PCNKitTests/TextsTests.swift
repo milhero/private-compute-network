@@ -251,5 +251,11 @@ struct TextsTests {
         #expect(note.body == "web · pc · 4:12 · exit code 2")
         job.state = .succeeded
         #expect(de.notification(for: job, now: now).title == "build ist fertig")
+        #expect(de.place(job) == "pc")
+        job.device = nil
+        job.reused = "j-abcdefghij"
+        #expect(en.notification(for: job, now: now).body == "web · Reused")
+        #expect(de.place(job) == "Übernommen")
+        #expect(HistoryPage.rows([job], now: now)[0].duration == nil)
     }
 }

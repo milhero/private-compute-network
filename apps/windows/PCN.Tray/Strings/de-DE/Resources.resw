@@ -436,6 +436,9 @@
   <data name="State_Running" xml:space="preserve">
     <value>Läuft</value>
   </data>
+  <data name="Reused" xml:space="preserve">
+    <value>Übernommen</value>
+  </data>
   <data name="State_Succeeded" xml:space="preserve">
     <value>Fertig</value>
   </data>

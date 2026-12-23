@@ -234,7 +234,7 @@ internal sealed class HistoryScreen : Screen
         row.ColumnSpacing = 12;
         row.Children.Add(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text).At(0));
         row.Children.Add(Parts.Text(job.Spec.Project, 12.5, brush: P.SecondaryText).At(1));
-        row.Children.Add(Parts.Mono(job.Device ?? "–", 12.5, P.SecondaryText).At(2));
+        row.Children.Add(Parts.Mono(T.Place(job), 12.5, P.SecondaryText).At(2));
         row.Children.Add(Parts.Text(r.Start is { } start ? T.DateAndTime(start) : "–", 12.5, brush: P.SecondaryText).At(3));
         row.Children.Add(Parts.Text(r.Duration is { } d ? T.Length(d) : "–", 12.5, brush: P.SecondaryText).At(4));
         var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 }.At(5);

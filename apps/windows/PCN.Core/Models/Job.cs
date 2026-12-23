@@ -15,6 +15,8 @@ public sealed record Job
     public string? Error { get; init; }
     /// <summary>The CLI ran the job locally while the hub was unreachable.</summary>
     public bool Local { get; init; }
+    /// <summary>The job whose result this one took instead of running, so it has no device; null when it ran.</summary>
+    public string? Reused { get; init; }
     /// <summary>The run time the hub expected when it assigned the job; null when it sent none.</summary>
     public TimeSpan? Forecast { get; init; }
     /// <summary>Why a queued job has no device yet, e.g. "too little memory"; null when the hub sent none.</summary>
@@ -37,10 +39,10 @@ public sealed record Job
     public DateTimeOffset? Started { get; init; }
     public DateTimeOffset? Finished { get; init; }
 
-    /// <summary>Time since the job started, or null before it started.</summary>
+    /// <summary>Time since the job started, or null before it started and when it never ran.</summary>
     public TimeSpan? Elapsed(DateTimeOffset now)
     {
-        if (Started is not { } started) return null;
+        if (Started is not { } started || Reused is not null) return null;
         var elapsed = (Finished ?? now) - started;
         return elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;
     }

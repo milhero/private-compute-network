@@ -198,6 +198,9 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
 
     public string StateName(JobState state) => this["State_" + state];
 
+    /// <summary>The device of a job, or "Reused" for one that took an earlier result.</summary>
+    public string Place(Job job) => job.Device ?? (job.Reused is not null ? this[K.Reused] : "–");
+
     // MARK: Settings
 
     /// <summary>"4 of 16 cores".</summary>
@@ -381,7 +384,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         }, name);
 
         var details = new List<string> { job.Spec.Project };
-        if (job.Device is { } device) details.Add(device);
+        if (job.Device is not null || job.Reused is not null) details.Add(Place(job));
         if (job.Elapsed(now) is { } elapsed) details.Add(Clock(elapsed));
         if (job.State == JobState.Failed && job.ExitCode is { } code) details.Add(Format(K.ExitCode, code));
         return (title, string.Join(Separator, details.Where(d => d.Length > 0)));

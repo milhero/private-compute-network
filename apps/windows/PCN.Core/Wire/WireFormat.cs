@@ -302,6 +302,7 @@ public static class WireFormat
             ExitCode = e.OptionalInt("exit_code"),
             Error = e.NonEmptyString("error"),
             Local = e.Bool("local"),
+            Reused = e.NonEmptyString("reused"),
             Forecast = e.Duration("forecast"),
             Waiting = e.NonEmptyString("waiting"),
             WaitingReason = ReadReason(e, "waiting_reason"),

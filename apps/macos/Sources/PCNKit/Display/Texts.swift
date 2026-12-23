@@ -208,6 +208,11 @@ public struct Texts: Sendable {
         return reason(job.waitingReason, fallback: job.waiting)
     }
 
+    /// The device of a job, or "Reused" for one that took an earlier result.
+    public func place(_ job: Job) -> String {
+        job.device ?? (job.reused == nil ? "–" : self[.reused])
+    }
+
     public func stateName(_ state: JobState) -> String {
         let name = switch state {
         case .queued: "Queued"
@@ -358,7 +363,7 @@ public struct Texts: Sendable {
         default: .notifyFailed
         }
         var details = [job.spec.project]
-        if let device = job.device { details.append(device) }
+        if job.device != nil || job.reused != nil { details.append(place(job)) }
         if let elapsed = job.elapsed(at: now) { details.append(Self.clock(elapsed)) }
         if job.state == .failed, let code = job.exitCode { details.append(format(.exitCode, String(code))) }
         return (format(key, Self.jobTitle(job)), details.filter { !$0.isEmpty }.joined(separator: Self.separator))

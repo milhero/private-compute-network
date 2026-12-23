@@ -94,7 +94,7 @@ internal sealed class ProjectsScreen : Screen
             row.ColumnSpacing = 10;
             row.Children.Add(Parts.Dot(P.For(job.State)).At(0));
             row.Children.Add(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text).At(1));
-            var device = Parts.Mono(job.Device ?? "–", 12, P.SecondaryText).At(2);
+            var device = Parts.Mono(T.Place(job), 12, P.SecondaryText).At(2);
             device.MaxWidth = 160 * Ui.Scale;
             row.Children.Add(device);
             row.Children.Add(Parts.Text(job.Finished is { } at ? T.DateAndTime(at) : "", 12, brush: P.TertiaryText).At(3));
