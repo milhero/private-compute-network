@@ -4,6 +4,14 @@ A project declares its jobs in `.pcn.yml` at the root of its git repository. `pc
 working tree (tracked files plus uncommitted changes, never ignored files), sends it to the hub and
 runs the job in a fresh container on the device that will finish first.
 
+`pcn init` writes the file. It recognizes Node.js (npm, pnpm, yarn, bun), Python (pip, uv, Poetry),
+Go, Rust, Java (Maven, Gradle) and .NET, in the root and in the folders right below it, and adds a job for
+the tests and one for the build. `pcn init --print` only shows what it would write. Then try the job on
+this machine with `pcn run test --local`, or on the network with `pcn run test`.
+
+Editors with a YAML language server complete and check the keys: the first line that `pcn init` writes
+points them to [schema/pcn.schema.json](../schema/pcn.schema.json).
+
 ```yaml
 version: 1
 project: web-shop            # lowercase name; defaults to the folder name

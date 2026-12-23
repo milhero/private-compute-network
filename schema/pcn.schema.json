@@ -1,0 +1,319 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/milhero/private-compute-network/main/schema/pcn.schema.json",
+  "title": "Private Compute Network project file (.pcn.yml)",
+  "type": "object",
+  "required": [
+    "version",
+    "jobs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "Format of this file.",
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "project": {
+      "description": "Name of the project in lowercase. Default: the name of the folder.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+    },
+    "jobs": {
+      "description": "Jobs by name; start one with pcn run <name>.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/job"
+      }
+    }
+  },
+  "definitions": {
+    "job": {
+      "type": "object",
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "toolbox",
+          "image"
+        ]
+      },
+      "properties": {
+        "kind": {
+          "description": "What the job is for. Video jobs get a GPU where the device offers one.",
+          "type": "string",
+          "enum": [
+            "test",
+            "build",
+            "video"
+          ],
+          "default": "test"
+        },
+        "toolbox": {
+          "description": "Container image made for jobs: base, node, python, java, browser, video, or one your network publishes. Not together with image.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
+          "default": "base",
+          "examples": [
+            "base",
+            "node",
+            "python",
+            "java",
+            "browser",
+            "video"
+          ]
+        },
+        "image": {
+          "description": "Public container image to run in, for example node:22 or ghcr.io/owner/name:tag. Not together with toolbox.",
+          "type": "string",
+          "examples": [
+            "node:lts",
+            "python:3.14",
+            "golang:1.27",
+            "rust:1",
+            "mcr.microsoft.com/dotnet/sdk:10.0"
+          ]
+        },
+        "run": {
+          "description": "Commands, run in the project root. The job fails with the first command that fails.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(h|m|s|ms))+$",
+          "description": "Hard limit, at most 24h, for example 45m.",
+          "default": "30m"
+        },
+        "shards": {
+          "description": "Split the job into this many parts that run side by side; $PCN_SHARD and $PCN_SHARDS tell a part which one it is.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "resources": {
+          "description": "What the job may use.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpus": {
+              "description": "CPUs the job may use.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 256,
+              "default": 2
+            },
+            "memory": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "pattern": "^[0-9]+(\\.[0-9]+)?([KMGTkmgt]([Ii]?[Bb])?)?$",
+              "description": "Memory the job may use, for example 8G.",
+              "default": "4G"
+            },
+            "gpu": {
+              "description": "Only on devices that offer their GPU.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "network": {
+          "description": "internet: the job reaches the internet but nothing at home; none: nothing at all.",
+          "type": "string",
+          "enum": [
+            "internet",
+            "none"
+          ],
+          "default": "internet"
+        },
+        "locality": {
+          "description": "anywhere; home: not on a server or a device that is away; vps-only: only on the server.",
+          "type": "string",
+          "enum": [
+            "anywhere",
+            "home",
+            "vps-only"
+          ],
+          "default": "anywhere"
+        },
+        "arch": {
+          "description": "Only on devices with one of these architectures.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "amd64",
+              "arm64"
+            ]
+          }
+        },
+        "target_arch": {
+          "description": "Architecture the result is for.",
+          "type": "string",
+          "enum": [
+            "amd64",
+            "arm64"
+          ],
+          "default": "amd64"
+        },
+        "cache": {
+          "description": "Download caches kept on each device between runs.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "npm",
+              "pnpm",
+              "yarn",
+              "bun",
+              "pip",
+              "uv",
+              "go",
+              "cargo",
+              "maven",
+              "gradle",
+              "nuget",
+              "playwright"
+            ]
+          }
+        },
+        "time_zone": {
+          "description": "Local time in the job, for example Europe/Berlin. Default: the zone of the machine that starts it.",
+          "type": "string"
+        },
+        "env": {
+          "description": "Environment variables. Never put secrets here, use secrets.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "secrets": {
+          "description": "Names of secrets stored with pcn secret set; each becomes an environment variable and a file in /run/secrets.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "services": {
+          "description": "Helper containers such as databases, reachable from the job under their name.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/service"
+          }
+        },
+        "outputs": {
+          "description": "What comes back into the project.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reports": {
+              "description": "Test reports, brought back also after a failure.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "artifacts": {
+              "description": "Results of a build; those of a successful job replace the old ones.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "replaces": {
+          "description": "Commands this job stands for on your machine, as typed in the project root.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": [
+        "image"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "description": "Public container image, for example postgres:18.",
+          "type": "string"
+        },
+        "env": {
+          "description": "Environment variables of the service.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "command": {
+          "description": "Replaces the image's own command.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tmpfs": {
+          "description": "Folders kept in memory, for example the data folder of a test database.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        "ready": {
+          "description": "Command inside the service that succeeds once it is ready. The job starts after that.",
+          "type": "string"
+        },
+        "ready_timeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(h|m|s|ms))+$",
+          "description": "How long to wait for it.",
+          "default": "1m"
+        },
+        "memory": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "pattern": "^[0-9]+(\\.[0-9]+)?([KMGTkmgt]([Ii]?[Bb])?)?$",
+          "description": "Memory the service may use.",
+          "default": "1G"
+        },
+        "cpus": {
+          "description": "CPUs the service may use.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "default": 1
+        }
+      }
+    }
+  }
+}

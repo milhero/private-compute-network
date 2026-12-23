@@ -35,7 +35,7 @@ When to use it:
 - Exit codes are the job's own; 124 means timeout, 125 a pcn problem, 130 cancelled. Files listed under outputs in .pcn.yml come back into the project folder, also after a failure.
 - If the user has a server (tagged vps), deploy steps that need its credentials stay there (locality: vps-only); builds can run anywhere, and the hub signs their results.
 
-A project with no .pcn.yml: when its test suite or build takes more than a minute, offer to add one. Minimal form:
+A project with no .pcn.yml: when its test suite or build takes more than a minute, offer to add one. pcn init, run in the project, writes it for the languages it knows; check the commands it chose. The form is:
 
 version: 1
 jobs:

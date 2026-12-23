@@ -52,6 +52,7 @@ apps/           native desktop apps
 custom_components/pcn/
                 Home Assistant integration
 docs/           documentation and plans
+schema/         JSON schema of .pcn.yml for editors
 ```
 
 ## Development

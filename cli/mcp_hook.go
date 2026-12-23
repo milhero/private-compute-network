@@ -395,7 +395,7 @@ func (a *App) hint(in hookInput, now time.Time) string {
 			return ""
 		}
 		return fmt.Sprintf("pcn: that took %s on this machine, and %s has no %s, so it cannot run anywhere else. "+
-			"If such runs come up again here, suggest to the user to add one; the instructions of the pcn server show the format, and replaces makes later sessions use it on their own.",
+			"If such runs come up again here, suggest to the user to add one: pcn init writes it, the instructions of the pcn server show the format, and replaces makes later sessions use it on their own.",
 			short(took), root, api.ProjectFileName)
 	}
 	return ""

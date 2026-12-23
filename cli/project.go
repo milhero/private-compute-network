@@ -30,7 +30,7 @@ func loadProject(dir string) (*project, error) {
 	}
 	b, err := os.ReadFile(filepath.Join(root, api.ProjectFileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("no %s in %s; see docs/project-file.md", api.ProjectFileName, root)
+		return nil, fmt.Errorf("no %s in %s; pcn init writes one", api.ProjectFileName, root)
 	}
 	if err != nil {
 		return nil, err
