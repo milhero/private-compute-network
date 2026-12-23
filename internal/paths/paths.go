@@ -57,11 +57,17 @@ func Hub() (Paths, error) {
 }
 
 func systemHub() bool {
-	if os.Geteuid() == 0 || ownedBySelf(SystemConfig) {
-		return true
+	return os.Geteuid() == 0 || ownedBySelf(SystemConfig) || hubIn(SystemConfig, "/etc/systemd/system/pcn-hub.service")
+}
+
+// hubIn reports whether a hub is set up in dir. An agent keeps its files there too and lets nobody else
+// look; then the hub's service tells.
+func hubIn(dir, unit string) bool {
+	_, err := os.Stat(filepath.Join(dir, "hub.yml"))
+	if errors.Is(err, os.ErrPermission) {
+		_, err = os.Stat(unit)
 	}
-	_, err := os.Stat(filepath.Join(SystemConfig, "hub.yml"))
-	return !errors.Is(err, os.ErrNotExist)
+	return err == nil
 }
 
 func forOS() (Paths, error) {
@@ -85,7 +91,7 @@ func forOS() (Paths, error) {
 		return Paths{Config: filepath.Join(base, "config"), Data: filepath.Join(base, "data")}, nil
 	default:
 		// The service account owns the system folders and uses them without further settings, so
-		// `sudo -u pcn pcn-agent enroll ...` and the systemd unit agree.
+		// `pcn-agent join`, which runs as that account, and the systemd unit agree.
 		if ownedBySelf(SystemConfig) {
 			return Paths{Config: SystemConfig, Data: SystemData}, nil
 		}
