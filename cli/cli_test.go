@@ -71,6 +71,7 @@ func newApp(t *testing.T, repo string) *testApp {
 		HubGrace:   time.Second,
 		AgentAddr:  "127.0.0.1:0", // not the agent of the machine the tests run on
 		NewRuntime: func(config.Agent, string) (runtime.Runtime, error) { return fake, nil },
+		Open:       func(address string) error { t.Errorf("opened %s", address); return nil },
 	}
 	return &testApp{App: a, out: out, err: errb, fake: fake}
 }

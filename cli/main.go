@@ -57,6 +57,8 @@ type App struct {
 	AgentAddr string
 	// Prompt asks for what a command lacks; nil when nobody can answer (scripts, pipes).
 	Prompt prompt.Prompter
+	// Open opens an address in the browser.
+	Open func(address string) error
 }
 
 func defaultApp() (*App, error) {
@@ -73,6 +75,7 @@ func defaultApp() (*App, error) {
 		HubGrace:   60 * time.Second,
 		NewRuntime: runtime.New,
 		Prompt:     prompt.Terminal(os.Stdin, os.Stderr),
+		Open:       openBrowser,
 	}, nil
 }
 
@@ -109,7 +112,7 @@ func (a *App) root() *cobra.Command {
 	root.SetErr(a.Err)
 	root.SetIn(a.In)
 	root.AddCommand(
-		a.inviteCmd(), a.confirmCmd(), a.joinCmd(), a.removeCmd(), a.enrollCmd(), a.initCmd(), a.runCmd(), a.estimateCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
+		a.inviteCmd(), a.confirmCmd(), a.joinCmd(), a.removeCmd(), a.enrollCmd(), a.initCmd(), a.demoCmd(), a.runCmd(), a.estimateCmd(), a.uiCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
 		a.pauseCmd(), a.wakeCmd(), a.sensorsCmd(), a.verifyCmd(), a.surfaceCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
 	)
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {

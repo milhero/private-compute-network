@@ -1,5 +1,5 @@
 // Package tokens reads apps/design/tokens.json, the one place with the colors, radii, spacing and
-// font sizes of the desktop apps, and writes the C# and Swift files both apps read them from.
+// font sizes of the desktop apps and pcn ui, and writes the C#, Swift and CSS files they read them from.
 package tokens
 
 import (
@@ -330,4 +330,33 @@ func sizes(s Set) []group {
 		{"font_size", fields(s.FontSize)},
 		{"font_scale", fields(s.FontScale)},
 	}
+}
+
+// CSS renders the custom properties of the pages of pcn ui. The browser says which theme is on.
+func CSS(s Set) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "/* %s */\n", header)
+	colors := func(indent string, dark bool) {
+		for _, f := range theme(s, dark) {
+			fmt.Fprintf(&b, "%s--%s: %s;\n", indent, strings.ReplaceAll(f.name, "_", "-"), f.value)
+		}
+		fmt.Fprintf(&b, "%s--accent: %s;\n", indent, palette(s.Accents, dark)[0].value)
+		for _, f := range palette(s.Devices, dark) {
+			fmt.Fprintf(&b, "%s--device-%s: %s;\n", indent, f.name, f.value)
+		}
+	}
+	b.WriteString("\n:root {\n")
+	colors("  ", false)
+	for _, g := range []struct {
+		name  string
+		value any
+	}{{"radius", s.Radius}, {"space", s.Space}, {"font", s.FontSize}} {
+		for _, f := range fields(g.value) {
+			fmt.Fprintf(&b, "  --%s-%s: %spx;\n", g.name, f.name, number(f.value.(float64)))
+		}
+	}
+	b.WriteString("}\n\n@media (prefers-color-scheme: dark) {\n  :root {\n")
+	colors("    ", true)
+	b.WriteString("  }\n}\n")
+	return b.Bytes()
 }

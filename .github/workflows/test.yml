@@ -3,7 +3,15 @@ name: test
 on:
   push:
     branches: [shared-core]
-    paths: ["**.go", go.mod, go.sum, .github/workflows/test.yml]
+    paths:
+      - "**.go"
+      - go.mod
+      - go.sum
+      - internal/ui/**
+      - apps/design/**
+      - apps/**/Tokens.*
+      - apps/macos/Resources/Localizable.xcstrings
+      - .github/workflows/test.yml
   workflow_dispatch:
 
 permissions:

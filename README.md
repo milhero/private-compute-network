@@ -10,7 +10,7 @@ sends the current project to the hub, splits the suite over the free devices if 
 
 - **pcn-hub**: queue, scheduler with forecasts, certificate authority, API, wake-on-LAN
 - **pcn-agent**: runs jobs on Linux, WSL2 and macOS, kept away from the home network
-- **pcn**: CLI, terminal UI and MCP server for coding agents
+- **pcn**: CLI, terminal UI, pages in the browser and MCP server for coding agents
 - **Apps**: macOS menu bar, Windows tray, Home Assistant integration
 
 ## What it looks like
@@ -18,6 +18,15 @@ sends the current project to the hub, splits the suite over the free devices if 
 `pcn top` in a terminal:
 
 ![pcn top with three devices, three running and two queued jobs](docs/images/top.svg)
+
+`pcn ui` in the browser, on every system ([docs/browser.md](docs/browser.md)):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-dark.png">
+  <img src="docs/images/ui-light.png" alt="The overview of pcn ui with running jobs, compute time by hour and the jobs of the day">
+</picture>
+
+`pcn demo` opens the same pages with a made-up network, for a look around before there is a second computer.
 
 The menu bar app on a Mac:
 
@@ -30,6 +39,7 @@ Home Assistant gets one device per machine with its state and current job, a pau
 - [Architecture](docs/architecture.md): components, network, jobs, isolation
 - [Setup](docs/setup.md): hub, server, Mac, PC, Home Assistant
 - [Project file](docs/project-file.md): `.pcn.yml`, jobs, parts, services
+- [In the browser](docs/browser.md): `pcn ui` and `pcn demo`
 - [Configuration](docs/configuration.md): `agent.yml` and `hub.yml`
 - [Power](docs/power.md): waking the PC, shutting it down, presence
 - [Signing](docs/signing.md): signed results and `pcn verify`

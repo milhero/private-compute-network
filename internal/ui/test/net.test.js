@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Net} from '../web/net.js';
+
+const answer = (value, status = 200) => new Response(JSON.stringify(value), {status});
+const net = (...answers) => {
+  const asked = [];
+  globalThis.fetch = async (path, options) => {
+    asked.push([options.method, path, options.headers.Authorization]);
+    const next = answers.length > 1 ? answers.shift() : answers[0];
+    if (next instanceof Error) throw next;
+    return next(path);
+  };
+  return Object.assign(new Net('tok', () => {}), {asked});
+};
+const lists = (devices, jobs) => path => answer(path.startsWith('/v1/devices') ? devices : jobs);
+
+test('says why there is nothing new', async () => {
+  for (const [said, want] of [
+    [lists([{name: 'pc'}], null), 'connected'], [new TypeError('refused'), 'stopped'],
+    [() => answer({code: 'session'}, 401), 'denied'],
+    // The hub does not know this device any more; that is no reason to ask for a new address.
+    [() => answer({code: 'unauthorized'}, 401), 'hub'], [() => new Response('<html>', {status: 502}), 'hub'],
+  ]) {
+    const n = net(said);
+    await n.refresh();
+    assert.equal(n.connection, want);
+    assert.equal(n.asked[0][2], 'Bearer tok');
+  }
+});
+
+test('what is known stays when the hub is away', async () => {
+  const n = net(lists([{name: 'pc'}], [{id: 'j-1', state: 'running'}]));
+  await n.refresh();
+  globalThis.fetch = async () => answer({code: 'hub_unreachable'}, 502);
+  await n.refresh();
+  assert.deepEqual([n.connection, n.members.length, n.jobs.length], ['hub', 1, 1]);
+});
+
+test('events change devices in place and keep the outlook of a job', () => {
+  const n = net(new Error());
+  n.apply({device: {name: 'a'}});
+  n.apply({device: {name: 'b'}});
+  n.apply({device: {name: 'a', online: true}});
+  assert.deepEqual(n.members.map(d => [d.name, d.online]), [['a', true], ['b', false]]);
+  n.put({id: 'j-1', state: 'queued', created: 1, estimates: [{device: 'a'}], waiting: 'busy', waitingReason: {code: 'busy'}});
+  n.apply({job: {id: 'j-1', state: 'queued', created: '2026-12-23T18:00:00Z'}});
+  assert.deepEqual([n.jobs.length, n.jobs[0].estimates.length, n.jobs[0].waiting], [1, 1, 'busy']);
+});
+
+test('long lists come in pages', async () => {
+  const all = Array.from({length: 2500}, (_, i) => ({id: 'j-' + i}));
+  const n = net(path => {
+    const query = new URL(path, 'http://x').searchParams, from = query.has('before') ? all.findIndex(j => j.id === query.get('before')) + 1 : 0;
+    assert.equal(query.get('since'), '2026-12-01T00:00:00.000Z');
+    return answer(all.slice(from, from + Number(query.get('limit'))));
+  });
+  const jobs = await n.everyJob(Date.UTC(2026, 11, 1), 10_000);
+  assert.deepEqual([jobs.length, jobs.at(-1).id, n.asked.length], [2500, 'j-2499', 3]);
+  assert.equal((await n.everyJob(Date.UTC(2026, 11, 1), 1500)).length, 1500);
+});
+
+test('an answer is asked for once, and again when it is outdated', async () => {
+  const n = net(new Error());
+  let asked = 0;
+  const load = async () => { if (++asked === 2) throw new Error('away'); return asked; };
+  const settled = () => new Promise(done => setImmediate(done));
+  n.use('a', load);
+  n.use('a', load);
+  await settled();
+  assert.deepEqual([asked, n.use('a', load).value], [1, 1]);
+  n.retry();
+  n.use('a', load);
+  await settled();
+  // The old value stays beside the problem.
+  assert.deepEqual([asked, n.use('a', load).value, n.use('a', load).problem.message], [2, 1, 'away']);
+});
+
+test('a log arrives whole, wherever it is cut', async () => {
+  const bytes = new TextEncoder().encode('grün ✓\n');
+  const body = new ReadableStream({start(c) { for (const b of bytes) c.enqueue(Uint8Array.of(b)); c.close(); }});
+  const n = net(() => new Response(body));
+  let text = '';
+  await n.log('j-1', undefined, piece => { text += piece; });
+  assert.equal(text, 'grün ✓\n');
+});

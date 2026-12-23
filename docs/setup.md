@@ -73,7 +73,8 @@ A device joins with a code and is let in with a number:
    computer's name and shows a number with six digits.
 3. Type the number where the code was made. The device is in.
 
-The desktop apps do the same under Settings, Network, Manage devices.
+The desktop apps do the same under Settings, Network, Manage devices, and [`pcn ui`](browser.md) in the
+browser under Manage devices.
 
 `pcn-agent join` first tries on the device what jobs need: the container runtime, the isolation and
 looking up names. Jobs cannot reach the home network, so they cannot ask a router for names either.
@@ -242,4 +243,5 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
 | job networks | 10.213.0.0/16, one /24 per job | `--pool` of the installer and of `pcn-agent join` (both must match), `network_pool` in `agent.yml` |
 | local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |
+| pages of `pcn ui` | 127.0.0.1, a free port | `pcn ui --port` |
 | job networks on a Mac (IPv6) | fd00:7063:6e00::/48, one /64 per job | `--pool6` and `network_pool_v6` in `agent.yml` |

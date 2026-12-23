@@ -1,13 +1,14 @@
 # Design values and logo
 
-Both desktop apps take every color, radius, spacing and font size from `tokens.json`; no color
-value appears anywhere else in their code.
+The desktop apps and the pages of `pcn ui` take every color, radius, spacing and font size from
+`tokens.json`.
 
 - `tokens.json`: surfaces and text for light and dark, the eight accent colors, the device
   palette (sent between devices by name, so each theme gets its own value), the meaning colors
   (done, failed, waiting, paused), radii, spacing, font sizes and the three font scales.
 - `make tokens` (or `go run ./apps/design/cmd/tokens`) writes
-  `apps/windows/PCN.Core/Design/Tokens.g.cs` and `apps/macos/Sources/PCNKit/Tokens.swift`.
+  `apps/windows/PCN.Core/Design/Tokens.g.cs`, `apps/macos/Sources/PCNKit/Tokens.swift` and
+  `internal/ui/web/tokens.css`.
   `go test ./apps/design/...` fails while they do not match the JSON file.
 
 ## Logo

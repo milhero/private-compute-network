@@ -16,6 +16,7 @@ func TestGeneratedFilesMatch(t *testing.T) {
 	for path, want := range map[string][]byte{
 		"../../windows/PCN.Core/Design/Tokens.g.cs": CSharp(set),
 		"../../macos/Sources/PCNKit/Tokens.swift":   Swift(set),
+		"../../../internal/ui/web/tokens.css":       CSS(set),
 	} {
 		got, err := os.ReadFile(path)
 		if err != nil {

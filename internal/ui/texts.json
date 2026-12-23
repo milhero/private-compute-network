@@ -1,0 +1,42 @@
+{
+  "Timeline_Date": {
+    "en": "Day",
+    "de": "Tag"
+  },
+  "Web_Demo": {
+    "en": "Demo, all of it made up",
+    "de": "Demo, alles erfunden"
+  },
+  "Web_Error": {
+    "en": "The hub reports an error ({0}).",
+    "de": "Der Hub meldet einen Fehler ({0})."
+  },
+  "Web_FirstJob": {
+    "en": "In a project folder, pcn init looks for its tests and builds. pcn run starts one.",
+    "de": "In einem Projektordner findet pcn init Tests und Builds. pcn run startet sie."
+  },
+  "Web_Forbidden": {
+    "en": "This device isn't allowed to do that.",
+    "de": "Das darf dieses Gerät nicht."
+  },
+  "Web_RunApp": {
+    "en": "Run jobs, with the Windows app",
+    "de": "Jobs ausführen, mit der Windows-App"
+  },
+  "Web_Stopped": {
+    "en": "pcn ui is not running",
+    "de": "pcn ui läuft nicht"
+  },
+  "Web_StoppedDetail": {
+    "en": "Start it in a terminal: pcn ui",
+    "de": "In einem Terminal starten: pcn ui"
+  },
+  "Web_Used": {
+    "en": "This address works only once",
+    "de": "Diese Adresse gilt nur einmal"
+  },
+  "Web_UsedDetail": {
+    "en": "Press Enter in the terminal where pcn ui runs. It opens a new one.",
+    "de": "Eingabetaste im Terminal drücken, in dem pcn ui läuft. Es öffnet eine neue."
+  }
+}
