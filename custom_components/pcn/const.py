@@ -20,6 +20,8 @@ DEFAULT_NAME = "homeassistant"
 POLL_INTERVAL = timedelta(seconds=10)
 JOB_LIMIT = 50
 REQUEST_TIMEOUT = 10.0
+# How often to ask whether somebody has typed the number.
+JOIN_INTERVAL = 2.0
 
 # Client certificates live 90 days; renew when fewer than 30 remain.
 RENEW_BEFORE = timedelta(days=30)

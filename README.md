@@ -49,7 +49,8 @@ internal/       shared packages (pki, snapshot, redaction, paths, client)
 images/         toolbox images
 deploy/         installation per device
 apps/           native desktop apps
-homeassistant/  Home Assistant integration
+custom_components/pcn/
+                Home Assistant integration
 docs/           documentation and plans
 ```
 

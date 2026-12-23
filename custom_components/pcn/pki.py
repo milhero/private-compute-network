@@ -6,7 +6,6 @@ Functions that touch sockets or files are blocking and must run in an executor.
 from __future__ import annotations
 
 import hashlib
-import hmac
 import os
 import re
 import socket
@@ -16,35 +15,22 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from .const import RENEW_BEFORE
-from .errors import (
-    CannotConnect,
-    FingerprintMismatch,
-    InvalidFingerprint,
-    InvalidName,
-    InvalidUrl,
-    TlsError,
-)
+from .errors import CannotConnect, InvalidName, InvalidUrl, NotAHub, TlsError
 
 _FINGERPRINT = re.compile(r"^sha256:[0-9a-f]{64}$")
-# Same rule as the hub (hub/server/enroll.go).
+# Same rule as the hub (api/join.go).
 _DEVICE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 
 
-def normalize_fingerprint(value: str) -> str:
-    """Return the fingerprint as sha256:<lowercase hex>; colons between bytes are accepted."""
-    fp = value.strip().lower().replace(" ", "")
-    if not fp.startswith("sha256:"):
-        fp = "sha256:" + fp
-    prefix, _, digest = fp.partition(":")
-    fp = prefix + ":" + digest.replace(":", "")
-    if not _FINGERPRINT.match(fp):
-        raise InvalidFingerprint("CA fingerprint must look like sha256:<64 hex characters>")
-    return fp
+def is_fingerprint(value: object) -> bool:
+    """Report whether value is sha256:<64 lowercase hex characters>."""
+    return isinstance(value, str) and _FINGERPRINT.fullmatch(value) is not None
 
 
 def validate_name(name: str) -> str:
@@ -82,6 +68,11 @@ def fingerprint_pem(pem: str) -> str:
     """Return sha256:<hex> of a PEM certificate."""
     cert = x509.load_pem_x509_certificate(pem.encode())
     return fingerprint_der(cert.public_bytes(serialization.Encoding.DER))
+
+
+def hub_name(fingerprint: str) -> str:
+    """Return the name a hub gives itself on its network (internal/lan), made from its CA."""
+    return f"pcn-{fingerprint.removeprefix('sha256:')[:8]}.local"
 
 
 def _key_pem(key: ec.EllipticCurvePrivateKey) -> str:
@@ -181,28 +172,29 @@ def client_context(cert_pem: str, key_pem: str, ca_pem: str) -> ssl.SSLContext:
     return ctx
 
 
-def _is_ca(der: bytes) -> bool:
+def _issued(ca: x509.Certificate, leaf: x509.Certificate) -> bool:
     try:
-        cert = x509.load_der_x509_certificate(der)
-        return bool(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
-    except (ValueError, x509.ExtensionNotFound):
+        if not ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+            return False
+        leaf.verify_directly_issued_by(ca)
+    except (ValueError, TypeError, InvalidSignature, x509.ExtensionNotFound):
         return False
+    return True
 
 
-def fetch_pinned_ca(host: str, port: int, fingerprint: str, timeout: float = 10.0) -> str:
-    """Read the chain the hub presents and return the CA with the given fingerprint as PEM.
+def fetch_ca(address: str, host: str, port: int, timeout: float = 10.0) -> str:
+    """Return the CA the hub presents as PEM. address is where to connect, host the hub's name.
 
-    Nothing is trusted at this point, so the handshake runs without verification. The returned CA
-    is only a candidate: the caller then connects again trusting just this CA, which verifies the
-    server certificate and the host name. Blocking.
+    Nothing is trusted at this point, so the handshake runs without verification. From here on the
+    caller trusts this CA alone; whether it is the right hub shows in the proofs, which contain the
+    CA. Blocking.
     """
-    want = normalize_fingerprint(fingerprint)
     ctx = _base_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     try:
         with (
-            socket.create_connection((host, port), timeout=timeout) as sock,
+            socket.create_connection((address, port), timeout=timeout) as sock,
             ctx.wrap_socket(sock, server_hostname=host) as tls,
         ):
             chain = tls.get_unverified_chain() or []
@@ -210,7 +202,11 @@ def fetch_pinned_ca(host: str, port: int, fingerprint: str, timeout: float = 10.
         raise TlsError(f"TLS handshake with the hub failed: {err.reason or err}") from err
     except OSError as err:
         raise CannotConnect(f"cannot reach {host}:{port}: {err}") from err
-    for der in chain[1:]:
-        if hmac.compare_digest(fingerprint_der(der), want) and _is_ca(der):
-            return ssl.DER_cert_to_PEM_cert(der)
-    raise FingerprintMismatch("hub CA does not match the expected fingerprint")
+    try:
+        leaf, *others = (x509.load_der_x509_certificate(der) for der in chain)
+    except ValueError as err:
+        raise NotAHub(f"no certificate of a hub: {err}") from err
+    for ca in others:
+        if _issued(ca, leaf):
+            return ca.public_bytes(serialization.Encoding.PEM).decode()
+    raise NotAHub("the server presents no CA of its own")

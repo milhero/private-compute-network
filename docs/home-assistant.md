@@ -7,7 +7,7 @@ logs), pauses and resumes devices, sends Wake-on-LAN through the hub and switche
 cannot submit, cancel or read logs.
 
 It polls the hub every 10 seconds (devices, recent and active jobs, health). Nothing in the
-integration is fixed to a network: address, CA and name come from the setup dialog.
+integration is fixed to a network: address, CA and name come from joining.
 
 ## Requirements
 
@@ -36,46 +36,39 @@ New code is loaded only on restart.
 Without the script, copy the folder `custom_components/pcn` into `custom_components` of the Home
 Assistant configuration by any means (Samba, File editor) and restart.
 
-## Join code
+## Joining the network
 
-Home Assistant joins the hub like any device, with a one-time code. On the hub:
+Home Assistant joins like any device, with a code and a number ([setup.md](setup.md#adding-devices)):
 
-```sh
-runuser -u pcn-hub -- pcn-hub code --name homeassistant --roles observer
-```
+1. Make an invitation for Home Assistant: `pcn invite` on a computer that may manage devices,
+   `pcn-hub invite` on the hub, or Settings, Network, Manage devices in the desktop apps. It shows a code.
+2. In Home Assistant, open Settings > Devices & services. A hub on the same network shows up there under
+   Discovered; click Add and type the code. If it does not, use Add integration > Private Compute Network
+   and type its address as well, for example `https://192.168.1.20:7443`.
+3. Home Assistant shows a number with six digits. Type it where the invitation was made.
 
-The output contains the code and the CA fingerprint (`sha256:...`). The code works once and expires
-after 15 minutes (`--ttl`). The name in the code and the name entered in Home Assistant must match.
+Discovery needs multicast between the hub and Home Assistant. It works with Home Assistant OS, and in a
+container only on the host's network.
 
-## Setup dialog
+In scripts, `pcn invite --for home-assistant` skips the question what the device is for.
 
-Settings > Devices & services > Add integration > Private Compute Network.
-
-| Field | Content |
-|---|---|
-| Hub URL | `https://HUB:7443`, the address under which the hub certificate was issued (the host name or IP given to `install-hub.sh`) |
-| CA fingerprint | `sha256:<64 hex>` from `pcn-hub code` |
-| Join code | the one-time code |
-| Device name | `homeassistant` unless the code was made for another name |
-
-The dialog creates an ECDSA P-256 key and a certificate request, sends the request with the code and
-stores certificate, key and CA in the config entry. The key never leaves Home Assistant.
-
-Before it sends the code, it checks the hub: it reads the certificate chain the hub presents without
-trusting it, picks the CA certificate whose SHA-256 matches the fingerprint, and then makes the
-enrollment request over a second connection that trusts only that CA and checks the host name of the
-URL. A wrong fingerprint or an impostor therefore never sees the code. The CA in the answer must have
-the same fingerprint.
+The dialog creates an ECDSA P-256 key and a certificate request and stores certificate, key and CA in the
+config entry. The key never leaves Home Assistant, and the code is never sent: both sides prove that they
+know it, over the CA that each of them sees. Somebody who answers in the hub's place therefore learns
+nothing and gets no further.
 
 Errors the dialog reports:
 
 | Message | Cause |
 |---|---|
-| CA does not match the fingerprint | wrong fingerprint, or another server at that address |
-| secure connection failed | the hub certificate does not cover the host name or IP of the URL |
 | hub cannot be reached | wrong address or port, firewall, hub down |
-| join code unknown, used or expired | make a new code; also shown when the name differs from the code |
-| too many attempts | the hub limits enrollments per minute |
+| no hub answers at this address | another server at that address |
+| the hub does not know this code | mistyped, used or expired; the invitation is from another hub |
+| invitation is for another kind of device | choose Home Assistant when making it |
+| too many wrong numbers | three wrong numbers end an invitation; make a new one |
+| a device with this name is already in the network | choose another name, or `pcn remove homeassistant` |
+| the hub certificate does not match the address | the hub has fixed addresses in `hub.yml` and this is none of them |
+| this hub does not know invitations yet | update `pcn-hub` |
 | already configured | this hub (identified by its CA) has an entry already |
 
 Each hub can be added once. A second hub with its own CA becomes a second entry.
@@ -85,8 +78,8 @@ Each hub can be added once. A second hub with its own CA becomes a second entry.
 Client certificates are valid for 90 days. When fewer than 30 days remain, the integration renews
 the certificate with the same key and stores the new one; a failed renewal is retried every hour. The
 hub keeps the old certificate valid, so a lost answer does no harm. If the hub refuses the certificate
-(revoked, or the name was enrolled again elsewhere) or it has expired, Home Assistant asks for a new
-join code under Settings > Devices & services; make one with the same `--name`.
+(`pcn remove homeassistant`, or the name was given to another device) or it has expired, Home Assistant
+asks for a new code under Settings > Devices & services. Remove the old device first if it is still listed.
 
 Certificate and key are stored in the config entry (`.storage/core.config_entries`) and are part of
 Home Assistant backups. They are never written to the log or to entity attributes.
@@ -334,18 +327,18 @@ logger:
 - Entities unavailable, `binary_sensor.pcn_hub_reachable` off: the hub does not answer. Check
   `pcn doctor` on another device and the hub's firewall for the Home Assistant address.
 - Wake fails with "no MAC address": give the hub one from a client, `pcn wake pc --mac ...`.
-- Removing the integration does not revoke the certificate on the hub; enrolling the name
-  `homeassistant` again ends the old certificates.
+- Removing the integration does not end its certificate; `pcn remove homeassistant` does.
 
 ## Tests
 
-The HTTP, enrollment, renewal and event logic lives in modules without Home Assistant imports
-(`api.py`, `pki.py`, `model.py`, `errors.py`) and is tested against a local TLS hub with a throwaway CA.
+The HTTP, joining, renewal and event logic lives in modules without Home Assistant imports
+(`api.py`, `join.py`, `pki.py`, `model.py`, `errors.py`) and is tested against a local TLS hub with a throwaway CA.
 The tests in `tests/homeassistant/ha` run the integration inside Home Assistant and are skipped unless
-`pytest-homeassistant-custom-component` is installed. Use a virtual environment outside the repository:
+`pytest-homeassistant-custom-component` is installed. `internal/join/testdata/join.json` holds values that the Go and the Python side must both compute. Use a
+virtual environment outside the repository:
 
 ```sh
-python3.13 -m venv /tmp/pcn-ha-venv
+python3.14 -m venv /tmp/pcn-ha-venv
 /tmp/pcn-ha-venv/bin/pip install pytest pytest-asyncio aiohttp cryptography
 /tmp/pcn-ha-venv/bin/pip install pytest-homeassistant-custom-component   # optional, large
 /tmp/pcn-ha-venv/bin/python -m pytest -p no:cacheprovider tests/homeassistant

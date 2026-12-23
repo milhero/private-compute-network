@@ -3,19 +3,20 @@ the local TLS hub."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fakehub import FakeHub
-from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
 from custom_components.pcn import pki
 from custom_components.pcn.const import DOMAIN
@@ -78,15 +79,25 @@ def populate(hub: FakeHub) -> None:
 
 
 async def enroll(hass: HomeAssistant, hub: FakeHub, roles: list[str] | None = None) -> ConfigEntry:
-    hub.add_code("c0de", "homeassistant", roles or ["observer"])
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"url": hub.url, "fingerprint": hub.fingerprint, "code": "c0de", "name": "homeassistant"},
+    """Set the integration up as the dialog leaves it (see test_config_flow.py)."""
+    roles = roles or ["observer"]
+    key_pem, csr_pem = pki.new_key_and_csr("homeassistant")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=hub.fingerprint,
+        data={
+            "url": hub.url,
+            "fingerprint": hub.fingerprint,
+            "name": "homeassistant",
+            "cert_pem": hub.ca.issue_client(csr_pem, "homeassistant", roles, hub.client_days),
+            "key_pem": key_pem,
+            "ca_pem": hub.ca.pem,
+            "roles": roles,
+        },
     )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    entry = result["result"]
     assert entry.state is ConfigEntryState.LOADED
     return entry
 
@@ -266,8 +277,13 @@ async def test_revoked_certificate_starts_reauth(hass: HomeAssistant, hub: FakeH
     ]
     assert len(flows) == 1
     hub.revoked.clear()
-    hub.add_code("n3w", "homeassistant", ["observer"])
-    result = await hass.config_entries.flow.async_configure(flows[0]["flow_id"], {"code": "n3w"})
+    result = await hass.config_entries.flow.async_configure(
+        flows[0]["flow_id"], {"code": hub.invite()}
+    )
+    hub.let_in(result["description_placeholders"]["number"])
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(flows[0]["flow_id"])
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()

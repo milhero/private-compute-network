@@ -5,17 +5,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fakehub import CA
 from pcnlib import pki
-from pcnlib.errors import InvalidFingerprint, InvalidName, InvalidUrl
+from pcnlib.errors import InvalidName, InvalidUrl
 
 
-def test_normalize_fingerprint() -> None:
-    digest = "AB" * 32
-    assert pki.normalize_fingerprint(f" sha256:{digest} ") == "sha256:" + "ab" * 32
-    assert pki.normalize_fingerprint(digest) == "sha256:" + "ab" * 32
-    assert pki.normalize_fingerprint(":".join(["AB"] * 32)) == "sha256:" + "ab" * 32
-    for bad in ("", "sha256:abc", "md5:" + "ab" * 32, "sha256:" + "zz" * 32):
-        with pytest.raises(InvalidFingerprint):
-            pki.normalize_fingerprint(bad)
+def test_is_fingerprint() -> None:
+    assert pki.is_fingerprint("sha256:" + "ab" * 32)
+    for bad in (None, "", "sha256:abc", "md5:" + "ab" * 32, "sha256:" + "AB" * 32):
+        assert not pki.is_fingerprint(bad)
 
 
 def test_parse_hub_url() -> None:

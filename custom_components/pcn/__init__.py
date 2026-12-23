@@ -9,7 +9,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import pki
 from .api import PcnClient
-from .const import CONF_CA, CONF_CERT, CONF_KEY, CONF_URL, DOMAIN
+from .const import CONF_CA, CONF_CERT, CONF_FINGERPRINT, CONF_KEY, CONF_URL, DOMAIN
 from .coordinator import PcnConfigEntry, PcnCoordinator
 from .entity import MANUFACTURER, hub_identifier
 
@@ -26,7 +26,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PcnConfigEntry) -> bool:
     ctx = await hass.async_add_executor_job(
         pki.client_context, entry.data[CONF_CERT], entry.data[CONF_KEY], entry.data[CONF_CA]
     )
-    client = PcnClient(async_get_clientsession(hass), entry.data[CONF_URL], ctx)
+    client = PcnClient(
+        async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_FINGERPRINT], ctx
+    )
     coordinator = PcnCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

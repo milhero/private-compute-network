@@ -1,47 +1,67 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "Mit dem pcn-Hub verbinden",
-        "description": "Beitrittscode auf dem Hub erzeugen: `pcn-hub code --name homeassistant --roles observer`. Die Ausgabe enthält Code und CA-Fingerabdruck.",
+        "title": "Dem Netz beitreten",
+        "description": "Lade Home Assistant ein: im Terminal mit `pcn invite` oder in der App unter Einstellungen, Netzwerk, Geräte verwalten. Dort erscheint ein Code.",
         "data": {
-          "url": "Hub-URL",
-          "fingerprint": "CA-Fingerabdruck",
-          "code": "Beitrittscode",
+          "url": "Adresse des Hubs",
+          "code": "Code",
           "name": "Gerätename"
         },
         "data_description": {
-          "url": "Adresse der Hub-API, zum Beispiel https://HUB:7443.",
-          "fingerprint": "sha256:… wie von pcn-hub code ausgegeben. Der Hub gilt nur als echt, wenn er diese CA vorzeigt.",
-          "code": "Einmalcode; er läuft nach wenigen Minuten ab.",
-          "name": "Name dieses Geräts auf dem Hub. Muss zum Namen des Beitrittscodes passen."
+          "url": "Zum Beispiel https://192.168.1.20:7443. Ein Hub im selben Netz erscheint von selbst unter „Entdeckt“.",
+          "code": "16 Buchstaben und Ziffern.",
+          "name": "So heißt Home Assistant im Netz."
+        }
+      },
+      "found": {
+        "title": "Dem Netz beitreten",
+        "description": "Lade Home Assistant ein: im Terminal mit `pcn invite` oder in der App unter Einstellungen, Netzwerk, Geräte verwalten. Dort erscheint ein Code.",
+        "data": {
+          "code": "Code",
+          "name": "Gerätename"
+        },
+        "data_description": {
+          "code": "16 Buchstaben und Ziffern.",
+          "name": "So heißt Home Assistant im Netz."
         }
       },
       "reauth_confirm": {
-        "title": "Erneut mit dem pcn-Hub verbinden",
-        "description": "Der Hub unter {url} nimmt das Zertifikat von {name} nicht mehr an. Erzeuge auf dem Hub einen neuen Beitrittscode für diesen Namen und gib ihn hier ein.",
+        "title": "Dem Netz erneut beitreten",
+        "description": "Der Hub unter {url} nimmt das Zertifikat von {name} nicht mehr an. Lade Home Assistant neu ein. Ist {name} noch im Netz, entferne es vorher.",
         "data": {
-          "code": "Beitrittscode"
+          "code": "Code"
         },
         "data_description": {
-          "code": "Einmalcode von pcn-hub code --name {name} --roles observer."
+          "code": "16 Buchstaben und Ziffern."
         }
       }
     },
+    "progress": {
+      "number": "Gib diese Zahl dort ein, wo du die Einladung erstellt hast:\n\n# {number}"
+    },
     "error": {
       "invalid_url": "Adresse als https://host:port angeben.",
-      "invalid_fingerprint": "Der Fingerabdruck besteht aus sha256: und 64 Hex-Zeichen.",
       "invalid_name": "Nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 31 Zeichen.",
-      "fingerprint_mismatch": "Der Hub zeigt keine CA mit diesem Fingerabdruck. Fingerabdruck und Adresse prüfen.",
-      "tls_error": "Die sichere Verbindung ist fehlgeschlagen: Das Hub-Zertifikat passt nicht zur Adresse oder zur CA.",
+      "name_taken": "Ein Gerät mit diesem Namen ist schon im Netz. Nimm einen anderen Namen oder entferne das Gerät.",
+      "malformed_code": "Ein Code hat 16 Buchstaben und Ziffern, wie ABCD-EFGH-IJKL-MNOP.",
+      "invalid_code": "Der Hub kennt diesen Code nicht. Er ist vertippt, verbraucht oder abgelaufen.",
+      "wrong_invitation": "Diese Einladung ist für ein anderes Gerät. Erstelle eine für Home Assistant.",
+      "refused": "Es wurden zu viele falsche Zahlen eingegeben. Erstelle eine neue Einladung.",
+      "hub_too_old": "Dieser Hub kennt noch keine Einladungen. Aktualisiere ihn.",
+      "not_a_hub": "Unter dieser Adresse antwortet kein Hub.",
+      "tls_error": "Die sichere Verbindung ist fehlgeschlagen: Das Zertifikat des Hubs passt nicht zur Adresse.",
       "cannot_connect": "Hub nicht erreichbar. Adresse, Port und Firewall prüfen.",
-      "invalid_code": "Der Beitrittscode ist unbekannt, verbraucht, abgelaufen oder für einen anderen Gerätenamen erzeugt. Auf dem Hub einen neuen erzeugen.",
       "rate_limited": "Zu viele Versuche. In einer Minute erneut versuchen.",
       "unknown": "Unerwarteter Fehler. Details stehen im Protokoll."
     },
     "abort": {
       "already_configured": "Dieser Hub ist bereits eingerichtet.",
-      "reauth_successful": "Home Assistant ist wieder mit dem Hub verbunden.",
+      "already_in_progress": "Dieser Hub wird gerade eingerichtet.",
+      "not_a_hub": "Das ist kein Hub.",
+      "reauth_successful": "Home Assistant ist wieder im Netz.",
       "unique_id_mismatch": "Dieser Hub hat eine andere CA als der eingerichtete."
     }
   },

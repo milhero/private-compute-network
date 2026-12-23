@@ -1,6 +1,9 @@
 package join
 
 import (
+	"encoding/hex"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -49,6 +52,34 @@ func TestProofCoversEverything(t *testing.T) {
 		o := r
 		change(&o)
 		add(what, DeviceProof(key, "ca", o))
+	}
+}
+
+// The Home Assistant integration has the same steps in Python; its tests read the same file.
+func TestSameValuesAsInPython(t *testing.T) {
+	b, err := os.ReadFile("testdata/join.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]string
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse(v["code"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := api.JoinRequest{ID: c.ID(), Name: v["name"], System: v["system"], CSRPEM: v["csr_pem"], Commitment: Commitment(v["nonce"])}
+	first := DeviceProof(c.Key(), v["ca"], r)
+	r.Nonce = v["nonce"]
+	for what, got := range map[string]string{
+		"id": c.ID(), "key": hex.EncodeToString(c.Key()), "commitment": r.Commitment, "first_proof": first,
+		"device_proof": DeviceProof(c.Key(), v["ca"], r), "hub_proof": HubProof(c.Key(), v["ca"], r, v["hub_nonce"]),
+		"number": Number(c.Key(), v["ca"], r, v["hub_nonce"]),
+	} {
+		if got != v[what] {
+			t.Errorf("%s is %s, the file has %s", what, got, v[what])
+		}
 	}
 }
 

@@ -17,6 +17,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from pcnlib import join
 
 ROLE_PREFIX = "pcn:role:"
 
@@ -165,6 +166,15 @@ def _err(status: int, code: str, message: str) -> web.Response:
 
 
 @dataclass
+class Invitation:
+    code: str
+    roles: list[str]
+    state: str = "open"
+    nonce: str = field(default_factory=join.new_nonce)
+    request: join.Request | None = None
+
+
+@dataclass
 class FakeHub:
     """Routes and state; start() serves them on 127.0.0.1 with TLS."""
 
@@ -173,10 +183,17 @@ class FakeHub:
     # Chain the server presents; None means leaf plus the hub CA, as the Go hub does.
     chain_pem: str | None = None
     server_key_pem: str | None = None
-    codes: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
-    used: set[str] = field(default_factory=set)
+    invitations: list[Invitation] = field(default_factory=list)
+    # Names of devices that are in the network.
+    taken: set[str] = field(default_factory=set)
     client_days: float = 90
-    answer_ca_pem: str | None = None
+    # An impostor: it does not know the code, passes on what a hub with another CA says, or sends
+    # another nonce once it has seen the device's.
+    knows_code: bool = True
+    proof_ca: str | None = None
+    changes_nonce: bool = False
+    # A hub from before invitations.
+    old: bool = False
     # CA that client certificates are checked against; OpenSSL also completes the server chain
     # from it, so a test that wants a chain without the hub CA sets an unrelated one here.
     client_ca_pem: str | None = None
@@ -204,8 +221,17 @@ class FakeHub:
 
         return "sha256:" + sha256(self.ca.der).hexdigest()
 
-    def add_code(self, code: str, name: str, roles: list[str]) -> None:
-        self.codes[code] = (name, roles)
+    def invite(self, code: str = "ABCDEFGHIJKLMNOP", roles: tuple[str, ...] = ("observer",)) -> str:
+        """Make an invitation and return its code as people see it."""
+        self.invitations.append(Invitation(code, list(roles)))
+        return "-".join(code[i : i + 4] for i in range(0, 16, 4))
+
+    def let_in(self, number: str) -> None:
+        """Type the number that the new device shows."""
+        inv = next(i for i in self.invitations if i.state == "answered")
+        assert inv.request is not None
+        want = inv.request.number(join.code_key(inv.code), self.fingerprint, inv.nonce)
+        inv.state = "confirmed" if number.replace(" ", "") == want else "refused"
 
     async def start(self) -> None:
         if self.chain_pem is None:
@@ -213,7 +239,8 @@ class FakeHub:
             self.chain_pem = leaf + self.ca.pem
         assert self.server_key_pem is not None
         app = web.Application(middlewares=[self._auth])
-        app.router.add_post("/v1/enroll", self._enroll)
+        if not self.old:
+            app.router.add_post("/v1/join", self._join)
         app.router.add_post("/v1/renew", self._renew)
         app.router.add_get("/v1/health", self._health)
         app.router.add_get("/v1/devices", self._devices)
@@ -253,28 +280,52 @@ class FakeHub:
         peer = self._peer(request)
         cn = peer.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value if peer else None
         self.requests.append((request.method, request.path_qs, body, cn))
-        if request.path != "/v1/enroll" and peer is None:
+        if request.path != "/v1/join" and peer is None:
             return _err(401, "unauthorized", "client certificate required")
-        if request.path != "/v1/enroll" and cn in self.revoked:
+        if request.path != "/v1/join" and cn in self.revoked:
             return _err(401, "unauthorized", "certificate revoked or unknown")
         return await handler(request)
 
-    async def _enroll(self, request: web.Request) -> web.Response:
+    async def _join(self, request: web.Request) -> web.Response:
         if self.rate_limited:
             return _err(429, "forbidden", "too many attempts, try again in a minute")
         body = await request.json()
-        code, name = body.get("code", ""), body.get("name", "")
-        grant = self.codes.get(code)
-        if grant is None or code in self.used or grant[0] != name:
-            return _err(403, "forbidden", "join code invalid, used or expired")
-        self.used.add(code)
-        try:
-            cert = self.ca.issue_client(body["csr_pem"], name, grant[1], self.client_days)
-        except ValueError as err:
-            return _err(400, "bad_request", str(err))
-        return web.json_response(
-            {"cert_pem": cert, "ca_pem": self.answer_ca_pem or self.ca.pem, "roles": grant[1]}
+        assert body["agent"] is False
+        req = join.Request(
+            body["id"],
+            body["name"],
+            body["csr_pem"],
+            body["commitment"],
+            body.get("nonce", ""),
+            body["system"],
         )
+        inv = next((i for i in self.invitations if join.code_id(i.code) == req.id), None)
+        ca = self.proof_ca or self.fingerprint
+        if not self.knows_code:
+            inv = Invitation("PONMLKJIHGFEDCBA", ["observer"])
+        elif inv is None or body["proof"] != req.body(join.code_key(inv.code), ca)["proof"]:
+            return _err(403, "forbidden", "code invalid, used or expired")
+        if req.name in self.taken:
+            return _err(409, "name_taken", "a device with this name exists")
+        if inv.request is not None and inv.request.csr_pem != req.csr_pem:
+            return _err(409, "conflict", "another device has answered")
+        inv.request = req
+        if req.nonce:
+            assert join.commitment(req.nonce) == req.commitment
+            inv.nonce = join.new_nonce() if self.changes_nonce else inv.nonce
+            inv.state = "answered" if inv.state == "open" else inv.state
+        answer = {
+            "state": inv.state,
+            "nonce": inv.nonce,
+            "proof": req.hub_proof(join.code_key(inv.code), ca, inv.nonce),
+            "roles": inv.roles,
+        }
+        if inv.state == "confirmed":
+            answer["ca_pem"] = self.ca.pem
+            answer["cert_pem"] = self.ca.issue_client(
+                req.csr_pem, req.name, inv.roles, self.client_days
+            )
+        return web.json_response(answer)
 
     async def _renew(self, request: web.Request) -> web.Response:
         peer = self._peer(request)

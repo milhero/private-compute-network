@@ -1,47 +1,67 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "Join the pcn hub",
-        "description": "Create a join code on the hub: `pcn-hub code --name homeassistant --roles observer`. It prints the code and the CA fingerprint.",
+        "title": "Join the network",
+        "description": "Make an invitation for Home Assistant: `pcn invite` in the terminal, or Settings, Network, Manage devices in the app. It shows a code.",
         "data": {
-          "url": "Hub URL",
-          "fingerprint": "CA fingerprint",
-          "code": "Join code",
+          "url": "Hub address",
+          "code": "Code",
           "name": "Device name"
         },
         "data_description": {
-          "url": "Address of the hub API, for example https://HUB:7443.",
-          "fingerprint": "sha256:… as printed by pcn-hub code. The hub is trusted only if it presents this CA.",
-          "code": "One-time code; it expires after a few minutes.",
-          "name": "Name of this device on the hub. Must match the name of the join code."
+          "url": "For example https://192.168.1.20:7443. A hub on the same network shows up under Discovered by itself.",
+          "code": "16 letters and digits.",
+          "name": "What Home Assistant is called in the network."
+        }
+      },
+      "found": {
+        "title": "Join the network",
+        "description": "Make an invitation for Home Assistant: `pcn invite` in the terminal, or Settings, Network, Manage devices in the app. It shows a code.",
+        "data": {
+          "code": "Code",
+          "name": "Device name"
+        },
+        "data_description": {
+          "code": "16 letters and digits.",
+          "name": "What Home Assistant is called in the network."
         }
       },
       "reauth_confirm": {
-        "title": "Join the pcn hub again",
-        "description": "The hub at {url} no longer accepts the certificate of {name}. Create a new join code on the hub for this name and enter it here.",
+        "title": "Join the network again",
+        "description": "The hub at {url} no longer accepts the certificate of {name}. Make a new invitation for Home Assistant. If {name} is still in the network, remove it first.",
         "data": {
-          "code": "Join code"
+          "code": "Code"
         },
         "data_description": {
-          "code": "One-time code from pcn-hub code --name {name} --roles observer."
+          "code": "16 letters and digits."
         }
       }
     },
+    "progress": {
+      "number": "Type this number where you made the invitation:\n\n# {number}"
+    },
     "error": {
       "invalid_url": "Enter the address as https://host:port.",
-      "invalid_fingerprint": "The fingerprint must be sha256: followed by 64 hex characters.",
       "invalid_name": "Use lowercase letters, digits and dashes, at most 31 characters.",
-      "fingerprint_mismatch": "The hub did not present a CA with this fingerprint. Check the fingerprint and the address.",
-      "tls_error": "The secure connection failed: the hub certificate does not match the address or the CA.",
+      "name_taken": "A device with this name is already in the network. Choose another name or remove that device.",
+      "malformed_code": "A code has 16 letters and digits, like ABCD-EFGH-IJKL-MNOP.",
+      "invalid_code": "The hub does not know this code. It may be mistyped, used or expired.",
+      "wrong_invitation": "This invitation is for another kind of device. Make one for Home Assistant.",
+      "refused": "Too many wrong numbers were typed. Make a new invitation.",
+      "hub_too_old": "This hub does not know invitations yet. Update it.",
+      "not_a_hub": "No hub answers at this address.",
+      "tls_error": "The secure connection failed: the hub certificate does not match the address.",
       "cannot_connect": "The hub cannot be reached. Check address, port and firewall.",
-      "invalid_code": "The join code is unknown, used, expired or made for another device name. Create a new one on the hub.",
       "rate_limited": "Too many attempts. Wait a minute and try again.",
       "unknown": "Unexpected error. The log has the details."
     },
     "abort": {
       "already_configured": "This hub is already configured.",
-      "reauth_successful": "Home Assistant has joined the hub again.",
+      "already_in_progress": "This hub is already being set up.",
+      "not_a_hub": "This is no hub.",
+      "reauth_successful": "Home Assistant is in the network again.",
       "unique_id_mismatch": "This hub has a different CA than the configured one."
     }
   },

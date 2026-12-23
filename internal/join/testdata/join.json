@@ -1,0 +1,16 @@
+{
+  "ca": "sha256:56f64538f60f6b79d75b6ff5c22fafa5c3b0c9a8bdfbced8f8562954cbdaaef7",
+  "code": "ABCD-OIB2-3456-7XYZ",
+  "commitment": "b7a43e377133f1543a690ba952adbdfd8d2a23c246c1f13f4ecbb38e27b1af56",
+  "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n-----END CERTIFICATE REQUEST-----\n",
+  "device_proof": "02e27db50ec11822035fd33243d3e6425bc44ded65aeeb26364f43231a888317",
+  "first_proof": "d61fcca87cfdb9b8b0f65dc73ee5a92ef7160e41f6484d07146175d36131b0dd",
+  "hub_nonce": "f0e0d0c0b0a090807060504030201000",
+  "hub_proof": "9ac809e13ca66f39c9910a900ddc1518559c3c49d070f8407cc8db68ff9b988c",
+  "id": "0ca7f590490c5f0c7402898eb3643f98",
+  "key": "682540416edec5ec626e0ed77621ac3de052cf1a5a486ae7f65d0554f067a5bd",
+  "name": "homeassistant",
+  "nonce": "000102030405060708090a0b0c0d0e0f",
+  "number": "016586",
+  "system": "Home Assistant"
+}

@@ -1,9 +1,11 @@
-"""Enrollment, renewal and the control calls against a local TLS hub."""
+"""Joining, renewal and the control calls against a local TLS hub."""
 
 from __future__ import annotations
 
+import asyncio
 import socket
 from collections.abc import AsyncIterator
+from typing import Any
 
 import aiohttp
 import pytest
@@ -14,13 +16,21 @@ from pcnlib.errors import (
     AuthError,
     CannotConnect,
     FingerprintMismatch,
+    HubTooOld,
     InvalidCode,
     InvalidName,
+    JoinRefused,
+    MalformedCode,
+    NameTaken,
+    NotAHub,
     NotWakeable,
+    NotYourHub,
     RateLimited,
     TlsError,
+    WrongInvitation,
     error_from_response,
 )
+from pcnlib.model import Enrollment
 
 
 @pytest.fixture
@@ -34,13 +44,31 @@ async def started(h: FakeHub) -> FakeHub:
     return h
 
 
-async def test_enroll_pins_ca_and_returns_identity(
-    hub: FakeHub, session: aiohttp.ClientSession
-) -> None:
-    hub.add_code("c0de", "homeassistant", ["observer"])
-    result = await api.enroll(
-        session, hub.url + "/", hub.fingerprint.upper(), " c0de ", "homeassistant"
-    )
+@pytest.fixture(autouse=True)
+def ask_often(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api, "JOIN_INTERVAL", 0.01)
+
+
+async def start(
+    hub: FakeHub, session: aiohttp.ClientSession, code: str, name: str = "homeassistant"
+) -> api.Joining:
+    return await api.Joining.start(session, await api.contact(hub.url), code, name)
+
+
+async def joined(hub: FakeHub, session: aiohttp.ClientSession) -> Enrollment:
+    joining = await start(hub, session, hub.invite())
+    hub.let_in(joining.number)
+    return await joining.wait()
+
+
+async def test_join_returns_identity(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    code = hub.invite()
+    joining = await start(hub, session, f" {code.lower()} ")
+    waiting = asyncio.create_task(joining.wait())
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    hub.let_in(joining.number)
+    result = await waiting
 
     assert result.url == hub.url
     assert result.fingerprint == hub.fingerprint
@@ -48,128 +76,202 @@ async def test_enroll_pins_ca_and_returns_identity(
     assert pki.fingerprint_pem(result.ca_pem) == hub.fingerprint
     assert pki.cert_matches_key(result.cert_pem, result.key_pem)
     assert pki.cert_common_name(result.cert_pem) == "homeassistant"
-    enroll = [r for r in hub.requests if r[1] == "/v1/enroll"]
-    assert len(enroll) == 1
-    # The key never leaves this side.
-    assert "PRIVATE KEY" not in str(enroll[0][2])
+    # Neither the key nor the code leaves this side, and the nonce only after the hub's.
+    assert {r[1] for r in hub.requests} == {"/v1/join"}
+    assert "PRIVATE KEY" not in str(hub.requests)
+    assert code.replace("-", "") not in str(hub.requests)
+    assert "nonce" not in hub.requests[0][2] and "nonce" in hub.requests[1][2]
 
 
-async def test_enroll_wrong_fingerprint_sends_nothing(
-    hub: FakeHub, session: aiohttp.ClientSession
+async def test_join_outlasts_a_short_failure(
+    hub: FakeHub, session: aiohttp.ClientSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    hub.add_code("c0de", "homeassistant", ["observer"])
-    with pytest.raises(FingerprintMismatch):
-        await api.enroll(session, hub.url, "sha256:" + "00" * 32, "c0de", "homeassistant")
-    assert hub.requests == []
-    assert "c0de" not in hub.used
+    joining = await start(hub, session, hub.invite())
+    hub.let_in(joining.number)
+    call, failures = api._Connection.call, [CannotConnect("away"), CannotConnect("away")]
+
+    async def flaky(*args: Any, **kw: Any) -> object:
+        if failures:
+            raise failures.pop()
+        return await call(*args, **kw)
+
+    monkeypatch.setattr(api._Connection, "call", flaky)
+    assert (await joining.wait()).name == "homeassistant"
 
 
-async def test_enroll_rejects_chain_without_ca(session: aiohttp.ClientSession) -> None:
-    ca = CA.create()
-    leaf, key = ca.issue_server(["127.0.0.1"])
-    h = await started(
-        FakeHub(ca=ca, chain_pem=leaf, server_key_pem=key, client_ca_pem=CA.create("clients").pem)
-    )
-    try:
-        with pytest.raises(FingerprintMismatch):
-            await api.enroll(session, h.url, h.fingerprint, "c0de", "homeassistant")
-    finally:
-        await h.stop()
+async def test_join_refused(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    joining = await start(hub, session, hub.invite())
+    hub.let_in("no number")
+    with pytest.raises(JoinRefused):
+        await joining.wait()
 
 
-async def test_enroll_rejects_leaf_not_signed_by_pinned_ca(session: aiohttp.ClientSession) -> None:
-    """An impostor may copy the real CA certificate into its chain; it cannot sign with it."""
-    real, fake = CA.create(), CA.create("impostor")
-    leaf, key = fake.issue_server(["127.0.0.1"])
-    h = await started(FakeHub(ca=fake, chain_pem=leaf + real.pem, server_key_pem=key))
-    h.add_code("c0de", "homeassistant", ["observer"])
-    try:
-        with pytest.raises(TlsError):
-            await api.enroll(session, h.url, pki.fingerprint_der(real.der), "c0de", "homeassistant")
-        assert h.requests == []
-    finally:
-        await h.stop()
-
-
-async def test_enroll_rejects_wrong_host_name(session: aiohttp.ClientSession) -> None:
-    h = await started(FakeHub(hosts=["hub.invalid"]))
-    h.add_code("c0de", "homeassistant", ["observer"])
-    try:
-        with pytest.raises(TlsError):
-            await api.enroll(session, h.url, h.fingerprint, "c0de", "homeassistant")
-        assert h.requests == []
-    finally:
-        await h.stop()
-
-
-async def test_enroll_rejects_different_ca_in_answer(session: aiohttp.ClientSession) -> None:
-    h = await started(FakeHub(answer_ca_pem=CA.create("other").pem))
-    h.add_code("c0de", "homeassistant", ["observer"])
-    try:
-        with pytest.raises(FingerprintMismatch):
-            await api.enroll(session, h.url, h.fingerprint, "c0de", "homeassistant")
-    finally:
-        await h.stop()
-
-
-@pytest.mark.parametrize(
-    ("code", "name"),
-    [("unknown", "homeassistant"), ("c0de", "other-name")],
-)
-async def test_enroll_invalid_code(
-    hub: FakeHub, session: aiohttp.ClientSession, code: str, name: str
-) -> None:
-    hub.add_code("c0de", "homeassistant", ["observer"])
+async def test_join_with_a_code_nobody_made(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    hub.invite()
     with pytest.raises(InvalidCode) as err:
-        await api.enroll(session, hub.url, hub.fingerprint, code, name)
+        await start(hub, session, "ABCD-EFGH-IJKL-MNOQ")
     assert err.value.status == 403
 
 
-async def test_enroll_code_works_once(hub: FakeHub, session: aiohttp.ClientSession) -> None:
-    hub.add_code("c0de", "homeassistant", ["observer"])
-    await api.enroll(session, hub.url, hub.fingerprint, "c0de", "homeassistant")
+async def test_code_lets_one_device_in(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    code = hub.invite()
+    await start(hub, session, code)
     with pytest.raises(InvalidCode):
-        await api.enroll(session, hub.url, hub.fingerprint, "c0de", "homeassistant")
+        await start(hub, session, code)
 
 
-async def test_enroll_rate_limited(hub: FakeHub, session: aiohttp.ClientSession) -> None:
-    hub.rate_limited = True
-    with pytest.raises(RateLimited):
-        await api.enroll(session, hub.url, hub.fingerprint, "c0de", "homeassistant")
-
-
-async def test_enroll_invalid_name_is_checked_locally(
+async def test_mistakes_show_before_anything_is_sent(
     hub: FakeHub, session: aiohttp.ClientSession
 ) -> None:
+    with pytest.raises(MalformedCode):
+        await start(hub, session, "ABCD-EFGH")
     with pytest.raises(InvalidName):
-        await api.enroll(session, hub.url, hub.fingerprint, "c0de", "Home Assistant")
+        await start(hub, session, hub.invite(), "Home Assistant")
     assert hub.requests == []
 
 
-async def test_enroll_unreachable(session: aiohttp.ClientSession) -> None:
+@pytest.mark.parametrize("roles", [("client",), ("agent",), ("observer", "client"), ()])
+async def test_refuses_an_invitation_for_something_else(
+    hub: FakeHub, session: aiohttp.ClientSession, roles: tuple[str, ...]
+) -> None:
+    with pytest.raises(WrongInvitation):
+        await start(hub, session, hub.invite(roles=roles))
+    assert hub.invitations[0].state == "open"
+
+
+@pytest.mark.parametrize(
+    "impostor",
+    [{"knows_code": False}, {"changes_nonce": True}],
+)
+async def test_impostor_gets_no_number(
+    session: aiohttp.ClientSession, impostor: dict[str, bool]
+) -> None:
+    h = await started(FakeHub(**impostor))
+    try:
+        joining = await start(h, session, h.invite())
+        with pytest.raises(NotYourHub):
+            await joining.wait()
+    except NotYourHub:
+        pass
+    finally:
+        await h.stop()
+
+
+async def test_answers_of_another_hub_do_not_fit(session: aiohttp.ClientSession) -> None:
+    """Somebody in between shows a CA of their own and passes everything on to the real hub."""
+    real = "sha256:" + "ab" * 32
+    h = await started(FakeHub(proof_ca=real))
+    try:
+        with pytest.raises(InvalidCode):
+            await start(h, session, h.invite())
+    finally:
+        await h.stop()
+
+
+async def test_name_taken(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    hub.taken.add("homeassistant")
+    code = hub.invite()
+    with pytest.raises(NameTaken):
+        await start(hub, session, code)
+    # The code still works with another name.
+    assert (await start(hub, session, code, "ha")).number
+
+
+async def test_join_rate_limited(hub: FakeHub, session: aiohttp.ClientSession) -> None:
+    hub.rate_limited = True
+    with pytest.raises(RateLimited):
+        await start(hub, session, hub.invite())
+
+
+async def test_hub_from_before_invitations(session: aiohttp.ClientSession) -> None:
+    h = await started(FakeHub(old=True))
+    try:
+        with pytest.raises(HubTooOld):
+            await start(h, session, h.invite())
+    finally:
+        await h.stop()
+
+
+async def test_contact_needs_a_ca(session: aiohttp.ClientSession) -> None:
+    ca = CA.create()
+    leaf, key = ca.issue_server(["127.0.0.1"])
+    # Without a CA in the chain, and with a real one that did not sign the certificate.
+    for chain in (leaf, leaf + CA.create("copied").pem):
+        h = await started(
+            FakeHub(
+                ca=ca,
+                chain_pem=chain,
+                server_key_pem=key,
+                client_ca_pem=CA.create("clients").pem,
+            )
+        )
+        try:
+            with pytest.raises(NotAHub):
+                await api.contact(h.url)
+        finally:
+            await h.stop()
+
+
+async def test_join_rejects_wrong_host_name(session: aiohttp.ClientSession) -> None:
+    h = await started(FakeHub(hosts=["hub.invalid"]))
+    try:
+        with pytest.raises(TlsError):
+            await start(h, session, h.invite())
+        assert h.requests == []
+    finally:
+        await h.stop()
+
+
+async def test_contact_by_address(hub: FakeHub) -> None:
+    """The address says where to connect, the URL what the hub is called."""
+    found = await api.contact(f"https://pcn-1a2b3c4d.local:{hub.port}", "127.0.0.1")
+    assert found.url == f"https://pcn-1a2b3c4d.local:{hub.port}"
+    assert found.fingerprint == hub.fingerprint
+
+
+async def test_contact_unreachable() -> None:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     with pytest.raises(CannotConnect):
-        await api.enroll(
-            session, f"https://127.0.0.1:{port}", "sha256:" + "00" * 32, "c", "homeassistant"
-        )
+        await api.contact(f"https://127.0.0.1:{port}")
 
 
 async def enrolled_client(
-    hub: FakeHub, session: aiohttp.ClientSession, roles: list[str]
-) -> tuple[api.PcnClient, object]:
-    hub.add_code("c0de", "homeassistant", roles)
-    result = await api.enroll(session, hub.url, hub.fingerprint, "c0de", "homeassistant")
+    hub: FakeHub, session: aiohttp.ClientSession
+) -> tuple[api.PcnClient, Enrollment]:
+    result = await joined(hub, session)
     ctx = pki.client_context(result.cert_pem, result.key_pem, result.ca_pem)
-    return api.PcnClient(session, result.url, ctx), result
+    return api.PcnClient(session, result.url, result.fingerprint, ctx), result
+
+
+async def test_hub_at_an_address_that_changes(session: aiohttp.ClientSession) -> None:
+    """The certificate has only the hub's own name. Another hub's name does not do."""
+    hub, other = FakeHub(), FakeHub(hosts=["pcn-00000000.local"])
+    hub.hosts = [pki.hub_name(hub.fingerprint)]
+    for h in (hub, other):
+        await h.start()
+    try:
+        client, _ = await enrolled_client(hub, session)
+        # Side by side, as the coordinator asks.
+        answers = await asyncio.gather(*(client.health() for _ in range(5)))
+        assert {a.version for a in answers} == {"test"}
+        with pytest.raises(TlsError):
+            await joined(other, session)
+        # The name alone does not do either.
+        client.set_ssl_context(pki.pinned_context(other.ca.pem))
+        with pytest.raises(TlsError):
+            await client.health()
+    finally:
+        for h in (hub, other):
+            await h.stop()
 
 
 async def test_renew_keeps_key_and_uses_certificate(
     hub: FakeHub, session: aiohttp.ClientSession
 ) -> None:
     hub.client_days = 20
-    client, result = await enrolled_client(hub, session, ["observer"])
+    client, result = await enrolled_client(hub, session)
     assert pki.needs_renewal(result.cert_pem)
 
     hub.client_days = 90
@@ -187,7 +289,7 @@ async def test_renew_keeps_key_and_uses_certificate(
 
 
 async def test_renew_rejects_other_ca(hub: FakeHub, session: aiohttp.ClientSession) -> None:
-    client, result = await enrolled_client(hub, session, ["observer"])
+    client, result = await enrolled_client(hub, session)
     with pytest.raises(FingerprintMismatch):
         await client.renew(result.cert_pem, result.key_pem, CA.create("other").pem)
 
@@ -195,14 +297,14 @@ async def test_renew_rejects_other_ca(hub: FakeHub, session: aiohttp.ClientSessi
 async def test_requests_without_certificate_are_refused(
     hub: FakeHub, session: aiohttp.ClientSession
 ) -> None:
-    client = api.PcnClient(session, hub.url, pki.pinned_context(hub.ca.pem))
+    client = api.PcnClient(session, hub.url, hub.fingerprint, pki.pinned_context(hub.ca.pem))
     with pytest.raises(AuthError) as err:
         await client.devices()
     assert err.value.status == 401
 
 
 async def test_read_and_control(hub: FakeHub, session: aiohttp.ClientSession) -> None:
-    client, _ = await enrolled_client(hub, session, ["observer"])
+    client, _ = await enrolled_client(hub, session)
     hub.devices = [
         {
             "name": "pc",
@@ -251,22 +353,25 @@ async def test_read_and_control(hub: FakeHub, session: aiohttp.ClientSession) ->
 
 
 async def test_unreachable_after_setup(hub: FakeHub, session: aiohttp.ClientSession) -> None:
-    client, _ = await enrolled_client(hub, session, ["observer"])
+    client, _ = await enrolled_client(hub, session)
     await hub.stop()
     with pytest.raises(CannotConnect):
         await client.devices()
 
 
 @pytest.mark.parametrize(
-    ("status", "body", "enrolling", "cls"),
+    ("status", "body", "joining", "cls"),
     [
         (
             403,
-            {"code": "forbidden", "message": "join code invalid, used or expired"},
+            {"code": "forbidden", "message": "code invalid, used or expired"},
             True,
             InvalidCode,
         ),
         (429, {"code": "forbidden", "message": "too many attempts"}, True, RateLimited),
+        (409, {"code": "wrong_program", "message": "x"}, True, InvalidCode),
+        (404, "404 page not found", True, HubTooOld),
+        (500, None, True, ApiError),
         (
             401,
             {"code": "unauthorized", "message": "certificate revoked or unknown"},
@@ -279,7 +384,7 @@ async def test_unreachable_after_setup(hub: FakeHub, session: aiohttp.ClientSess
         (500, "not json", False, ApiError),
     ],
 )
-def test_error_mapping(status: int, body: object, enrolling: bool, cls: type) -> None:
-    err = error_from_response(status, body, enrolling=enrolling)
+def test_error_mapping(status: int, body: object, joining: bool, cls: type) -> None:
+    err = error_from_response(status, body, joining=joining)
     assert type(err) is cls
     assert err.status == status

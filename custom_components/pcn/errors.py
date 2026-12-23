@@ -11,8 +11,8 @@ class InvalidUrl(PcnError):
     """The hub URL is not https://host[:port]."""
 
 
-class InvalidFingerprint(PcnError):
-    """The CA fingerprint is not sha256:<64 hex>."""
+class MalformedCode(PcnError):
+    """The code does not have 16 letters and digits."""
 
 
 class InvalidName(PcnError):
@@ -23,8 +23,24 @@ class CannotConnect(PcnError):
     """The hub did not answer: refused, timed out, name not resolved."""
 
 
+class NotAHub(PcnError):
+    """Something answered at the address, but it presented no CA of its own."""
+
+
+class NotYourHub(PcnError):
+    """The hub that answered does not know the code, or it changed its mind on the way."""
+
+
+class WrongInvitation(PcnError):
+    """The invitation would give Home Assistant another role than observer."""
+
+
+class JoinRefused(PcnError):
+    """Too many wrong numbers were typed."""
+
+
 class FingerprintMismatch(PcnError):
-    """The hub presented no CA with the expected fingerprint."""
+    """The hub answered with another CA than the one this device belongs to."""
 
 
 class TlsError(PcnError):
@@ -42,11 +58,19 @@ class ApiError(PcnError):
 
 
 class InvalidCode(ApiError):
-    """The join code is unknown, used or expired."""
+    """The code is unknown, used or expired."""
+
+
+class NameTaken(ApiError):
+    """A device with this name is in the network."""
+
+
+class HubTooOld(ApiError):
+    """The hub does not know invitations yet."""
 
 
 class RateLimited(ApiError):
-    """Too many enrollment attempts."""
+    """Too many attempts to join."""
 
 
 class AuthError(ApiError):
@@ -57,7 +81,7 @@ class NotWakeable(ApiError):
     """The device has no MAC address configured."""
 
 
-def error_from_response(status: int, body: object, *, enrolling: bool = False) -> ApiError:
+def error_from_response(status: int, body: object, *, joining: bool = False) -> ApiError:
     """Map a non-2xx answer of the hub to an exception."""
     code = message = ""
     if isinstance(body, dict):
@@ -65,8 +89,14 @@ def error_from_response(status: int, body: object, *, enrolling: bool = False) -
         message = str(body.get("message") or "")
     if status == 429:
         return RateLimited(status, code, message)
-    if enrolling and status == 403:
-        return InvalidCode(status, code, message)
+    if joining:
+        if code == "name_taken":
+            return NameTaken(status, code, message)
+        if status in (403, 409):
+            return InvalidCode(status, code, message)
+        if status in (401, 404, 405):
+            return HubTooOld(status, code, message)
+        return ApiError(status, code, message)
     if status == 409 and code == "not_wakeable":
         return NotWakeable(status, code, message)
     if status in (401, 403):

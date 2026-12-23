@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from fakehub import FakeHub
@@ -16,8 +17,15 @@ if str(REPO) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> Iterator[None]:
+def auto_enable_custom_integrations(
+    enable_custom_integrations: None, mock_async_zeroconf: MagicMock
+) -> Iterator[None]:
     yield
+
+
+@pytest.fixture(autouse=True)
+def ask_often(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("custom_components.pcn.api.JOIN_INTERVAL", 0.01)
 
 
 @pytest.fixture
