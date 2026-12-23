@@ -12,11 +12,13 @@ fail() {
 		tail -n 30 "$hublog" >&2 || true
 	fi
 	if [[ "$(uname)" == Darwin ]]; then
-		name="$(sed -n 's/.*name=\(pcn-.*\)/\1/p' "$hublog" | tail -n1)"
-		echo "what the system's own resolver finds for $name:" >&2
-		dns-sd -G v4 "$name" >&2 & sleep 4; kill $! || true
+		ifconfig | grep -E "^[a-z]|inet " >&2
+		sudo tcpdump -ni any udp port 5353 >&2 & sleep 2
+		echo "as the user:" >&2
+		PCN_HOME="$work/a" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
 		echo "as root:" >&2
-		sudo "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
+		sudo env PCN_HOME="$work/b" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
+		sleep 2; sudo killall tcpdump || true
 	fi
 	exit 1
 }
