@@ -5,6 +5,8 @@
 #
 # With MACOS_SIGN_P12 and the other secrets of the release, it is signed and notarized for other Macs.
 set -euo pipefail
+# They stay in this shell; no program below finds them in its environment.
+export -n MACOS_SIGN_P12 MACOS_SIGN_PASSWORD MACOS_NOTARY_KEY
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 PROGRAMS="$(cd "$1" && pwd)"
@@ -13,8 +15,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 python3 -m venv "$work/python"
-"$work/python/bin/pip" install -q dmgbuild==2.0.0
-export PATH="$work/python/bin:$PATH"
+"$work/python/bin/pip" install -q --require-hashes --only-binary :all: -r "$root/deploy/release/dmgbuild.txt"
+export DMGBUILD="$work/python/bin/dmgbuild"
 
 if [[ -n "${MACOS_SIGN_P12:-}" ]]; then
 	keychain="$work/sign.keychain-db" password="$(uuidgen)"

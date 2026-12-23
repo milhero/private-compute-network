@@ -119,7 +119,7 @@ case "${1:-}" in
     DMG="$OUT/Private-Compute-Network.dmg"
     echo "==> Building $DMG"
     rm -f "$DMG"
-    dmgbuild -s "$ROOT/dmg/settings.py" -D app="$APP" -D folder="$ROOT/dmg" "$APP_NAME" "$DMG"
+    "${DMGBUILD:-dmgbuild}" -s "$ROOT/dmg/settings.py" -D app="$APP" -D folder="$ROOT/dmg" "$APP_NAME" "$DMG"
     if [[ "$SIGN_IDENTITY" != - ]]; then codesign --timestamp --sign "$SIGN_IDENTITY" "$DMG"; fi
     if [[ -n "${NOTARY_KEY_FILE:-}" ]]; then
         xcrun notarytool submit "$DMG" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
