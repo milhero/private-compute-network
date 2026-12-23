@@ -2,6 +2,7 @@
 package paths
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -39,6 +40,28 @@ func ForOS() (Paths, error) {
 		p.Data = d
 	}
 	return p, nil
+}
+
+// Hub returns the folders of the hub. On Linux these are the system folders for root, for the service
+// account that owns them and wherever a hub is set up there already; otherwise the hub belongs to the
+// current user and gets a folder of its own next to the device's files.
+func Hub() (Paths, error) {
+	if runtime.GOOS == "linux" && os.Getenv("PCN_HOME") == "" && systemHub() {
+		return Paths{Config: SystemConfig, Data: SystemData}, nil
+	}
+	p, err := forOS()
+	if err != nil {
+		return p, err
+	}
+	return Paths{Config: filepath.Join(p.Config, "hub"), Data: filepath.Join(p.Data, "hub")}, nil
+}
+
+func systemHub() bool {
+	if os.Geteuid() == 0 || ownedBySelf(SystemConfig) {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(SystemConfig, "hub.yml"))
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 func forOS() (Paths, error) {

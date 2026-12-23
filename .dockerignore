@@ -1,0 +1,3 @@
+*
+!dist/linux-*/pcn-hub
+!deploy/docker/data

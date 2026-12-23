@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +15,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	_ "time/tzdata" // Windows and small containers have no time zone database
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -26,6 +26,7 @@ import (
 	"github.com/milhero/private-compute-network/hub/server"
 	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/hub/surface"
+	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/prompt"
 	"github.com/milhero/private-compute-network/internal/version"
@@ -33,9 +34,12 @@ import (
 
 // Config is hub.yml.
 type Config struct {
-	Listen    string    `yaml:"listen"`
-	DataDir   string    `yaml:"data_dir"`
-	Hosts     []string  `yaml:"hosts"`
+	Listen  string `yaml:"listen"`
+	DataDir string `yaml:"data_dir"`
+	// Hosts are the fixed names and addresses of the hub.
+	Hosts []string `yaml:"hosts"`
+	// Discovery lets devices on the local network find the hub by a name made from its CA.
+	Discovery bool      `yaml:"discovery"`
 	BlobQuota api.Bytes `yaml:"blob_quota"`
 	// MinDiskFree is the free space uploads must leave on the hub's disk.
 	MinDiskFree       api.Bytes      `yaml:"min_disk_free"`
@@ -104,65 +108,50 @@ func main() {
 	ask := prompt.Terminal(os.Stdin, os.Stderr)
 	var configPath string
 	root := &cobra.Command{Use: "pcn-hub", Short: "Queue, scheduler and certificate authority of a pcn network", SilenceUsage: true, SilenceErrors: true, Version: version.Version}
-	root.PersistentFlags().StringVar(&configPath, "config", "/etc/pcn/hub.yml", "config file")
+	home, err := paths.Hub()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
+	}
+	root.PersistentFlags().StringVar(&configPath, "config", filepath.Join(home.Config, "hub.yml"), "config file")
 
-	var initHosts []string
-	var initData, initListen string
-	initQuota := 40 * api.GiB
+	setup := setupOptions{DataDir: home.Data, Listen: ":7443", BlobQuota: 40 * api.GiB}
 	initCmd := &cobra.Command{
 		Use:   "init",
 		Short: "Create CA, server certificate, master key and config",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir := filepath.Dir(configPath)
-			if _, err := os.Stat(filepath.Join(dir, "ca", "ca.key")); err == nil {
-				return errors.New("a CA already exists in " + dir + "; refusing to overwrite it")
+			if !cmd.Flags().Changed("discovery") {
+				setup.Discovery = len(setup.Hosts) == 0
 			}
-			if len(initHosts) == 0 && ask != nil {
-				s, err := ask.Ask(cmd.Context(), prompt.Question{Label: "Host names and addresses", Hint: "how devices reach the hub, comma separated, e.g. 10.86.0.1,hub.home"})
-				if err != nil {
-					return err
-				}
-				initHosts = strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
-			}
-			if len(initHosts) == 0 {
-				return errors.New("--hosts is required (names and addresses clients use to reach the hub)")
-			}
-			ca, err := pki.NewCA("pcn CA", pki.CAValidity)
+			url, err := setupHub(configPath, setup)
 			if err != nil {
 				return err
 			}
-			if err := ca.Save(filepath.Join(dir, "ca")); err != nil {
-				return err
-			}
-			c := defaults()
-			c.Hosts, c.DataDir, c.Listen, c.dir = initHosts, initData, initListen, dir
-			if err := writeServerCert(c, ca); err != nil {
-				return err
-			}
-			if _, err := store.LoadOrCreateMasterKey(c.path("master.key")); err != nil {
-				return err
-			}
-			b, _ := yaml.Marshal(map[string]any{"listen": c.Listen, "data_dir": c.DataDir, "hosts": c.Hosts, "blob_quota": initQuota.String(),
-				"snapshot_retention": "1h", "result_retention": "168h", "log_retention": "720h"})
-			if err := pki.WriteFileAtomic(configPath, b, 0o640); err != nil {
-				return err
-			}
-			fmt.Println("created", configPath, "and CA in", filepath.Join(dir, "ca"))
+			fmt.Printf("created %s and CA in %s\ndevices reach this hub at %s\n", configPath, filepath.Join(filepath.Dir(configPath), "ca"), url)
 			return nil
 		},
 	}
-	initCmd.Flags().StringSliceVar(&initHosts, "hosts", nil, "host names and IP addresses for the server certificate")
-	initCmd.Flags().StringVar(&initData, "data-dir", "/var/lib/pcn", "data directory")
-	initCmd.Flags().StringVar(&initListen, "listen", ":7443", "address and port the hub listens on")
-	initCmd.Flags().Var(&initQuota, "blob-quota", "space for snapshots, toolboxes and results")
+	initCmd.Flags().StringSliceVar(&setup.Hosts, "hosts", nil, "fixed names and addresses of the hub; without any, devices find it on the local network")
+	initCmd.Flags().BoolVar(&setup.Discovery, "discovery", false, "let devices on the local network find the hub by its name (default: on without --hosts)")
+	initCmd.Flags().StringVar(&setup.DataDir, "data-dir", setup.DataDir, "data directory")
+	initCmd.Flags().StringVar(&setup.Listen, "listen", setup.Listen, "address and port the hub listens on")
+	initCmd.Flags().Var(&setup.BlobQuota, "blob-quota", "space for snapshots, toolboxes and results")
 
+	var serveInit bool
 	serveCmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the hub",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, err := os.Stat(configPath); serveInit && errors.Is(err, os.ErrNotExist) {
+				setup.Discovery = true
+				if _, err := setupHub(configPath, setup); err != nil {
+					return err
+				}
+			}
 			return serve(configPath)
 		},
 	}
+	serveCmd.Flags().BoolVar(&serveInit, "init", false, "set the hub up first when there is none yet, for containers")
 
 	var codeName, codeRoles string
 	var codeProjects, codeTags []string
@@ -210,12 +199,7 @@ func main() {
 			if err != nil {
 				return err
 			}
-			host := "<hub address>"
-			if len(c.Hosts) > 0 {
-				host = c.Hosts[0]
-			}
-			_, port, _ := net.SplitHostPort(c.Listen)
-			hubURL := "https://" + net.JoinHostPort(host, port)
+			hubURL := c.url(fp)
 			tool := "pcn-agent"
 			if !slices.Contains(roles, api.RoleAgent) {
 				tool = "pcn"
@@ -346,7 +330,7 @@ func main() {
 		},
 	}
 
-	root.AddCommand(initCmd, serveCmd, codeCmd, grantCmd, revokeCmd, devicesCmd)
+	root.AddCommand(initCmd, serveCmd, codeCmd, grantCmd, revokeCmd, devicesCmd, backupCmd(&configPath), restoreCmd(&configPath, home.Data), serviceCmd(&configPath))
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if ask == nil {
 			return cmd.Help()
@@ -372,7 +356,11 @@ func main() {
 }
 
 func writeServerCert(c Config, ca *pki.CA) error {
-	certPEM, keyPEM, err := ca.IssueServer(c.Hosts, pki.ServerValidity)
+	names, err := c.names(ca.CertPEM)
+	if err != nil {
+		return err
+	}
+	certPEM, keyPEM, err := ca.IssueServer(names, pki.ServerValidity)
 	if err != nil {
 		return err
 	}
@@ -392,8 +380,12 @@ func serve(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("load CA (run pcn-hub init first): %w", err)
 	}
+	names, err := c.names(ca.CertPEM)
+	if err != nil {
+		return err
+	}
 	// Renew the server certificate well before it expires, e.g. after host names changed in hub.yml.
-	if cert, err := os.ReadFile(c.path("server.crt")); err != nil || needsServerRenewal(cert, c.Hosts) {
+	if cert, err := os.ReadFile(c.path("server.crt")); err != nil || needsServerRenewal(cert, names) {
 		if err := writeServerCert(c, ca); err != nil {
 			return err
 		}
@@ -424,6 +416,13 @@ func serve(configPath string) error {
 	go srv.Maintain(ctx, c.SnapshotRetention.D(), c.ResultRetention.D(), c.LogRetention.D())
 	srv.Surface.Cfg = c.Surface
 	go srv.Surface.Run(ctx)
+	if c.Discovery {
+		a, err := c.announcer(ca.CertPEM, log)
+		if err != nil {
+			return err
+		}
+		go a.Run(ctx)
+	}
 
 	hs := &http.Server{Addr: c.Listen, Handler: srv.Handler(), TLSConfig: tlsCfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 1)

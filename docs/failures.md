@@ -13,6 +13,11 @@ started at most 3 times, then it ends as `lost`.
 - **Hub restart** (update, power cut of the mini PC): running jobs stay with their devices.
   Heartbeats missed while the hub was down do not count; a device that does not report within 45 s
   of the start loses its job as usual. Test: `TestHubRestartKeepsRunningJobs`.
+- **The hub gets another address** (a laptop on another network): devices look it up by name for every
+  new connection and find it again within seconds. When no answer comes they try its last address.
+  Tests: `TestLookupAndBrowse`, `TestHubWithoutFixedAddressGetsAName`.
+- **The hub's machine is lost**: `pcn-hub restore` brings the same hub back on another one
+  ([setup.md](setup.md#backup-and-moving-the-hub)). Test: `TestRestoredHubIsTheSameHub`.
 - **`pcn run --wait` on the server** runs the job there instead and records it for the hub
   (`built here, not signed` in `pcn verify`). `--no-fallback` exits with 125 instead, for scripts
   with their own fallback. If the hub took the job but its answer was lost, the hub cancels its

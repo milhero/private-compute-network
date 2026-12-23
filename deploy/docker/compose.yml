@@ -1,0 +1,17 @@
+# The hub on a machine that is always on, such as a NAS.
+#
+#   docker compose up -d
+#   docker compose exec hub pcn-hub code --name laptop --roles agent,client
+services:
+  hub:
+    image: pcn-hub
+    restart: unless-stopped
+    # Devices find the hub by multicast, which does not reach a container on a network of its own.
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - hub:/data
+volumes:
+  hub:

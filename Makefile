@@ -3,19 +3,21 @@ LDFLAGS := -s -w -X github.com/milhero/private-compute-network/internal/version.
 PLATFORMS := linux/amd64 linux/arm64 darwin/arm64 windows/amd64
 BINARIES := pcn:./cli pcn-agent:./agent pcn-hub:./hub
 
-.PHONY: build test vet clean tokens
+.PHONY: build image test vet clean tokens
 
 build:
 	@for p in $(PLATFORMS); do \
 		os=$${p%/*}; arch=$${p#*/}; ext=""; [ "$$os" = windows ] && ext=".exe"; \
 		for b in $(BINARIES); do \
 			name=$${b%%:*}; pkg=$${b#*:}; \
-			[ "$$name" = pcn-hub ] && [ "$$os" != linux ] && continue; \
 			echo "build $$name $$os/$$arch"; \
 			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" \
 				-o dist/$$os-$$arch/$$name$$ext $$pkg || exit 1; \
 		done; \
 	done
+
+image: build
+	docker build -f deploy/docker/Dockerfile -t pcn-hub .
 
 test:
 	go test ./...

@@ -6,14 +6,50 @@ name below is an example; the scripts take them as options.
 ## 1. Build
 
 ```sh
-make build            # dist/<os>-<arch>/pcn, pcn-agent (and pcn-hub on Linux)
+make build            # dist/<os>-<arch>/pcn, pcn-agent and pcn-hub
 make test
 ```
 
 ## 2. Hub
 
-The hub runs in a small Linux container at home (on Proxmox: `deploy/proxmox/create-hub-lxc.sh`
-creates an unprivileged Debian container with a fixed address). Inside it, as root:
+One machine is the hub: it keeps the queue, decides where a job runs and issues the certificates. It
+can be one of the computers that run jobs, a machine that is always on, or a small Linux container of
+its own. While the hub is off, `pcn run --wait` runs jobs on the machine they were started on.
+
+### On one of your computers
+
+```sh
+pcn-hub init              # creates the certificate authority and the settings, prints the hub's address
+pcn-hub service install   # starts the hub now and at every login (macOS, Linux with systemd)
+pcn-hub code --name laptop --roles agent,client
+```
+
+The address is a name such as `https://pcn-1a2b3c4d.local:7443`. It comes from the certificate
+authority, so it stays the same when the computer gets another address or the hub moves to another
+machine. Devices on the same network find the hub by it with multicast DNS and accept the answer only
+with the hub's certificate. Networks that keep their devices apart, as guest Wi-Fi often does, block
+that; give the hub fixed addresses there: `pcn-hub init --hosts 192.168.1.20`.
+
+A hub in your user account keeps its files in `~/Library/Application Support/Private Compute Network`
+on a Mac, below `%LOCALAPPDATA%\Private Compute Network` on Windows and in `~/.config/pcn/hub` and
+`~/.local/share/pcn/hub` on Linux. On Windows start it with `pcn-hub serve` and allow it on private
+networks when the firewall asks.
+
+### In a container, for example on a NAS
+
+```sh
+make image
+docker compose -f deploy/docker/compose.yml up -d
+docker compose -f deploy/docker/compose.yml exec hub pcn-hub code --name laptop --roles agent,client
+```
+
+The container uses the host's network, because multicast does not reach a container on a network of
+its own.
+
+### On a Linux host of its own, with a tunnel to a server
+
+On Proxmox `deploy/proxmox/create-hub-lxc.sh` creates an unprivileged Debian container with a fixed
+address. Inside it, as root:
 
 ```sh
 deploy/hub/install-hub.sh --bin /root/pcn/bin \
@@ -25,7 +61,9 @@ This installs `pcn-hub` as a service, creates the certificate authority, prepare
 to the server, sets the firewall (API port from the home network and, through the tunnel, from the
 server only) and turns on automatic security updates. It prints the hub's tunnel key.
 
-Join codes are made on the hub:
+### Join codes
+
+Join codes are made on the hub, here on the one from `install-hub.sh`:
 
 ```sh
 runuser -u pcn-hub -- pcn-hub code --name pc --roles agent,operator
@@ -45,6 +83,19 @@ what the agent's certificate may see. A device that joined without it gets the r
 `--projects` limits a device to some projects: it submits and runs only their jobs and receives only
 their secrets. `--tags` sets tags the device cannot drop from its own reports. Enrolling a name again
 ends the certificates issued to it before.
+
+### Backup and moving the hub
+
+```sh
+pcn-hub backup hub.tar.gz     # certificate authority, keys, settings, database; the hub may keep running
+pcn-hub restore hub.tar.gz    # on the new machine, instead of init
+```
+
+The restored hub is the same hub: devices need no new code, and with discovery they find it by
+themselves. Jobs that were waiting or running at the time of the backup are cancelled. Toolbox images
+are left out unless `--toolboxes` is given. Whoever has the file can act as your hub and read the
+stored secrets, so keep it like a password or encrypt it: `pcn-hub backup - | age -p > hub.age`.
+Stop the old hub before you start the new one.
 
 ## 3. Server (Linux with Docker)
 
@@ -155,7 +206,8 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 
 | What | Default | Where to change |
 |---|---|---|
-| hub API | 7443/tcp | `install-hub.sh --port` |
+| hub API | 7443/tcp | `pcn-hub init --listen`, `install-hub.sh --port` |
+| finding the hub | 5353/udp, multicast on the local network | `discovery` in `hub.yml` |
 | tunnel | 51820/udp on the server | `setup-vps.sh --wg-port`, `install-hub.sh --vps-endpoint` |
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
 | job networks | 10.213.0.0/16, one /24 per job | `--pool` of the installer and of `pcn-agent enroll` (both must match), `network_pool` in `agent.yml` |

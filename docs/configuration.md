@@ -49,13 +49,14 @@ Next to `agent.yml`. The agent writes it when the desktop app changes a setting 
 
 ## hub.yml
 
-`/etc/pcn/hub.yml` in the hub container. `install-hub.sh` writes the first version.
+`/etc/pcn/hub.yml` for a hub set up with `install-hub.sh`, otherwise in the folder `pcn-hub init` names.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `listen` | `:7443` | API address |
-| `data_dir` | `/var/lib/pcn` | database, certificate authority and stored files |
-| `hosts` | from `install-hub.sh` | names and addresses in the hub's certificate; the certificate is renewed when they change |
+| `data_dir` | from `pcn-hub init` | database and stored files |
+| `hosts` | none | fixed names and addresses in the hub's certificate; the certificate is renewed when they change |
+| `discovery` | false | devices on the local network find the hub by the name `pcn-<id>.local`; `pcn-hub init` turns it on when it gets no `--hosts` |
 | `blob_quota` | `40G` | space for snapshots, toolboxes and results |
 | `min_disk_free` | `2G` | uploads are refused when they would leave less free space on the hub's disk; `pcn run --wait` then runs the job locally |
 | `snapshot_retention` | `1h` | how long project snapshots stay after their jobs ended |
