@@ -81,13 +81,17 @@ public struct Setup: Sendable {
 
     /// The services that run a program out of this app. After an update they still run the old one.
     public var ownServices: [String] {
-        Self.services.filter { label in
+        let own = Self.programs.map { Self.real(helpers.appending(path: $0)) }
+        return Self.services.filter { label in
             let file = home.appending(path: "Library/LaunchAgents/\(label).plist")
             guard let data = try? Data(contentsOf: file),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   let program = (plist["ProgramArguments"] as? [String])?.first else { return false }
-            let real = URL(filePath: program).resolvingSymlinksInPath().path(percentEncoded: false)
-            return real.hasPrefix(helpers.resolvingSymlinksInPath().path(percentEncoded: false) + "/")
+            return own.contains(Self.real(URL(filePath: program)))
         }
+    }
+
+    private static func real(_ file: URL) -> String {
+        file.resolvingSymlinksInPath().path(percentEncoded: false)
     }
 }
