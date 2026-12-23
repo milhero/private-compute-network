@@ -23,6 +23,39 @@ import (
 // DefaultMaxBytes bounds snapshots and extractions (uncompressed).
 const DefaultMaxBytes = 2 << 30
 
+const (
+	// maxWindow is how far back a compressed archive may refer. The decoder keeps that much in memory,
+	// and the archive says how much it is.
+	maxWindow = 128 << 20
+	// maxHeaders is what headers and padding may add to the files of an archive.
+	maxHeaders = 1 << 30
+)
+
+// Read opens a compressed archive whose files take up to maxBytes. It bounds the memory for unpacking
+// and the length as a whole; the caller adds up the files. close must be called at the end.
+func Read(r io.Reader, maxBytes int64) (tr *tar.Reader, close func(), err error) {
+	zr, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(maxWindow))
+	if err != nil {
+		return nil, nil, err
+	}
+	return tar.NewReader(&bounded{zr, maxBytes + maxHeaders}), zr.Close, nil
+}
+
+// bounded fails with ErrTooLarge past its limit. An end there would look like the end of the archive
+// and hide the files behind it.
+type bounded struct {
+	r    io.Reader
+	left int64
+}
+
+func (b *bounded) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if b.left -= int64(n); b.left < 0 {
+		return 0, ErrTooLarge
+	}
+	return n, err
+}
+
 // ErrTooLarge is returned when an archive exceeds its size limit.
 var ErrTooLarge = errors.New("archive exceeds size limit")
 
@@ -266,12 +299,11 @@ func ExtractFiltered(r io.Reader, dest string, maxBytes int64, allow func(name s
 	if err != nil {
 		return err
 	}
-	zr, err := zstd.NewReader(r)
+	tr, end, err := Read(r, maxBytes)
 	if err != nil {
 		return err
 	}
-	defer zr.Close()
-	tr := tar.NewReader(zr)
+	defer end()
 	var total int64
 	var links []string
 	for {

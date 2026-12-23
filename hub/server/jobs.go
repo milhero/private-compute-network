@@ -11,6 +11,7 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -54,14 +55,15 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Spec.Reuse > 0 {
 		var err error
-		if req.Tree, err = s.treeOf(req.SnapshotBlob); err != nil {
+		// Without a list of its files a snapshot equals no other, and the job runs.
+		if req.Tree, err = s.treeOf(req.SnapshotBlob); err != nil && !errors.Is(err, snapshot.ErrTooManyFiles) {
 			writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "snapshot: "+err.Error())
 			return
 		}
 		// A job sent to one device is meant to run there. A repeated submit gets the job it already has.
 		_, err = s.Store.SubmittedJob(id.Name, req.Key)
 		if first := req.Key == "" || errors.Is(err, store.ErrNotFound); first && !req.Fresh && req.Device == "" {
-			if j, ok := s.reuse(r.Context(), req, id.Name); ok {
+			if j, ok := s.reuse(r.Context(), req, id); ok {
 				_ = s.Store.Audit(id.Name, "reuse", j.ID, j.Spec.Project+"/"+j.Spec.Name+" from "+j.Reused)
 				s.JobChanged(j)
 				writeJSON(w, http.StatusCreated, j)

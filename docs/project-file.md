@@ -198,6 +198,9 @@ hub reuses a result only when all of this holds, and runs the job otherwise:
 - The toolbox and every image are still the ones the earlier run had. For public images the hub asks the
   registry; a registry that does not answer means the job runs.
 - The device that would get the job now has the same architecture.
+- The device that ran it is still in the network and has not joined again since.
+- Whoever submits the job may see the earlier one in full: a device with the role `submit` gets only
+  results of its own jobs, one with the role `client` those of all.
 - The job has `network: none` and no secrets, because what comes from there can change unnoticed.
 
 Two things are not compared: the times of the files, and what the dependency cache of a device held.

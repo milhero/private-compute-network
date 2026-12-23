@@ -79,7 +79,13 @@ func New(t testing.TB) *Hub {
 // identity uses hubURL, which may point at a proxy in front of the hub.
 func (h *Hub) Enroll(t testing.TB, dir, name, hubURL string, roles ...api.Role) config.Identity {
 	t.Helper()
-	code, err := h.Server.Store.CreateCode(name, store.Grant{Roles: roles}, time.Minute)
+	return h.EnrollGrant(t, dir, name, hubURL, store.Grant{Roles: roles})
+}
+
+// EnrollGrant is Enroll for a device that is limited to projects or has tags.
+func (h *Hub) EnrollGrant(t testing.TB, dir, name, hubURL string, g store.Grant) config.Identity {
+	t.Helper()
+	code, err := h.Server.Store.CreateCode(name, g, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +98,7 @@ func (h *Hub) Enroll(t testing.TB, dir, name, hubURL string, roles ...api.Role) 
 		t.Fatal(err)
 	}
 	role := "client"
-	if roles[0] == api.RoleAgent {
+	if g.Roles[0] == api.RoleAgent {
 		role = "agent"
 	}
 	id := config.Identity{Dir: dir, Role: role, Hub: hubURL, Name: name}

@@ -15,7 +15,8 @@ import (
 )
 
 // treeOf works out what the files of a snapshot are. What the submitter says about them is not enough
-// here: a wrong word would give others the result of other files.
+// here: a wrong word would give others the result of other files. One snapshot is read at a time, as
+// each takes some memory.
 func (s *Server) treeOf(blob string) (string, error) {
 	c := &s.trees
 	c.mu.Lock()
@@ -44,7 +45,7 @@ type treeCache struct {
 
 // reuse answers a submit with the result of an earlier run, if there is one that says exactly what a
 // new run would. In doubt there is none and the job runs.
-func (s *Server) reuse(ctx context.Context, req api.SubmitRequest, by string) (api.Job, bool) {
+func (s *Server) reuse(ctx context.Context, req api.SubmitRequest, by Identity) (api.Job, bool) {
 	rows, err := s.Store.Passed(req.Tree, req.Spec.Key(), 10)
 	if err != nil || len(rows) == 0 {
 		return api.Job{}, false
@@ -59,6 +60,10 @@ func (s *Server) reuse(ctx context.Context, req api.SubmitRequest, by string) (a
 		return api.Job{}, false
 	}
 	for _, row := range rows {
+		// A result with its files goes only to those who may see the job it comes from in full.
+		if !by.owns(row.Job) {
+			continue
+		}
 		st, ok := s.reusable(ctx, req, row, dev.Arch)
 		if !ok {
 			continue
@@ -79,7 +84,7 @@ func (s *Server) reuse(ctx context.Context, req api.SubmitRequest, by string) (a
 		if err != nil {
 			return api.Job{}, false
 		}
-		j, err := s.Store.CreateReused(req, by, store.Reuse{ID: id, From: row.ID, Result: st.Result, Attestation: b,
+		j, err := s.Store.CreateReused(req, by.Name, store.Reuse{ID: id, From: row.ID, Result: st.Result, Attestation: b,
 			Log: fmt.Sprintf("[pcn] nothing ran: this is the result of %s, which passed on %s (%s) at %s with the same files, job and images\n",
 				row.ID, st.Device, st.Arch, ran.UTC().Format("2006-01-02 15:04 UTC"))})
 		if err != nil {

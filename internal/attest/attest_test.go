@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,16 @@ func archive(t *testing.T, files map[string]string) []byte {
 	tw.Close()
 	zw.Close()
 	return buf.Bytes()
+}
+
+func TestFilesBoundsItsMemory(t *testing.T) {
+	long := map[string]string{}
+	for i := range 40 {
+		long[strings.Repeat("/abcdefg", 1<<17-10)[1:]+strconv.Itoa(i)] = ""
+	}
+	if _, err := Files(bytes.NewReader(archive(t, long)), 1<<20); err == nil || !strings.Contains(err.Error(), "memory") {
+		t.Fatalf("40 names of a megabyte each: %v", err)
+	}
 }
 
 func signer(t *testing.T, ca *pki.CA) *Signer {

@@ -254,9 +254,13 @@ func (s *Store) Revoke(name string) error {
 }
 
 // endIdentity revokes the certificates issued to a name, and the invitation it came in with: that one
-// would hand out another certificate.
+// would hand out another certificate. What the device computed is no longer reused either, since it may
+// have been removed because nobody trusts it any more.
 func endIdentity(tx *sql.Tx, name string) error {
 	if _, err := tx.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE jobs SET spec_key = '' WHERE device = ? AND spec_key != ''`, name); err != nil {
 		return err
 	}
 	_, err := tx.Exec(`DELETE FROM invitations WHERE device = ? AND state = ?`, name, string(api.InvitationConfirmed))

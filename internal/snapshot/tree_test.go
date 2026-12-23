@@ -3,11 +3,16 @@ package snapshot
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestTree(t *testing.T) {
@@ -75,5 +80,45 @@ func TestTreeRefusesArchivesWithTwoReadings(t *testing.T) {
 	}
 	if _, err := Tree(evil(t, &tar.Header{Name: "a", Typeflag: tar.TypeReg, Size: 10}), 5); err == nil {
 		t.Error("larger than allowed")
+	}
+}
+
+func TestTheLimitIsNotTheEnd(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, name := range []string{"a", "b"} {
+		tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644})
+	}
+	tw.Close()
+	// The limit lies exactly between the two files.
+	tr := tar.NewReader(&bounded{&buf, 512})
+	if _, err := tr.Next(); err != nil {
+		t.Fatal(err)
+	}
+	if hdr, err := tr.Next(); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("%v %v", hdr, err)
+	}
+}
+
+func TestTreeBoundsItsMemory(t *testing.T) {
+	// Long names cost memory, too: 80 of a megabyte each pass every limit on size and number.
+	var long []*tar.Header
+	for i := range 80 {
+		long = append(long, &tar.Header{Name: fmt.Sprintf("%d%s", i, strings.Repeat("/abcdefg", 1<<17-10)), Typeflag: tar.TypeReg, Mode: 0o644})
+	}
+	if _, err := Tree(evil(t, long...), DefaultMaxBytes); !errors.Is(err, ErrTooManyFiles) {
+		t.Errorf("long names: %v", err)
+	}
+	var wide bytes.Buffer
+	zw, err := zstd.NewWriter(&wide, zstd.WithWindowSize(4*maxWindow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw.Write(make([]byte, 1<<20))
+	zw.Flush()
+	zw.Write(make([]byte, 1<<20))
+	zw.Close()
+	if _, err := Tree(&wide, DefaultMaxBytes); !errors.Is(err, zstd.ErrWindowSizeExceeded) {
+		t.Errorf("window: %v", err)
 	}
 }

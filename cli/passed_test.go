@@ -16,6 +16,8 @@ import (
 
 	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/store"
+	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/testhub"
 )
 
@@ -219,6 +221,53 @@ func TestReuse(t *testing.T) {
 	run(false, "lint")
 	h.Offset.Store(int64(25 * time.Hour))
 	run(true, "lint")
+}
+
+func TestReuseNeedsATrustedDevice(t *testing.T) {
+	h, _, run := reuseNet(t)
+	run(true, "lint", "--json")
+	run(false, "lint")
+	jobs, err := h.Server.Store.Jobs(store.JobFilter{Name: "lint", Limit: 10})
+	if err != nil || len(jobs) != 2 {
+		t.Fatalf("%v %+v", err, jobs)
+	}
+	first := jobs[1]
+	passed := func() int {
+		t.Helper()
+		rows, err := h.Server.Store.Passed(first.Tree, first.Spec.Key(), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	if passed() != 1 {
+		t.Fatal("the run does not count")
+	}
+	if err := h.Server.Store.Revoke("box"); err != nil {
+		t.Fatal(err)
+	}
+	if passed() != 0 {
+		t.Error("the result of a removed device still counts")
+	}
+}
+
+func TestReuseStaysWithThoseWhoMaySeeTheJob(t *testing.T) {
+	h, app, run := reuseNet(t)
+	run(true, "lint")
+	run(false, "lint")
+	// Another device submits the same files, but may see only its own jobs.
+	owner := app.Paths.Config
+	app.Paths.Config = filepath.Join(t.TempDir(), "config")
+	ci := store.Grant{Roles: []api.Role{api.RoleSubmit}, Projects: []string{"demo"}}
+	if err := config.SaveClient(h.EnrollGrant(t, app.Paths.Config, "ci", h.URL, ci)); err != nil {
+		t.Fatal(err)
+	}
+	if log := run(true, "lint"); strings.Contains(log, "passed") {
+		t.Errorf("tells about the job of somebody else:\n%s", log)
+	}
+	run(false, "lint")
+	app.Paths.Config = owner
+	run(false, "lint")
 }
 
 func TestReuseNeedsIgnoredOutputs(t *testing.T) {

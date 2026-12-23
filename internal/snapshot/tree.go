@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-
-	"github.com/klauspost/compress/zstd"
 )
 
 // tree collects what makes up the files of an archive, without their times: a checkout or a second
@@ -50,17 +48,22 @@ func (t *tree) sum() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ErrTooManyFiles is returned for an archive whose list of files alone takes too much memory.
+var ErrTooManyFiles = errors.New("too many files to compare")
+
+// maxTreeEntries bounds the memory for the list of files, about 300,000 of them.
+const maxTreeEntries = 64 << 20
+
 // Tree works out Info.Tree from an archive. An archive that Extract would refuse or could unpack in
 // more than one way has none.
 func Tree(r io.Reader, maxBytes int64) (string, error) {
-	zr, err := zstd.NewReader(r)
+	tr, end, err := Read(r, maxBytes)
 	if err != nil {
 		return "", err
 	}
-	defer zr.Close()
-	tr := tar.NewReader(zr)
+	defer end()
 	var t tree
-	var total int64
+	var total, listed int64
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -72,6 +75,10 @@ func Tree(r io.Reader, maxBytes int64) (string, error) {
 		name, err := cleanName(hdr.Name)
 		if err != nil {
 			return "", err
+		}
+		// The name is kept twice, and every entry costs some memory on top.
+		if listed += int64(2*len(name)+len(hdr.Linkname)) + 128; listed > maxTreeEntries {
+			return "", ErrTooManyFiles
 		}
 		what := ""
 		switch hdr.Typeflag {

@@ -20,13 +20,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
 // MaxFiles bounds the files one statement lists.
 const MaxFiles = 100_000
+
+// maxNames bounds the length of all their names together.
+const maxNames = 32 << 20
 
 // Signer signs statements with the hub's signing key.
 type Signer struct {
@@ -86,14 +89,14 @@ func Verify(a api.Attestation, caPEM []byte) (api.Statement, error) {
 // Files lists the regular files of a result archive (tar, zstd) with their checksums, sorted
 // by path. Other entries are not part of a result and are skipped, as the CLI skips them.
 func Files(r io.Reader, maxBytes int64) ([]api.AttestedFile, error) {
-	zr, err := zstd.NewReader(r)
+	tr, end, err := snapshot.Read(r, maxBytes)
 	if err != nil {
 		return nil, err
 	}
-	defer zr.Close()
-	tr := tar.NewReader(zr)
+	defer end()
 	var out []api.AttestedFile
 	var total int64
+	var names int
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -111,6 +114,9 @@ func Files(r io.Reader, maxBytes int64) ([]api.AttestedFile, error) {
 		}
 		if len(out) >= MaxFiles {
 			return nil, fmt.Errorf("result has more than %d files", MaxFiles)
+		}
+		if names += len(name); names > maxNames {
+			return nil, errors.New("the names in the result take too much memory")
 		}
 		total += hdr.Size
 		if total > maxBytes {
