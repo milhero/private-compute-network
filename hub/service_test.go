@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,16 @@ func TestServiceFiles(t *testing.T) {
 	}
 	if want := `ExecStart="/home/ann/my apps/pcn-hub" --config "/home/ann/100%%/$$x/hub.yml" serve`; !strings.Contains(s.content, want+"\n") {
 		t.Errorf("want %s in\n%s", want, s.content)
+	}
+	s, err = newService("windows", `C:\Users\ann`, `PC\ann`, `C:\pcn\pcn-hub.exe`, `C:\Users\ann\my hub\hub.yml`)
+	if err != nil || s.file != "" || s.logs != `C:\Users\ann\my hub\hub.log` {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if want := `PCN_HUB_ARGS=--config "C:\Users\ann\my hub\hub.yml" serve --log "C:\Users\ann\my hub\hub.log"`; !slices.Contains(s.env, want) {
+		t.Errorf("want %s in %q", want, s.env)
+	}
+	if strings.Contains(windowsTask, `"`) {
+		t.Error("the script for PowerShell has a double quote, which ends its argument")
 	}
 	if _, err := newService("plan9", "/", "1", "/pcn-hub", "/hub.yml"); err == nil {
 		t.Error("no error where there is no service")

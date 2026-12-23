@@ -25,6 +25,11 @@ What has to be there before:
 | Linux | Docker and nftables, systemd | any |
 | Windows | the agent in WSL2, see [Windows](#windows) | any |
 
+A Mac asks once whether `pcn-hub` and `pcn-agent` may find devices on the local network. Without that
+your computers do not find each other. Windows asks once whether the hub may make changes, for its start
+with the computer and for the firewall. It lets others in on private networks only, and calls every new
+Wi-Fi public: change that for your own in Settings, Network & internet.
+
 The hub does not need a machine of its own. It can be a laptop: while the hub is off, `pcn run --wait`
 runs jobs on the machine they were started on. Where it runs all the time, for example on a server at
 home, see [a hub elsewhere](#3-a-hub-elsewhere).
@@ -59,7 +64,7 @@ both.
 
 Where the agent has an account of its own, on Linux and in WSL, a computer that runs jobs and sends them
 gets two identities from one invitation: `pc` for the agent, which may only run jobs, and `pc-cli` for
-you. On a Mac one identity does both.
+you. `pcn remove` with either name removes both. On a Mac one identity does both.
 
 In scripts, `--for run|send|both|home-assistant` answers the question and `pcn confirm NUMBER` lets
 the device in. On the hub from `install-hub.sh`, run the commands as its user: `runuser -u pcn-hub -- pcn-hub invite`.
@@ -127,7 +132,7 @@ the first computer. On a machine that is always on, start it there instead and l
 
 ```sh
 pcn-hub init              # creates the certificate authority and the settings, prints the hub's address
-pcn-hub service install   # starts the hub now and at every login (macOS, Linux with systemd)
+pcn-hub service install   # starts the hub now and at every login, on Windows with the computer
 pcn-hub invite            # shows a code for the first computer: pcn setup CODE
 ```
 
@@ -140,8 +145,7 @@ same then. `pcn-hub init --hosts 192.168.1.20` makes a hub with fixed addresses 
 
 A hub in your user account keeps its files in `~/Library/Application Support/Private Compute Network`
 on a Mac, below `%LOCALAPPDATA%\Private Compute Network` on Windows and in `~/.config/pcn/hub` and
-`~/.local/share/pcn/hub` on Linux. On Windows start it with `pcn-hub serve` and allow it on private
-networks when the firewall asks.
+`~/.local/share/pcn/hub` on Linux.
 
 ### In a container, for example on a NAS
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -139,6 +140,7 @@ func main() {
 	initCmd.Flags().Var(&setup.BlobQuota, "blob-quota", "space for snapshots, toolboxes and results")
 
 	var serveInit bool
+	var serveLog string
 	serveCmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the hub",
@@ -149,9 +151,22 @@ func main() {
 					return err
 				}
 			}
-			return serve(configPath)
+			if serveLog == "" {
+				return serve(configPath, os.Stderr)
+			}
+			f, err := openLog(serveLog)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			if err := serve(configPath, f); err != nil {
+				fmt.Fprintln(f, "Error:", err)
+				return err
+			}
+			return nil
 		},
 	}
+	serveCmd.Flags().StringVar(&serveLog, "log", "", "write the log to this file")
 	serveCmd.Flags().BoolVar(&serveInit, "init", false, "set the hub up first when there is none yet, for containers")
 
 	var codeName, codeRoles string
@@ -380,8 +395,19 @@ func writeServerCert(c Config, ca *pki.CA) error {
 	return pki.WriteFileAtomic(c.path("server.crt"), certPEM, 0o644)
 }
 
-func serve(configPath string) error {
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+// openLog opens the hub's log where the system keeps none itself. When it has got long, it starts anew and
+// the old one stays next to it.
+func openLog(path string) (*os.File, error) {
+	if info, err := os.Stat(path); err == nil && info.Size() > 10<<20 {
+		if err := os.Rename(path, path+".old"); err != nil {
+			return nil, err
+		}
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+}
+
+func serve(configPath string, logTo io.Writer) error {
+	log := slog.New(slog.NewTextHandler(logTo, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	c, err := loadConfig(configPath)
 	if err != nil {
 		return err
