@@ -33,6 +33,8 @@ if [[ -n "${MACOS_SIGN_P12:-}" ]]; then
 	export SIGN_IDENTITY NOTARY_KEY_FILE NOTARY_KEY_ID NOTARY_ISSUER_ID
 fi
 
+# Not the one of an app somebody built for themselves, so both keep their own settings.
+export BUNDLE_ID=de.milanronnenberg.pcn
 "$root/apps/macos/build.sh" --dmg
 
 echo "==> Checking the image"

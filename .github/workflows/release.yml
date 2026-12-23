@@ -85,6 +85,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          have="$(jq -r .version custom_components/pcn/manifest.json)" want="${GITHUB_REF_NAME#v}"
+          [[ "$have" == "${want%%-*}" ]] || { echo "::error::custom_components/pcn/manifest.json says $have"; exit 1; }
       - run: |
           [[ "$GITHUB_REF" != refs/tags/v* ]] || export VERSION="${GITHUB_REF_NAME#v}"
           make build PLATFORMS="linux/amd64 linux/arm64 darwin/arm64 windows/amd64 windows/arm64"

@@ -47,6 +47,7 @@ Home Assistant gets one device per machine with its state and current job, a pau
 - [Failures](docs/failures.md): what happens when a part goes away
 - [Integrations](docs/integrations.md): editors, Git, scripts, coding agents
 - [API](docs/api.md): the hub's HTTP API
+- [Releasing](docs/releasing.md): what a tag builds, signing, package managers
 
 ## Repository layout
 
