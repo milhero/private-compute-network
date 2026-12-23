@@ -43,17 +43,11 @@ jobs:
           Start-Process -WindowStyle Hidden wsl.exe -ArgumentList '-d pcn -u root --exec sleep infinity'
           Start-Sleep 5
           wsl -d pcn -u root --exec systemctl is-system-running --wait
-          $t = Get-Date
-          wsl -d pcn -u root --exec sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y docker.io nftables curl > /tmp/apt.log 2>&1; tail -3 /tmp/apt.log'
-          "packages: exit $LASTEXITCODE after $((Get-Date) - $t)"
-          wsl -d pcn -u root --exec docker run --rm hello-world
-          wsl -d pcn -u root --exec sh -c 'nft list ruleset | head -20; ip -4 addr; ip route; cat /etc/resolv.conf; mount | grep -i drvfs; systemctl --failed'
+          wsl -d pcn -u root --exec sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y curl python3 avahi-utils > /tmp/apt.log 2>&1; tail -1 /tmp/apt.log'
       - name: the hub on this computer
         run: |
           go build -o bin/pcn-hub.exe ./hub
-          bin/pcn-hub.exe init
-          $name = ((bin/pcn-hub.exe init 2>&1) + (Get-Content -Raw "$env:APPDATA\Private Compute Network\config\hub\hub.yml" -ErrorAction SilentlyContinue) | Out-String | Select-String -Pattern 'pcn-[0-9a-f]{8}\.local').Matches[0].Value
-          if (-not $name) { Get-ChildItem -Recurse -Filter hub.yml $env:USERPROFILE -ErrorAction SilentlyContinue | Get-Content }
+          $name = (bin/pcn-hub.exe init | Out-String | Select-String -Pattern 'pcn-[0-9a-f]{8}\.local').Matches[0].Value
           "name: $name"
           Start-Process -WindowStyle Hidden bin/pcn-hub.exe -ArgumentList 'serve'
           Start-Sleep 3
@@ -82,6 +76,6 @@ jobs:
           Get-ScheduledTask 'pcn try' | Get-ScheduledTaskInfo | Format-List LastTaskResult
           (Get-ScheduledTask 'pcn try').State
           wsl --list --verbose
-          wsl -d pcn -u root --exec sh -c 'nohup python3 -m http.server 7444 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; ls /proc/sys/fs/binfmt_misc; systemctl is-active docker; /mnt/c/Windows/System32/tasklist.exe | head -5'
+          wsl -d pcn -u root --exec sh -c 'nohup python3 -m http.server 7444 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; ls /proc/sys/fs/binfmt_misc; /mnt/c/Windows/System32/tasklist.exe | head -5'
           try { (Invoke-WebRequest http://127.0.0.1:7444/ -TimeoutSec 5).StatusCode } catch { "loopback: $_" }
           exit 0
