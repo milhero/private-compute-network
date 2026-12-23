@@ -61,6 +61,7 @@ public struct Texts: Sendable {
     public func headerTitle(connection: ConnectionState, state: MenuBarState) -> String {
         switch connection {
         case .starting: return self[.headerConnecting]
+        case .notConfigured(.sendsOnly): return self[.headerSendsOnly]
         case .notConfigured: return self[.headerNoAgent]
         case .agentUnreachable: return self[.headerAgentNotRunning]
         case .unauthorized: return self[.headerAccessDenied]
@@ -80,6 +81,9 @@ public struct Texts: Sendable {
     public func headerSubtitle(connection: ConnectionState, state: MenuBarState, thisMac: LocalStatus?, lastHubUpdate: Date?) -> String {
         switch connection {
         case .starting: return self[.subtitleConnecting]
+        case .notConfigured(.ready): return self[.subtitleNotJoined]
+        case .notConfigured(.moveFirst): return self[.subtitleMoveFirst]
+        case .notConfigured(.sendsOnly): return self[.subtitleSendsOnly]
         case .notConfigured: return self[.subtitleNoAgent]
         case .agentUnreachable: return self[.subtitleAgentNotRunning]
         case .unauthorized: return self[.subtitleAccessDenied]

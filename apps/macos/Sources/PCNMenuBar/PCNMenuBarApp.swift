@@ -15,7 +15,7 @@ struct PCNMenuBarApp: App {
     init() {
         let backend = AppLaunch.makeBackend()
         let settings = SettingsStore.shared
-        let model = NetworkModel(backend: backend)
+        let model = NetworkModel(backend: backend) { Setup().state }
         let notifier = JobNotifier(settings: settings)
         let loginItem = LoginItem()
         let data = PageData(backend: backend)
@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = SettingsStore.shared.settings
         AppVisibility.apply(settings)
         AppVisibility.applyTheme(settings.theme)
+        Services.restartAfterUpdate()
         // Without a menu bar icon the window is the only way in, so it opens at launch.
         if !settings.showInMenuBar { MainWindowController.shared.show() }
     }

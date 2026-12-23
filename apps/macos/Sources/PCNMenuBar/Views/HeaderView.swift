@@ -1,7 +1,7 @@
 import PCNKit
 import SwiftUI
 
-/// The top of the window: what this Mac is doing, in one calm sentence.
+/// The top of the window: what this Mac is doing, in one sentence.
 struct HeaderView: View {
     @Environment(NetworkModel.self) private var model
     @Environment(\.texts) private var texts
@@ -11,8 +11,7 @@ struct HeaderView: View {
     var body: some View {
         let state = model.menuBarState
         // Not being set up yet is not a fault, so it stays neutral rather than red.
-        let calm = model.connection == .notConfigured || model.connection == .starting
-        let color = calm ? Palette.secondaryText : Palette.color(for: state, accent: accent)
+        let color = neutral ? Palette.secondaryText : Palette.color(for: state, accent: accent)
         HStack(spacing: 11) {
             Image(systemName: state.symbolName)
                 .font(.system(size: 15, weight: .semibold))
@@ -43,6 +42,13 @@ struct HeaderView: View {
         .padding(.top, 14)
         .padding(.bottom, 8)
         .accessibilityElement(children: .combine)
+    }
+
+    private var neutral: Bool {
+        switch model.connection {
+        case .notConfigured, .starting: true
+        default: false
+        }
     }
 
     private var title: String {

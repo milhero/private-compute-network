@@ -52,8 +52,15 @@ struct NetworkModelTests {
         await backend.set(status: .failure(.notConfigured(.missing)))
         let model = model()
         await model.refresh()
-        #expect(model.connection == .notConfigured)
+        #expect(model.connection == .notConfigured(.unavailable))
         #expect(model.menuBarState == .agentNotRunning)
+    }
+
+    @Test func saysWhatCanBeDoneWithoutAnAgent() async {
+        await backend.set(status: .failure(.notConfigured(.missing)))
+        let model = NetworkModel(backend: backend, now: launch) { .ready }
+        await model.refresh()
+        #expect(model.connection == .notConfigured(.ready))
     }
 
     @Test func agentDown() async {

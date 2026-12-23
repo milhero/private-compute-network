@@ -3,12 +3,16 @@ import SwiftUI
 
 /// Open window, Settings… and Quit, styled like the last items of a system menu.
 struct FooterView: View {
+    @Environment(NetworkModel.self) private var model
     @Environment(\.texts) private var texts
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if model.connection == .notConfigured(.ready) {
+                row(texts[.setUp], shortcut: nil) { Services.setUp() }
+            }
             row(texts[.macOpenWindow], shortcut: nil) {
                 MainWindowController.shared.show()
             }

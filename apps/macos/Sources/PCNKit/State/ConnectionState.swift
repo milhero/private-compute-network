@@ -4,8 +4,8 @@ import Foundation
 public enum ConnectionState: Sendable, Equatable {
     /// No answer yet (only right after launch).
     case starting
-    /// local-api.json is missing or unusable: this Mac has not joined a network.
-    case notConfigured
+    /// There is no agent on this Mac, and this is what can be done about it.
+    case notConfigured(SetupState)
     /// Nothing answers at the configured address: the agent is not running.
     case agentUnreachable
     /// The agent rejected the token from local-api.json.

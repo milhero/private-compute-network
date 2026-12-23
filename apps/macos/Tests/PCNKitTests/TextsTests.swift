@@ -34,7 +34,11 @@ struct TextsTests {
 
     @Test func theHeaderFollowsTheConnection() {
         #expect(en.headerTitle(connection: .starting, state: .idle) == "Connecting…")
-        #expect(en.headerTitle(connection: .notConfigured, state: .agentNotRunning) == "Not set up")
+        #expect(en.headerTitle(connection: .notConfigured(.ready), state: .agentNotRunning) == "Not set up")
+        #expect(en.headerTitle(connection: .notConfigured(.sendsOnly), state: .agentNotRunning) == "Only sends jobs")
+        // The command only where there is no button for it.
+        #expect(en.headerSubtitle(connection: .notConfigured(.unavailable), state: .agentNotRunning, thisMac: nil, lastHubUpdate: nil).contains("pcn setup"))
+        #expect(!en.headerSubtitle(connection: .notConfigured(.ready), state: .agentNotRunning, thisMac: nil, lastHubUpdate: nil).contains("pcn setup"))
         #expect(de.headerTitle(connection: .connected, state: .computing) == "Rechnet")
         #expect(en.headerTitle(connection: .connected, state: .hubUnreachable) == "Hub unreachable")
         #expect(en.headerSubtitle(connection: .agentUnreachable, state: .agentNotRunning, thisMac: nil, lastHubUpdate: nil)

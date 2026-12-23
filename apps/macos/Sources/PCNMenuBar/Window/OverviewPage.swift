@@ -259,6 +259,11 @@ private struct RunningCard: View {
             Line(texts.headerTitle(connection: model.connection, state: model.menuBarState), size: 15, weight: .semibold)
             Wrapping(texts.headerSubtitle(connection: model.connection, state: model.menuBarState,
                                           thisMac: model.thisMac, lastHubUpdate: model.lastHubUpdate), size: 12.5)
+            if model.connection == .notConfigured(.ready) {
+                Button(texts[.setUp]) { Services.setUp() }
+                    .buttonStyle(ShapeButtonStyle(kind: .accent))
+                    .padding(.top, 4)
+            }
         } else {
             Line(texts[.runningNothing], size: 15, weight: .semibold)
             if overview.next.isEmpty {

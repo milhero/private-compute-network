@@ -259,7 +259,7 @@ struct HoverRow<Content: View>: View {
     }
 }
 
-/// A calm line in place of content that could not be loaded, with a button to try again.
+/// A line in place of content that could not be loaded, with a button to try again.
 struct FailureLine: View {
     let message: String
     let retry: () -> Void

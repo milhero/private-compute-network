@@ -19,7 +19,7 @@ struct MenuBarStateTests {
     }
 
     @Test func agentProblemsShowAgentNotRunning() {
-        for connection in [ConnectionState.notConfigured, .agentUnreachable, .unauthorized, .agentError] {
+        for connection in [ConnectionState.notConfigured(.ready), .agentUnreachable, .unauthorized, .agentError] {
             #expect(derive(status(), connection: connection, hub: false) == .agentNotRunning)
         }
     }

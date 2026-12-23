@@ -4,7 +4,7 @@ import os
 
 /// The app's view of the network. It polls the local agent every few seconds,
 /// listens to the live event stream in parallel, and turns every failure into
-/// a calm state instead of an error message.
+/// a state the window can show instead of an error message.
 @MainActor
 @Observable
 public final class NetworkModel {
@@ -98,13 +98,16 @@ public final class NetworkModel {
 
     private let backend: any Backend
     private let pollInterval: Duration
+    private let setup: @Sendable () -> SetupState
     @ObservationIgnored private var tracker: JobOutcomeTracker
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "pcn.menubar", category: "network")
 
-    public init(backend: any Backend, pollInterval: Duration = .seconds(5), now: Date = .now) {
+    public init(backend: any Backend, pollInterval: Duration = .seconds(5), now: Date = .now,
+                setup: @escaping @Sendable () -> SetupState = { .unavailable }) {
         self.backend = backend
         self.pollInterval = pollInterval
+        self.setup = setup
         self.tracker = JobOutcomeTracker(since: now)
     }
 
@@ -195,7 +198,7 @@ public final class NetworkModel {
 
     private func setConnection(for error: any Error) {
         switch error as? BackendError {
-        case .notConfigured: setConnection(.notConfigured)
+        case .notConfigured: setConnection(.notConfigured(setup()))
         case .agentUnreachable: setConnection(.agentUnreachable)
         case .unauthorized: setConnection(.unauthorized)
         case .hubUnreachable, .unavailable, .server, .invalidResponse, .refused, .busy: setConnection(.agentError)

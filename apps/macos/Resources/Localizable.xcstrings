@@ -2417,6 +2417,22 @@
         }
       }
     },
+    "Header_SendsOnly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschickt nur Jobs"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only sends jobs"
+          }
+        }
+      }
+    },
     "Help": {
       "localizations": {
         "de": {
@@ -5313,6 +5329,22 @@
         }
       }
     },
+    "SetUp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichten …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up…"
+          }
+        }
+      }
+    },
     "StartWithWindows": {
       "localizations": {
         "de": {
@@ -5617,6 +5649,22 @@
         }
       }
     },
+    "Subtitle_MoveFirst": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lege die App in den Ordner „Programme“ und öffne sie dort. Dann kann sie diesen Mac einrichten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move the app to the Applications folder and open it there. Then it can set this Mac up."
+          }
+        }
+      }
+    },
     "Subtitle_NoAgent": {
       "localizations": {
         "de": {
@@ -5629,6 +5677,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "This Mac has not joined a network yet. Add it with pcn setup."
+          }
+        }
+      }
+    },
+    "Subtitle_NotJoined": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac gehört noch zu keinem Netzwerk."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac has not joined a network yet."
           }
         }
       }
@@ -5677,6 +5741,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "This Mac is waiting for jobs."
+          }
+        }
+      }
+    },
+    "Subtitle_SendsOnly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese App braucht den Agenten, den nur Geräte haben, die Jobs ausführen. Hier zeigt pcn ui das Netzwerk im Browser."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app needs the agent, which only devices that run jobs have. Here, pcn ui shows the network in the browser."
           }
         }
       }
