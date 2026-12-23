@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -161,6 +162,12 @@ func enter(dir string, args []string) string {
 	if strings.ContainsAny(to, "~*?[") {
 		return ""
 	}
+	if runtime.GOOS == "windows" && strings.HasPrefix(to, "/") {
+		to = gitBash(to)
+	}
+	if to == "" {
+		return ""
+	}
 	if filepath.IsAbs(to) {
 		return filepath.Clean(to)
 	}
@@ -168,6 +175,27 @@ func enter(dir string, args []string) string {
 		return ""
 	}
 	return filepath.Join(dir, to)
+}
+
+// gitBash turns a folder as Git Bash on Windows writes it, such as /c/Users/ann, into C:/Users/ann.
+// Its other folders, such as /tmp, are not where the name says, so they are "", unknown.
+func gitBash(dir string) string {
+	drive, rest, _ := strings.Cut(dir[1:], "/")
+	if len(drive) != 1 || !('a' <= drive[0]|0x20 && drive[0]|0x20 <= 'z') {
+		return ""
+	}
+	return strings.ToUpper(drive) + ":/" + rest
+}
+
+// escapes reports whether text in double quotes has a backslash that means something to the shell.
+// In "C:\Users\ann" the backslashes stand for themselves.
+func escapes(s string) bool {
+	for _, e := range []string{"\\\\", "\\$", "\\`", "\\\"", "\\\n"} {
+		if strings.Contains(s, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // literal returns the text of a word that has no part the shell would work out.
@@ -188,7 +216,7 @@ func literal(w *syntax.Word) (string, bool) {
 		case *syntax.DblQuoted:
 			for _, q := range p.Parts {
 				l, ok := q.(*syntax.Lit)
-				if !ok || strings.Contains(l.Value, "\\") {
+				if !ok || escapes(l.Value) {
 					return "", false
 				}
 				b.WriteString(l.Value)

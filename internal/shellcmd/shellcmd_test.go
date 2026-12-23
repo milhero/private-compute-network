@@ -1,6 +1,8 @@
 package shellcmd
 
 import (
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -15,6 +17,8 @@ func TestParseFindsWhatRunsAndWhere(t *testing.T) {
 		{"time nice timeout 60 pytest -q", "/w: pytest -q"},
 		{"pnpm --filter ./web run test", "/w: pnpm --filter ./web test"},
 		{"npm test -- pytest", "/w: npm test -- pytest"},
+		{`cat "C:\Users\ann"`, `/w: cat C:\Users\ann`},
+		{`cat "a\\b"`, ""},
 		// Text about a command is not the command.
 		{"ps aux | grep pytest", "/w: ps aux; /w: grep pytest"},
 		{"cat > run.sh <<'EOF'\nnpx vitest run\nEOF", "/w: cat"},
@@ -33,10 +37,14 @@ func TestParseFindsWhatRunsAndWhere(t *testing.T) {
 		var got []string
 		for _, x := range s.Commands {
 			x = x.Unwrap()
-			got = append(got, x.Dir+": "+strings.Join(x.Args, " "))
+			got = append(got, filepath.ToSlash(x.Dir)+": "+strings.Join(x.Args, " "))
 		}
-		if g := strings.Join(got, "; "); g != c.want {
-			t.Errorf("%s\n got %s\nwant %s", c.in, g, c.want)
+		want := c.want
+		if runtime.GOOS == "windows" {
+			want = strings.ReplaceAll(want, "/x/y z", "X:/y z")
+		}
+		if g := strings.Join(got, "; "); g != want {
+			t.Errorf("%s\n got %s\nwant %s", c.in, g, want)
 		}
 	}
 }
@@ -58,12 +66,26 @@ func TestParseReportsVariables(t *testing.T) {
 }
 
 func TestOneWantsASinglePlainCommandInTheProject(t *testing.T) {
-	if c, err := One("cd apps/web && npx vitest run", "/w"); err != nil || c.Dir != "/w/apps/web" {
+	if c, err := One("cd apps/web && npx vitest run", "/w"); err != nil || filepath.ToSlash(c.Dir) != "/w/apps/web" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for _, bad := range []string{"", "npm test && npm run build", "A=1 npm test", "npm test $X", "cd ../other && npm test", "npm test |"} {
 		if c, err := One(bad, "/w"); err == nil {
 			t.Errorf("%q accepted as %+v", bad, c)
+		}
+	}
+}
+
+func TestGitBashFolders(t *testing.T) {
+	for in, want := range map[string]string{
+		"/c/Users/ann/app": "C:/Users/ann/app",
+		"/D":               "D:/",
+		"/tmp/x":           "",
+		"/1/x":             "",
+		"/":                "",
+	} {
+		if got := gitBash(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
 		}
 	}
 }

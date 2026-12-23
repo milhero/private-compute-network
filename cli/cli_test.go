@@ -132,16 +132,17 @@ func TestSpoolSentOnceAndClaimsExpire(t *testing.T) {
 	}
 	spec := api.JobSpec{Project: "demo", Name: "test", Run: "true"}
 	spec.ApplyDefaults()
-	for range 3 {
+	const runs = 20
+	for range runs {
 		app.spool(spoolEntry{Report: api.LocalReport{Spec: spec, State: api.JobSucceeded, Started: time.Now(), Finished: time.Now()}})
 	}
 	// Another pcn has just taken one of them.
 	entries, _ := os.ReadDir(app.spoolDir())
 	taken := filepath.Join(app.spoolDir(), entries[0].Name())
-	os.Rename(taken, taken+".claimed")
+	os.WriteFile(taken+claimSuffix, nil, 0o600)
 
 	var wg sync.WaitGroup
-	for range 4 {
+	for range 8 {
 		wg.Add(1)
 		go func() { defer wg.Done(); app.flushSpool(context.Background(), c) }()
 	}
@@ -156,16 +157,16 @@ func TestSpoolSentOnceAndClaimsExpire(t *testing.T) {
 		}
 		return n
 	}
-	if n := local(); n != 2 {
-		t.Fatalf("%d local runs reported, want 2", n)
+	if n := local(); n != runs-1 {
+		t.Fatalf("%d local runs reported, want %d", n, runs-1)
 	}
-	// The other pcn never finished: after a while its file is put back and sent.
+	// The other pcn never finished: after a while its claim no longer counts.
 	old := time.Now().Add(-time.Hour)
-	os.Chtimes(taken+".claimed", old, old)
+	os.Chtimes(taken+claimSuffix, old, old)
 	app.flushSpool(context.Background(), c)
 	app.flushSpool(context.Background(), c)
-	if n := local(); n != 3 {
-		t.Fatalf("%d local runs reported, want 3", n)
+	if n := local(); n != runs {
+		t.Fatalf("%d local runs reported, want %d", n, runs)
 	}
 	if left, _ := os.ReadDir(app.spoolDir()); len(left) != 0 {
 		t.Fatalf("spool not empty: %v", left)

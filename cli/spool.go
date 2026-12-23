@@ -44,13 +44,17 @@ func (a *App) spool(e spoolEntry) error {
 	return pki.WriteFileAtomic(filepath.Join(a.spoolDir(), name), b, 0o600)
 }
 
-// claimStale is how long a spool file another pcn took may stay taken before it is put back: that
-// pcn was stopped before it could finish.
-const claimStale = 10 * time.Minute
+// A claim is an empty file next to the spool file that a pcn is sending. After claimStale it no longer
+// counts: that pcn was stopped before it could finish.
+const (
+	claimSuffix = ".claimed"
+	claimStale  = 10 * time.Minute
+)
 
 // flushSpool reports local runs to the hub, oldest first, and cancels jobs that were queued on the
 // hub before pcn fell back to a local run. It stops at the first network problem. Each file is
-// taken by renaming it first, so two pcn running at once never report the same run twice.
+// claimed first, so two pcn running at once never report the same run twice. Renaming the file would
+// not do as a claim: on Windows two renames of one file can both succeed.
 func (a *App) flushSpool(ctx context.Context, c *client.Client) {
 	entries, err := os.ReadDir(a.spoolDir())
 	if err != nil {
@@ -58,23 +62,25 @@ func (a *App) flushSpool(ctx context.Context, c *client.Client) {
 	}
 	for _, e := range entries {
 		path := filepath.Join(a.spoolDir(), e.Name())
-		if strings.HasSuffix(path, ".claimed") {
-			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > claimStale {
-				os.Rename(path, strings.TrimSuffix(path, ".claimed"))
+		if strings.HasSuffix(path, claimSuffix) {
+			if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) > claimStale {
+				os.Remove(path)
 			}
 			continue
 		}
-		claimed := path + ".claimed"
-		if os.Rename(path, claimed) != nil {
+		claim, err := os.OpenFile(path+claimSuffix, os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
 			continue
 		}
-		now := time.Now()
-		os.Chtimes(claimed, now, now)
-		if !a.sendSpooled(ctx, c, claimed) {
-			os.Rename(claimed, path)
+		claim.Close()
+		sent := a.sendSpooled(ctx, c, path)
+		if sent {
+			os.Remove(path) // before the claim, so that nobody finds it unclaimed
+		}
+		os.Remove(path + claimSuffix)
+		if !sent {
 			return
 		}
-		os.Remove(claimed)
 	}
 }
 
