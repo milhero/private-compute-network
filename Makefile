@@ -15,6 +15,8 @@ build:
 				-o dist/$$os-$$arch/$$name$$ext $$pkg || exit 1; \
 		done; \
 	done
+	@# On Windows the agent runs inside of WSL.
+	@mkdir -p dist/windows-amd64/linux && cp dist/linux-amd64/pcn dist/linux-amd64/pcn-agent dist/windows-amd64/linux/
 
 image: build
 	docker build -f deploy/docker/Dockerfile -t pcn-hub .

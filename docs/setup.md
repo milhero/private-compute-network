@@ -33,7 +33,7 @@ What has to be there before:
 |---|---|---|
 | Mac | Apple silicon, macOS 26 or later, [Apple container](https://github.com/apple/container/releases) started with `container system start` | any Mac |
 | Linux | Docker and nftables, systemd | any |
-| Windows | the agent in WSL2, see [Windows](#windows) | any |
+| Windows | Windows 11 with [WSL](https://learn.microsoft.com/windows/wsl/install) 2.4.4 or later; `pcn setup` installs it if it is missing | any |
 
 The hub starts by itself from then on. What the systems ask on the way:
 
@@ -127,6 +127,7 @@ Homebrew stay where they are) and starts the agent, now and after every restart.
 what it would do, `pcn-agent service uninstall` takes it back.
 
 - On Linux it makes the user `pcn` and loads the firewall rules that keep jobs off your network.
+- On Windows it does the same in a WSL distribution of its own, see [Windows](#windows).
 - On a Mac it adds the LaunchAgent `pcn.agent` and the pf anchor `com.apple/pcn`, kept loaded by the
   LaunchDaemon `pcn.isolation`. The anchor blocks the job networks from every private address and from
   the Mac itself.
@@ -153,8 +154,8 @@ pcn-hub invite            # shows a code for the first computer: pcn setup CODE
 The address is a name such as `https://pcn-1a2b3c4d.local:7443`. It comes from the certificate
 authority, so it stays the same when the computer gets another address or the hub moves to another
 machine. Devices on the same network find the hub by it with multicast DNS and accept the answer only
-with the hub's certificate. Where multicast does not get through, for example into containers or a WSL
-distribution, give a device the address instead: `--hub https://192.168.1.20:7443`. It has to stay the
+with the hub's certificate. Where multicast does not get through, for example into containers, give a
+device the address instead: `--hub https://192.168.1.20:7443`. It has to stay the
 same then. `pcn-hub init --hosts 192.168.1.20` makes a hub with fixed addresses from the start.
 
 A hub in your user account keeps its files in `~/Library/Application Support/Private Compute Network`
@@ -230,16 +231,23 @@ Updating later: copy new Linux binaries into `~/pcn-staging/` and run `sudo pcn-
 
 ### Windows
 
-Jobs run in WSL2. Install Docker Engine inside a WSL2 distribution with systemd enabled (from
-Docker's apt repository or `apt install docker.io`). If Docker Desktop is installed, turn its WSL
-integration off for that distribution: Desktop's engine runs only while someone is signed in, and its
-`docker` command would take the place of the distribution's own. In it, run
-`pcn setup CODE` as on Linux. To the network it is a computer of its own, and it needs the hub's address
-(`--hub`), because multicast does not reach it. Then run
-`deploy/windows/setup-pc.ps1` in an elevated PowerShell. It starts the distribution at boot, so the
-agent runs before anyone signs in, turns on Wake-on-LAN for the wired network card and prints the
-`pcn wake` line for the hub. Waking, shutting down and the lock while gaming are described in
-[power.md](power.md).
+Jobs run in WSL2. `pcn-agent service install`, which `pcn setup` runs, makes a WSL distribution of its own
+for them: `pcn`, a small Debian with Docker that takes security updates by itself. Your other
+distributions and Docker Desktop stay as they are. A scheduled task without a window keeps it running
+from the start of Windows, also when nobody is signed in.
+
+`pcn-agent.exe` hands its other commands on to the agent in there, so `pcn-agent check` works as on Linux.
+To look around yourself: `wsl -d pcn`. The settings are in `/etc/pcn/agent.yml` there. The agent asks
+Windows for the address of the hub, because multicast does not reach WSL. `pcn-agent service uninstall`
+stops it and keeps the distribution; `wsl --unregister pcn` deletes that with everything in it.
+
+To let the hub wake a PC, run `deploy/windows/setup-pc.ps1` in an elevated PowerShell. It turns on
+Wake-on-LAN for the wired network card and prints the `pcn wake` line for the hub. Waking, shutting down
+and the lock while gaming are described in [power.md](power.md).
+
+An agent in a distribution you look after yourself works as well: set it up in there as on Linux, then
+run `setup-pc.ps1 -Distro NAME`, which keeps it running and connects the Windows app. If Docker
+Desktop is installed, turn its WSL integration off for that distribution.
 
 The Windows app (a window and a tray icon) is built on the PC with the .NET SDK:
 `apps\windows\build.ps1 -Install` installs it for the current user and starts it

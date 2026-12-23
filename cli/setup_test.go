@@ -134,6 +134,21 @@ func TestSetupStartsANetwork(t *testing.T) {
 	}
 }
 
+// On Windows nobody needs sudo; pcn-agent goes into WSL by itself.
+func TestSetupOnWindows(t *testing.T) {
+	h := testhub.New(t)
+	app, pc := newComputer(t, h, "windows")
+	if code := app.call("setup", "--new", "--for", "both", "--name", "pc"); code != 0 {
+		t.Fatal(app.err)
+	}
+	if len(pc.ran) != 6 || pc.ran[0] != "pcn-agent service install" || pc.ran[4] != "pcn-agent enroll --hub "+h.URL {
+		t.Errorf("%q", pc.ran)
+	}
+	if id, err := app.identity(); err != nil || id.Name != "pc-cli" {
+		t.Errorf("%+v %v", id, err)
+	}
+}
+
 func TestSetupOnAnIntelMac(t *testing.T) {
 	h := testhub.New(t)
 	app, mac := newComputer(t, h, "darwin")
@@ -276,7 +291,7 @@ func TestSetupLeavesTheInvitationOpen(t *testing.T) {
 		system, want string
 		roles        []api.Role
 	}{
-		{"windows", "WSL", []api.Role{api.RoleAgent}},
+		{"darwin", "Apple silicon", []api.Role{api.RoleAgent}},
 		{"linux", "Home Assistant", []api.Role{api.RoleObserver}},
 	} {
 		inv, err := c.Invite(t.Context(), api.InvitationRequest{Roles: x.roles})
@@ -284,6 +299,7 @@ func TestSetupLeavesTheInvitationOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		app, _ := newComputer(t, h, x.system)
+		thisArch = "amd64"
 		if code := app.call("setup", inv.Code, "--hub", h.URL); code == 0 || !strings.Contains(app.err.String(), x.want) {
 			t.Errorf("%s: %d %s", x.system, code, app.err)
 		}

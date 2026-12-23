@@ -4,5 +4,5 @@ package deploy
 
 import "embed"
 
-//go:embed linux macos
+//go:embed linux macos windows/agent.ps1 windows/distribution.sh
 var Files embed.FS

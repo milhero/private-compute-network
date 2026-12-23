@@ -32,10 +32,17 @@ func serviceCmd() *cobra.Command {
 		Use:   "install",
 		Short: "Set the agent up on this device and start it, also after a restart",
 		Long: `Sets up what the agent needs: the service itself and the firewall rules that keep jobs off your network.
-Safe to run again, for example after an update. On Linux run it with sudo; on a Mac run it as yourself,
-it asks for the password where it needs it.`,
+Safe to run again, for example after an update. On Linux run it with sudo; on a Mac and on Windows run it as
+yourself, it asks where it needs more rights. On Windows the agent gets a WSL distribution of its own.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if goruntime.GOOS == "windows" {
+				var opts []string
+				if pool != "" {
+					opts = []string{"--pool", pool}
+				}
+				return newWSL().install(cmd.Context(), dry, opts...)
+			}
 			exe, err := fsutil.Executable()
 			if err != nil {
 				return err
@@ -55,11 +62,20 @@ it asks for the password where it needs it.`,
 		Use:   "uninstall",
 		Short: "Stop the agent and take back what install set up; settings stay",
 		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return script(cmd.Context(), "uninstall", dry) },
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if goruntime.GOOS == "windows" {
+				return newWSL().uninstall(cmd.Context(), dry)
+			}
+			return script(cmd.Context(), "uninstall", dry)
+		},
 	}
 	for _, c := range []*cobra.Command{install, uninstall} {
 		c.Flags().BoolVar(&dry, "dry-run", false, "only show what would be done")
 		cmd.AddCommand(c)
+	}
+	if goruntime.GOOS == "windows" {
+		// What install and uninstall do as administrator.
+		cmd.AddCommand(&cobra.Command{Use: "task", Hidden: true, Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, args []string) error { return task(args[0], args[1]) }})
 	}
 	return cmd
 }
@@ -73,9 +89,6 @@ func stays(exe string) bool {
 // script runs one of the scripts that come with the program.
 func script(ctx context.Context, name string, dry bool, args ...string) error {
 	system := map[string]string{"linux": "linux", "darwin": "macos"}[goruntime.GOOS]
-	if system == "" {
-		return errors.New("on Windows the agent runs inside of WSL, see docs/setup.md")
-	}
 	if dry {
 		args = append(args, "--dry-run")
 	} else if goruntime.GOOS == "linux" && os.Geteuid() != 0 {
@@ -109,8 +122,11 @@ func script(ctx context.Context, name string, dry bool, args ...string) error {
 
 // asService makes sure that a command works with the agent's settings and not with those of whoever
 // typed it: on Linux the service has a user of its own. For root it starts the program again as that
-// user and does not return.
-func asService(*cobra.Command, []string) error {
+// user and does not return. On Windows the agent in WSL takes the command.
+func asService(cmd *cobra.Command, _ []string) error {
+	if goruntime.GOOS == "windows" {
+		return newWSL().handOn(cmd.Context(), os.Args[1:])
+	}
 	if goruntime.GOOS != "linux" || !serviceInstalled() {
 		return nil
 	}

@@ -21,32 +21,58 @@ builds:
     flags: [-trimpath]
     ldflags: ["-s -w -X github.com/milhero/private-compute-network/internal/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
-    goos: [linux, darwin, windows]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
   - <<: *program
     id: pcn-hub
     binary: pcn-hub
     main: ./hub
-  # On Windows the agent runs inside of WSL, with the program for Linux.
   - <<: *program
     id: pcn-agent
     binary: pcn-agent
     main: ./agent
-    goos: [linux, darwin]
+  - &windows
+    <<: *program
+    id: pcn-windows
+    goos: [windows]
+  - <<: *windows
+    id: pcn-hub-windows
+    binary: pcn-hub
+    main: ./hub
+  - <<: *windows
+    id: pcn-agent-windows
+    binary: pcn-agent
+    main: ./agent
 
 archives:
-  - id: archive
+  - &archive
+    id: unix
+    ids: [pcn, pcn-hub, pcn-agent]
     name_template: 'pcn_{{ .Version }}_{{ if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_{{ .Arch }}'
     formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
-    allow_different_binary_count: true
     wrap_in_directory: true
     files:
-      - LICENSE
-      - NOTICE
-      - src: dist/extra/THIRD_PARTY_LICENSES
+      - &license
+        src: LICENSE
+      - &notice
+        src: NOTICE
+      - &others
+        src: dist/extra/THIRD_PARTY_LICENSES
+        strip_parent: true
+  - <<: *archive
+    id: windows
+    ids: [pcn-windows, pcn-hub-windows, pcn-agent-windows]
+    formats: [zip]
+    files:
+      - *license
+      - *notice
+      - *others
+      # On Windows the agent runs inside of WSL, with the programs for Linux.
+      - src: "dist/release/pcn_linux_{{ .Arch }}_*/pcn"
+        dst: linux
+        strip_parent: true
+      - src: "dist/release/pcn-agent_linux_{{ .Arch }}_*/pcn-agent"
+        dst: linux
         strip_parent: true
 
 nfpms:

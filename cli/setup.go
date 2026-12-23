@@ -183,11 +183,8 @@ func (s *setup) choose(ctx context.Context) error {
 
 // cannotRun says why this computer cannot run jobs, "" when it can.
 func (s *setup) cannotRun() string {
-	switch {
-	case s.system == "darwin" && thisArch != "arm64":
+	if s.system == "darwin" && thisArch != "arm64" {
 		return "running jobs on a Mac needs Apple silicon"
-	case s.system == "windows":
-		return "on Windows the agent that runs jobs is set up inside of WSL, see docs/setup.md"
 	}
 	return ""
 }
@@ -233,7 +230,7 @@ func (s *setup) join(ctx context.Context) error {
 	}
 	s.Name = done.Name
 	if err := s.enrollAgent(ctx, joinCode{Hub: done.Hub, Code: done.Response.AgentCode, CA: ca}); err != nil {
-		return fmt.Errorf("%w. This computer can send jobs already; to let it run some too, make a code with pcn invite --for run and type it after: sudo pcn-agent join", err)
+		return fmt.Errorf("%w. This computer can send jobs already; to let it run some too, make a code with pcn invite --for run and type it after: %s", err, strings.Join(s.withRights("pcn-agent", "join"), " "))
 	}
 	fmt.Fprintf(s.Out, "\n%s is in. See your devices with pcn devices, and try them with pcn hello.\n", s.Name)
 	return nil
@@ -320,11 +317,15 @@ func (s *setup) enrollAgent(ctx context.Context, c joinCode) error {
 
 // agent runs pcn-agent with the rights it needs.
 func (s *setup) agent(ctx context.Context, in io.Reader, args ...string) error {
-	args = append([]string{"pcn-agent"}, args...)
+	return s.show(ctx, in, s.withRights(append([]string{"pcn-agent"}, args...)...)...)
+}
+
+// withRights puts sudo in front where the agent has a user of its own.
+func (s *setup) withRights(args ...string) []string {
 	if s.system == "linux" && !s.root {
-		args = append([]string{"sudo"}, args...)
+		return append([]string{"sudo"}, args...)
 	}
-	return s.show(ctx, in, args...)
+	return args
 }
 
 // show runs a program and says so, because it may ask for a password.

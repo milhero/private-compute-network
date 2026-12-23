@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/milhero/private-compute-network/internal/elevate"
 	"github.com/milhero/private-compute-network/internal/fsutil"
 	"github.com/milhero/private-compute-network/internal/lan"
 	"github.com/milhero/private-compute-network/internal/paths"
@@ -204,10 +205,10 @@ func serviceCmd(configPath *string, person bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return asAdministrator("--config", config, "service", do, "--user", account)
+		return elevate.Run("--config", config, "service", do, "--user", account)
 	}
 	install := func(s service) error {
-		if needsAdministrator() {
+		if elevate.Needed() {
 			fmt.Println("Windows asks whether pcn-hub may make changes: it starts with the computer, and your other computers may reach it.")
 			return elevated("install")
 		}
@@ -223,7 +224,7 @@ func serviceCmd(configPath *string, person bool) *cobra.Command {
 		return run(s, s.start)
 	}
 	uninstall := func(s service) error {
-		if needsAdministrator() {
+		if elevate.Needed() {
 			fmt.Println("Windows asks whether pcn-hub may make changes: it no longer starts with the computer.")
 			return elevated("uninstall")
 		}

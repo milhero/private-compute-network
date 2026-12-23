@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Sets up a network on a Mac or a Windows computer that runs no jobs: the hub as a service and a second
-# computer that joins. The runners of the CI have no virtualization, so jobs run in linux.sh only. It
-# installs services, so it is for throwaway machines.
+# Sets up a network on a Mac or a Windows computer: the hub as a service and a second computer that joins.
+# On Windows the computer runs jobs, too, in WSL; the CI's Macs have no virtualization for that. It installs
+# services, so it is for throwaway machines.
 #
-#   CI=true tests/setup/hub.sh DIR      DIR holds pcn and pcn-hub
+#   CI=true tests/setup/hub.sh DIR      DIR holds pcn and pcn-hub, on Windows pcn-agent and linux/ as well
 set -euo pipefail
 
 [[ "${CI:-}" == true ]] || { echo "this changes the machine it runs on; see the first lines of $0" >&2; exit 2; }
@@ -19,15 +19,62 @@ restart() {
 	fi
 }
 
+purpose=send
 if [[ "$(uname)" != Darwin ]]; then
+	purpose=both
+	export WSL_UTF8=1
+	inside() { MSYS_NO_PATHCONV=1 wsl --distribution pcn --user root --exec "$@"; }
 	# The hub answers on private networks only, and Windows calls a new one public.
 	powershell -NoProfile -Command "Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private"
 fi
 
 step "first computer"
-pcn setup --new --for send --name box | tee "$work/box.log"
+pcn setup --new --for "$purpose" --name box | tee "$work/box.log"
 hublog="$(sed -n 's/^log: //p' "$work/box.log" | tr -d '\r')"
 pcn devices
+
+if [[ "$purpose" == both ]]; then
+	grep -q "isolation: ok" "$work/box.log" || fail "the isolation is not verified"
+	grep -q "the agent is running and takes jobs" "$work/box.log" || fail "the agent did not start by itself"
+	grep -q "box works" "$work/box.log" || fail "the first job did not run"
+
+	step "jobs"
+	mkdir "$work/project"
+	# Windows, where the agent itself reaches the hub: a job must not.
+	windows="$(inside ip -4 route show default | awk '{print $3}' | tr -d '\r')"
+	cat > "$work/project/.pcn.yml" <<YML
+version: 1
+jobs:
+  reach:
+    image: curlimages/curl:latest
+    run: |
+      curl -fsS --max-time 20 -o /dev/null https://example.com
+      ! curl -s --insecure --max-time 5 -o /dev/null https://$windows:7443
+      sleep 15
+YML
+	(cd "$work/project" && git init -q && pcn run reach --wait --no-fallback) > "$work/reach.log" 2>&1 &
+	reach=$!
+	awake=""
+	for _ in $(seq 40); do
+		sleep 1
+		awake="$(powercfg -requests)"
+		[[ "$awake" == *powershell.exe* ]] && break
+		kill -0 "$reach" 2>/dev/null || break
+	done
+	wait "$reach" || { cat "$work/reach.log"; fail "a job reaches too much or too little"; }
+	[[ "$awake" == *powershell.exe* ]] || { echo "$awake"; fail "Windows may go to sleep while a job runs"; }
+
+	step "after WSL was shut down"
+	wsl --shutdown
+	sleep 2
+	powershell -NoProfile -Command "Start-ScheduledTask -TaskName 'pcn agent'"
+	pcn hello box
+	pcn-agent check
+
+	step "update"
+	pcn-agent service install
+	pcn hello box
+fi
 
 step "second computer"
 address=()
@@ -43,6 +90,26 @@ step "after a restart of the hub"
 restart
 for _ in $(seq 30); do pcn devices && break; sleep 1; done
 pcn devices || fail "the hub does not come back"
+
+if [[ "$purpose" == both ]]; then
+	step "removal of the agent"
+	pcn-agent service uninstall
+	powershell -NoProfile -Command "if (Get-ScheduledTask -TaskName 'pcn agent' -ErrorAction SilentlyContinue) { exit 1 }" || fail "the task stayed"
+
+	step "a computer that runs jobs and sends them joins"
+	# This one once more, as if it were another: without identities, but the first may still invite.
+	mkdir -p "$work/first/config"
+	settings="$(cygpath "$LOCALAPPDATA")/Private Compute Network/config"
+	mv "$settings"/client.* "$settings/ca.crt" "$work/first/config/"
+	inside rm -rf /etc/pcn /var/lib/pcn
+	first="$work/first"
+	let_in both other
+	pcn hello other
+	pcn-agent service uninstall
+	wsl --unregister pcn
+	mv "$work/first/config"/* "$settings/"
+	first=""
+fi
 
 step "removal"
 pcn remove laptop

@@ -46,7 +46,7 @@ jobs:
       matrix:
         os: [macos-26, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,9 +56,12 @@ jobs:
           go-version-file: go.mod
       - shell: bash
         run: |
-          mkdir bin
-          go build -o bin/ ./cli ./hub
           exe="$(go env GOEXE)"
-          mv "bin/cli$exe" "bin/pcn$exe"
-          mv "bin/hub$exe" "bin/pcn-hub$exe"
+          go build -o "bin/pcn$exe" ./cli
+          go build -o "bin/pcn-hub$exe" ./hub
+          go build -o "bin/pcn-agent$exe" ./agent
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            GOOS=linux CGO_ENABLED=0 go build -o bin/linux/pcn ./cli
+            GOOS=linux CGO_ENABLED=0 go build -o bin/linux/pcn-agent ./agent
+          fi
           tests/setup/hub.sh bin

@@ -314,6 +314,9 @@ func load() (*setup, error) {
 }
 
 func run() error {
+	if goruntime.GOOS == "windows" {
+		return errors.New("on Windows the agent runs inside of WSL; to set it up and start it: pcn-agent service install")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	p, err := paths.ForOS()
