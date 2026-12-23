@@ -345,5 +345,6 @@ virtual environment outside the repository:
 python3.14 -m venv /tmp/pcn-ha-venv
 /tmp/pcn-ha-venv/bin/pip install pytest pytest-asyncio aiohttp cryptography
 /tmp/pcn-ha-venv/bin/pip install pytest-homeassistant-custom-component   # optional, large
+/tmp/pcn-ha-venv/bin/pip install "$(grep -h '^habluetooth==' /tmp/pcn-ha-venv/lib/python3*/site-packages/homeassistant/package_constraints.txt)"
 /tmp/pcn-ha-venv/bin/python -m pytest -p no:cacheprovider tests/homeassistant
 ```
