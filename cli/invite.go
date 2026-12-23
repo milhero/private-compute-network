@@ -41,7 +41,12 @@ Without a terminal, let it in with pcn confirm.`,
 			if err != nil {
 				return err
 			}
-			return d.Invite(cmd.Context(), req)
+			var in api.Invitation
+			d.Joined = func(inv api.Invitation) { in = inv }
+			if err := d.Invite(cmd.Context(), req); err != nil {
+				return err
+			}
+			return a.offerHello(cmd.Context(), in)
 		},
 	}
 	u.Flags(cmd)
@@ -59,7 +64,12 @@ func (a *App) confirmCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return d.Confirm(cmd.Context(), first(args), device)
+			var in api.Invitation
+			d.Joined = func(inv api.Invitation) { in = inv }
+			if err := d.Confirm(cmd.Context(), first(args), device); err != nil {
+				return err
+			}
+			return a.offerHello(cmd.Context(), in)
 		},
 	}
 	cmd.Flags().StringVar(&device, "device", "", "which device, when several wait")
@@ -95,7 +105,7 @@ func (a *App) joinCmd() *cobra.Command {
 			if err := config.SaveClient(id); err != nil {
 				return err
 			}
-			fmt.Fprintf(a.Out, "%s is in. See your devices with: pcn devices\n", done.Name)
+			fmt.Fprintf(a.Out, "%s is in. See your devices with pcn devices, and try them with pcn hello.\n", done.Name)
 			return nil
 		},
 	}

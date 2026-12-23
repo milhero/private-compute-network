@@ -72,6 +72,8 @@ A device joins with a code and is let in with a number:
    `pcn join CODE` where they are only sent. It finds the hub on the local network, takes the
    computer's name and shows a number with six digits.
 3. Type the number where the code was made. The device is in.
+4. `pcn invite` offers a small first job for a device that runs jobs. It takes the way of every job, so
+   when it comes back, yours can run there too. `pcn hello NAME` does the same at any time.
 
 The desktop apps do the same under Settings, Network, Manage devices, and [`pcn ui`](browser.md) in the
 browser under Manage devices.

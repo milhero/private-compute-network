@@ -128,6 +128,8 @@ type Desk struct {
 	Prompt prompt.Prompter
 	// Hub is the hub's address; Command the program that confirms, pcn or pcn-hub.
 	Hub, Command string
+	// Joined, if set, is told of a device that was let in.
+	Joined func(api.Invitation)
 }
 
 // Invite makes an invitation, waits for the device and asks for its number. Without a Prompter it
@@ -216,6 +218,9 @@ func (d Desk) confirm(ctx context.Context, inv api.Invitation, number string) (l
 	in, err := d.Host.ConfirmInvitation(ctx, inv.ID, number)
 	if err == nil {
 		fmt.Fprintf(d.Out, "%s is in. It may %s.\n", in.Device, may(in.Roles))
+		if d.Joined != nil {
+			d.Joined(in)
+		}
 		return 0, nil
 	}
 	if !client.IsCode(err, api.ErrCodeWrongNumber) {
