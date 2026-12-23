@@ -2,7 +2,6 @@ package lan
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,31 +15,28 @@ import (
 // askAgain are the pauses before a question is repeated: Wi-Fi drops multicast packets.
 var askAgain = []time.Duration{200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond}
 
-// ErrNotFound means no hub answered.
-var ErrNotFound = errors.New("no hub answered on this network")
-
 // Found is a hub that answered.
 type Found struct {
 	Name string // see HubName
-	CA   string // fingerprint, as the hub claims it
+	CA   string // fingerprint, as whoever answered claims it
 	Addr netip.AddrPort
 }
 
-// Lookup returns the address of the hub with that name, as soon as it answers.
-func Lookup(ctx context.Context, host string) (netip.Addr, error) {
+// maxAnswers bounds how many addresses one name may have, whoever claims them.
+const maxAnswers = 8
+
+// Lookup hands each address somebody claims for the hub with that name to got, until ctx ends. Anyone
+// on the network can answer: only the hub's certificate shows which address is right.
+func Lookup(ctx context.Context, host string, got func(netip.Addr)) error {
 	host = strings.TrimSuffix(host, ".") + "."
-	var found netip.Addr
-	err := ask(ctx, dnsmessage.Question{Name: name(host), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}, func(m dnsmessage.Message) bool {
-		found = address(m, host)
-		return found.IsValid()
+	seen := map[netip.Addr]bool{}
+	return ask(ctx, dnsmessage.Question{Name: name(host), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}, func(m dnsmessage.Message) bool {
+		if a := address(m, host); a.IsValid() && !seen[a] {
+			seen[a] = true
+			got(a)
+		}
+		return len(seen) == maxAnswers
 	})
-	if err != nil {
-		return netip.Addr{}, err
-	}
-	if !found.IsValid() {
-		return netip.Addr{}, ErrNotFound
-	}
-	return found, nil
 }
 
 // Browse collects the hubs that answer until ctx ends.

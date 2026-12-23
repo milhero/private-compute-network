@@ -241,8 +241,8 @@ func checkCmd() *cobra.Command {
 				return errors.New("container runtime not ready")
 			}
 			fmt.Println("runtime:  ", s.runner.RT.Name(), "ok")
-			a := &daemon.Agent{Cfg: s.cfg}
-			iso, why, err := s.runner.CheckIsolation(ctx, runner.IsolationCheck{Image: s.cfg.ProbeImage, Targets: a.ProbeTargets()})
+			a := &daemon.Agent{Cfg: s.cfg, Client: s.client}
+			iso, why, err := s.runner.CheckIsolation(ctx, runner.IsolationCheck{Image: s.cfg.ProbeImage, Targets: a.ProbeTargets(ctx)})
 			switch {
 			case err != nil:
 				fmt.Println("isolation: FAIL", err)

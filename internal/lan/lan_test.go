@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"strings"
 	"testing"
 	"time"
 
@@ -112,10 +111,12 @@ func TestLookupAndBrowse(t *testing.T) {
 	serve(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	addr, err := Lookup(ctx, "pcn-1a2b3c4d.local")
-	if err != nil || addr != netip.MustParseAddr("127.0.0.1") {
-		t.Fatalf("%v %v", addr, err)
+	got := make(chan netip.Addr, maxAnswers)
+	go Lookup(ctx, "pcn-1a2b3c4d.local", func(a netip.Addr) { got <- a })
+	if a := <-got; a != netip.MustParseAddr("127.0.0.1") {
+		t.Fatal(a)
 	}
+	cancel()
 	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	found, err := Browse(short)
@@ -124,7 +125,7 @@ func TestLookupAndBrowse(t *testing.T) {
 	}
 	short, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	if _, err := Lookup(short, "pcn-00000000.local"); err == nil || !strings.Contains(err.Error(), "no hub answered") {
-		t.Fatalf("found a hub that is not there: %v", err)
+	if err := Lookup(short, "pcn-00000000.local", func(a netip.Addr) { t.Errorf("found a hub that is not there: %v", a) }); err != nil {
+		t.Fatal(err)
 	}
 }

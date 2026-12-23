@@ -60,8 +60,12 @@ type Agent struct {
 	GPUProbe func(context.Context) bool
 	// Awake keeps the machine awake while jobs run; nil leaves it alone.
 	Awake *Awake
+	// HubIP is where a hub found by name showed its certificate; nil asks Client. Tests replace it.
+	HubIP func() netip.Addr
 	// PowerOff runs the shutdown command; tests replace it.
 	PowerOff func(ctx context.Context, argv []string) error
+
+	probedHub netip.Addr // the hub's address at the last isolation check
 
 	mu      sync.Mutex
 	paused  api.PauseMode
@@ -147,7 +151,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	start(a.heartbeatLoop)
 	start(a.leaseLoop)
-	start(a.every(isolationEvery, func(ctx context.Context) { a.checkRuntime(ctx); a.checkIsolation(ctx) }))
+	start(a.isolationLoop)
 	start(a.every(renewEvery, a.renew))
 	if a.Cfg.LocalAPI != "off" && a.Cfg.LocalAPI != "" {
 		start(a.serveLocal)
@@ -251,24 +255,33 @@ func (a *Agent) checkRuntime(ctx context.Context) {
 
 // ProbeTargets are the configured targets plus the hub itself, which every device must reach and
 // no job may.
-func (a *Agent) ProbeTargets() []string {
+func (a *Agent) ProbeTargets(ctx context.Context) []string {
 	targets := append([]string{}, a.Cfg.ProbeTargets...)
-	if u, err := url.Parse(a.Cfg.Hub); err == nil {
-		host, port := u.Hostname(), u.Port()
-		if port == "" {
-			port = "443"
+	u, err := url.Parse(a.Cfg.Hub)
+	if err != nil {
+		return targets
+	}
+	host, port := u.Hostname(), u.Port()
+	if port == "" {
+		port = "443"
+	}
+	if lan.IsHubName(host) {
+		// Anyone on the network can claim the name; only an address that showed the hub's certificate
+		// is worth a check. A hub on this machine is covered by the check of the machine itself.
+		if !a.hubIP().IsValid() {
+			hctx, cancel := context.WithTimeout(ctx, client.ConnectTimeout)
+			_, _ = a.Client.Health(hctx)
+			cancel()
 		}
-		if lan.IsHubName(host) {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if ip, err := lan.Lookup(ctx, host); err == nil {
+		if ip := a.hubIP(); ip.IsValid() && !ip.IsLoopback() {
+			targets = append(targets, net.JoinHostPort(ip.String(), port))
+		}
+		return targets
+	}
+	if ips, err := net.LookupIP(host); err == nil {
+		for _, ip := range ips {
+			if ip.To4() != nil {
 				targets = append(targets, net.JoinHostPort(ip.String(), port))
-			}
-		} else if ips, err := net.LookupIP(host); err == nil {
-			for _, ip := range ips {
-				if ip.To4() != nil {
-					targets = append(targets, net.JoinHostPort(ip.String(), port))
-				}
 			}
 		}
 	}
@@ -276,7 +289,9 @@ func (a *Agent) ProbeTargets() []string {
 }
 
 func (a *Agent) checkIsolation(ctx context.Context) {
-	ok, why, err := a.Runner.CheckIsolation(ctx, runner.IsolationCheck{Image: a.Cfg.ProbeImage, Targets: a.ProbeTargets()})
+	targets := a.ProbeTargets(ctx)
+	a.probedHub = a.hubIP()
+	ok, why, err := a.Runner.CheckIsolation(ctx, runner.IsolationCheck{Image: a.Cfg.ProbeImage, Targets: targets})
 	if err != nil {
 		a.Log.Warn("isolation check failed", "err", err)
 		ok = false
@@ -285,6 +300,27 @@ func (a *Agent) checkIsolation(ctx context.Context) {
 		a.Log.Info("network isolation", "verified", ok, "detail", why)
 	}
 	a.Runner.SetIsolated(ok)
+}
+
+// isolationLoop repeats the check every isolationEvery, and at once when the hub turns up at an address
+// that has not been tried from a job yet.
+func (a *Agent) isolationLoop(ctx context.Context) {
+	last := time.Now()
+	a.every(a.Cfg.Heartbeat.D(), func(ctx context.Context) {
+		if time.Since(last) < isolationEvery && a.hubIP() == a.probedHub {
+			return
+		}
+		a.checkRuntime(ctx)
+		a.checkIsolation(ctx)
+		last = time.Now()
+	})(ctx)
+}
+
+func (a *Agent) hubIP() netip.Addr {
+	if a.HubIP != nil {
+		return a.HubIP()
+	}
+	return a.Client.HubIP()
 }
 
 func (a *Agent) hubReachable() bool {

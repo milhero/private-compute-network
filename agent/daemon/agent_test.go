@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,6 +110,40 @@ func waitJob(t *testing.T, c *client.Client, id string, timeout time.Duration, o
 }
 
 func probeOK(s runtime.RunSpec) bool { return strings.HasPrefix(s.JobID, "probe-") }
+
+func TestIsolationIsCheckedAgainWhenTheHubMoves(t *testing.T) {
+	h := testhub.New(t)
+	fake := runtime.NewFake()
+	probes := make(chan string, 10)
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		probes <- s.JobID
+		return 0, nil
+	}
+	var ip atomic.Pointer[netip.Addr]
+	ip.Store(&netip.Addr{})
+	startAgent(t, h.Enroll(t, t.TempDir(), "box", h.URL, api.RoleAgent), fake, func(a *Agent) {
+		a.HubIP = func() netip.Addr { return *ip.Load() }
+		// A target that answers: without one there is nothing to try from a job.
+		a.Cfg.ProbeTargets = []string{strings.TrimPrefix(h.URL, "https://")}
+	})
+	next := func(what string) {
+		t.Helper()
+		select {
+		case <-probes:
+		case <-time.After(10 * time.Second):
+			t.Fatal(what)
+		}
+	}
+	next("not checked at the start")
+	select {
+	case <-probes:
+		t.Fatal("checked again although the hub is where it was")
+	case <-time.After(700 * time.Millisecond):
+	}
+	moved := netip.MustParseAddr("192.0.2.7")
+	ip.Store(&moved)
+	next("not checked after the hub moved")
+}
 
 func TestJobRoundTrip(t *testing.T) {
 	h := testhub.New(t)
