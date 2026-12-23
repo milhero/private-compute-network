@@ -83,7 +83,7 @@ if ! id pcn >/dev/null 2>&1; then
 	run useradd --system --home-dir /var/lib/pcn --no-create-home --shell /usr/sbin/nologin pcn
 	echo "created user pcn"
 fi
-if ! id -nG pcn 2>/dev/null | grep -qw docker; then
+if ! grep -qw docker <<< "$(id -nG pcn 2>/dev/null)"; then
 	run usermod -aG docker pcn
 	echo "added pcn to group docker"
 fi
@@ -116,7 +116,10 @@ fi
 fw=false
 install_file "$tmp" /etc/pcn-isolation.nft 0644 && fw=true
 install_file "$here/pcn-isolation.service" /etc/systemd/system/pcn-isolation.service 0644 && fw=true
-sed "s|@BIN@|$target|g" "$here/pcn-agent.service.in" > "$tmp"
+# The way from WSL to the programs of Windows, which the agent asks for the hub, for games and to stay awake.
+vsock=""
+[[ "$(systemd-detect-virt || true)" != wsl ]] || vsock=" AF_VSOCK"
+sed -e "s|@BIN@|$target|g" -e "s|@VSOCK@|$vsock|" "$here/pcn-agent.service.in" > "$tmp"
 install_file "$tmp" /etc/systemd/system/pcn-agent.service 0644 && changed=true
 # A virtual machine (a server, WSL2) does not go to sleep by itself.
 if [[ -d /etc/polkit-1/rules.d ]] && ! systemd-detect-virt -q; then
