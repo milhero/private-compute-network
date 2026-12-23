@@ -20,7 +20,11 @@ import (
 // probeTimeout bounds every program the probes run.
 const probeTimeout = 8 * time.Second
 
-// SystemEnv reads this machine: NVIDIA GPUs through nvidia-smi, programs from /proc or ps, and
+// macGPUSamples is gpuSamples for a Mac, half a minute with the usual heartbeat. Its GPU also draws
+// every window, so scrolling or a video may fill it for a moment.
+const macGPUSamples = 3
+
+// SystemEnv reads this machine: NVIDIA GPUs through nvidia-smi, a Mac's through ioreg, programs from /proc or ps, and
 // under WSL2 also the Windows side (tasklist and quser through WSL interop).
 func SystemEnv() Env {
 	wsl := config.IsWSL()
@@ -42,6 +46,7 @@ func SystemEnv() Env {
 			env.SignedIn = linuxSignedIn
 		}
 	case "darwin":
+		env.GPU, env.GPUSamples = macGPU, macGPUSamples
 		env.Programs = psPrograms
 	}
 	return env
@@ -95,6 +100,31 @@ func nvidiaGPU(ctx context.Context) (int, bool) {
 		}
 	}
 	return best, ok
+}
+
+// MacGPUArgs make ioreg print the graphics processor with its statistics.
+var MacGPUArgs = []string{"-r", "-d", "1", "-c", "IOAccelerator"}
+
+func macGPU(ctx context.Context) (int, bool) {
+	out, err := run(ctx, "ioreg", MacGPUArgs...)
+	if err != nil {
+		return 0, false
+	}
+	return ParseMacGPU(string(out))
+}
+
+// ParseMacGPU reads the load of the graphics processor in percent from ioreg's output.
+func ParseMacGPU(text string) (int, bool) {
+	_, rest, ok := strings.Cut(text, `"Device Utilization %"=`)
+	if !ok {
+		return 0, false
+	}
+	end := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
+	if end < 0 {
+		end = len(rest)
+	}
+	v, err := strconv.Atoi(rest[:end])
+	return v, err == nil
 }
 
 // procPrograms lists program names and command lines from /proc.

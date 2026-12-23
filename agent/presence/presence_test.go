@@ -56,6 +56,42 @@ func TestGPULoadBlocksAfterTwoSamplesAndCalmsDown(t *testing.T) {
 	}
 }
 
+func TestAMacNeedsMoreSamplesInARow(t *testing.T) {
+	f := &fake{now: time.Now(), gpu: 100}
+	env := f.env()
+	env.GPUSamples = 3
+	m := &Monitor{Cfg: cfg(), Env: env}
+	ctx := context.Background()
+	m.Check(ctx, false)
+	if st := m.Check(ctx, false); st.Blocked != nil {
+		t.Fatal("two samples blocked")
+	}
+	f.gpu = 10
+	m.Check(ctx, false)
+	f.gpu = 100
+	m.Check(ctx, false)
+	if st := m.Check(ctx, false); st.Blocked != nil {
+		t.Fatal("samples before a quiet one counted")
+	}
+	if st := m.Check(ctx, false); !reflect.DeepEqual(st.Blocked, api.ReasonGPUBusy(100)) {
+		t.Fatalf("blocked %+v", st.Blocked)
+	}
+}
+
+func TestParseMacGPU(t *testing.T) {
+	if v, ok := ParseMacGPU(`"PerformanceStatistics" = {"Tiler Utilization %"=9,"Device Utilization %"=26,"x"=1}`); !ok || v != 26 {
+		t.Fatal(v, ok)
+	}
+	if v, ok := ParseMacGPU(`"Device Utilization %"=100`); !ok || v != 100 {
+		t.Fatal(v, ok)
+	}
+	for _, bad := range []string{"", `"Device Utilization %"=`, `"Renderer Utilization %"=5`} {
+		if v, ok := ParseMacGPU(bad); ok {
+			t.Fatalf("%q gave %v", bad, v)
+		}
+	}
+}
+
 func TestProgramsAndFullscreen(t *testing.T) {
 	f := &fake{now: time.Now()}
 	m := &Monitor{Cfg: cfg(), Env: f.env()}

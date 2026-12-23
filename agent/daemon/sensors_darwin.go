@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/api"
 )
 
@@ -37,9 +38,9 @@ func (s *sensorState) read(now time.Time, run func(string, ...string) ([]byte, b
 	if b, ok := run("pmset", "-g", "therm"); ok {
 		out[api.SensorCPULimit] = parseSpeedLimit(string(b))
 	}
-	if b, ok := run("ioreg", "-r", "-d", "1", "-c", "IOAccelerator"); ok {
-		if v, ok := parseDeviceUtilization(string(b)); ok {
-			out[api.SensorGPU] = v
+	if b, ok := run("ioreg", presence.MacGPUArgs...); ok {
+		if v, ok := presence.ParseMacGPU(string(b)); ok {
+			out[api.SensorGPU] = float64(v)
 		}
 	}
 	grows := map[string]float64{}

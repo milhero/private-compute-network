@@ -30,7 +30,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `local_api` | `127.0.0.1:7444` | address for the desktop apps; `off` turns it off |
 | `heartbeat` | `10s` | how often the device reports to the hub |
 | `probes` | false | let the hub ask this device to check open ports from outside ([surface.md](surface.md)); only for the server |
-| `presence.gpu_percent` | 40 | no new jobs while the GPU is busier than this, pcn's own GPU jobs not counted; `0` off |
+| `presence.gpu_percent` | 40, on a Mac 70 | no new jobs while the GPU is busier than this, pcn's own GPU jobs not counted; `0` off |
 | `presence.processes` | none | no new jobs while one of these programs runs, e.g. `blender.exe` |
 | `presence.fullscreen` | true | no new jobs while a full-screen program is in front (reported by the desktop app) |
 | `presence.throttle_cpus` | 2 | CPUs a running job keeps while the machine is in use; `0` leaves it alone |

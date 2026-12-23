@@ -2,15 +2,19 @@ package daemon
 
 import "testing"
 
-func TestParsePSCPU(t *testing.T) {
-	if got := parsePSCPU([]byte("12.5\n 3.0\n0.0\n"), 4); got != 3.875 {
-		t.Fatalf("got %v", got)
+func TestParseIostatCPU(t *testing.T) {
+	const head = "      cpu    load average\n us sy id   1m   5m   15m\n  6  4 90  3.73 3.55 3.79\n"
+	if got, ok := parseIostatCPU([]byte(head + " 20  4 76  3.73 3.55 3.79\n")); !ok || got != 24 {
+		t.Fatalf("got %v %v", got, ok)
 	}
-	if got := parsePSCPU([]byte("250\n250\n"), 4); got != 100 {
-		t.Fatalf("over 100: %v", got)
+	// Some languages write the load average with a comma; full columns run up to 100.
+	if got, ok := parseIostatCPU([]byte(head + " 91  9  0  12,73 3,55 3,79\n")); !ok || got != 100 {
+		t.Fatalf("full: %v %v", got, ok)
 	}
-	if got := parsePSCPU([]byte("1,5\nx\n"), 0); got != 0 {
-		t.Fatalf("garbage: %v", got)
+	for _, bad := range []string{"", head, "iostat: error\n", head + "x y z\n"} {
+		if got, ok := parseIostatCPU([]byte(bad)); ok {
+			t.Fatalf("%q gave %v", bad, got)
+		}
 	}
 }
 
