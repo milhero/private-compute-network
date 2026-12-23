@@ -18,12 +18,9 @@ func TestOwnerOfAConnection(t *testing.T) {
    4: 0100007F:C352 0100007F:1F90 06 00000000:00000000 03:00000000 00000000     0        0 0 3 0
 `
 	server := netip.MustParseAddrPort("127.0.0.1:8080")
-	for client, want := range map[string]int{"127.0.0.1:50000": 1001, "127.0.0.1:50001": 1002, "127.0.0.1:50002": -1, "127.0.0.1:50003": -1} {
+	for client, want := range map[string]int{"127.0.0.1:50000": 1001, "127.0.0.1:50001": 1002, "127.0.0.1:50002": nobody, "127.0.0.1:50003": 0} {
 		uid, ok := find(strings.NewReader(table), netip.MustParseAddrPort(client), server)
-		if !ok {
-			uid = -1
-		}
-		if uid != want {
+		if uid != want || ok != (client != "127.0.0.1:50003") {
 			t.Errorf("%s: %d, want %d", client, uid, want)
 		}
 	}

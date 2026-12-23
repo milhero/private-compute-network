@@ -3,8 +3,10 @@ package ui
 import (
 	"bufio"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/netip"
 	"os"
 	"strconv"
@@ -29,13 +31,19 @@ func inWindows() bool {
 	return err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft")
 }
 
+// nobody stands for the user of a connection that is known but no longer says whose it is.
+const nobody = -1
+
 // owner finds the user of a connection's client. An IPv6 socket can reach an IPv4 address too, and is
 // then in the other table.
 func owner(client, server netip.AddrPort) (uid int, ok bool) {
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		f, err := os.Open(table)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nobody, true
 		}
 		uid, ok = find(f, client, server)
 		f.Close()
@@ -46,14 +54,16 @@ func owner(client, server netip.AddrPort) (uid int, ok bool) {
 	return 0, false
 }
 
-// find looks for an open connection. One that is closed already has lost its user.
 func find(table io.Reader, client, server netip.AddrPort) (uid int, ok bool) {
 	const open = "01"
 	for lines := bufio.NewScanner(table); lines.Scan(); {
 		f := strings.Fields(lines.Text())
-		if len(f) > 7 && f[3] == open && isAddr(f[1], client) && isAddr(f[2], server) {
-			uid, err := strconv.Atoi(f[7])
-			return uid, err == nil
+		if len(f) > 7 && isAddr(f[1], client) && isAddr(f[2], server) {
+			// Linux writes root for a connection that is closed on both sides.
+			if uid, err := strconv.Atoi(f[7]); err == nil && f[3] == open {
+				return uid, true
+			}
+			return nobody, true
 		}
 	}
 	return 0, false
