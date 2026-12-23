@@ -83,6 +83,7 @@ systemctl --user restart pcn-hub
 pcn hello box
 
 step "removal"
+docker run -d --label pcn.managed=true debian:stable-slim sleep 600 # as if a job had been cut off
 sudo pcn-agent service uninstall
 sudo nft list table inet pcn_isolation 2>/dev/null && fail "the firewall rules stayed"
 sudo "$here/../../deploy/check-leftovers.sh" || fail "something stayed"

@@ -13,10 +13,38 @@ run() {
 	if $dry; then echo "would run: $*"; else "$@"; fi
 }
 
-run launchctl bootout "gui/$(id -u)/pcn.agent" 2>/dev/null || true
+agent="gui/$(id -u)/pcn.agent"
+running() { launchctl print "$agent" >/dev/null 2>&1; }
+if running; then
+	run launchctl bootout "$agent" || true
+	# It ends its jobs first.
+	for _ in $(seq 60); do
+		! $dry && running || break
+		sleep 1
+	done
+	if ! $dry && running; then
+		echo "The agent does not stop, so the firewall rules stay." >&2
+		exit 1
+	fi
+fi
 run rm -f "$HOME/Library/LaunchAgents/pcn.agent.plist"
-run sudo launchctl bootout system/pcn.isolation 2>/dev/null || true
+
+# The firewall rules stay until nothing is left that they hold back. Containers run only while Apple
+# container does.
+jobs_left() { container list --all | awk 'NR > 1 && $1 ~ /^pcn-/ && $1 !~ /^pcn-toolbox/ { print $1 }'; }
+if command -v container >/dev/null && container system status >/dev/null 2>&1; then
+	names="$(jobs_left)"
+	for name in $names; do run container delete --force "$name"; done
+	if ! $dry && [[ -n "$(jobs_left)" ]]; then
+		echo "Containers of jobs are still there, so the firewall rules stay: container list --all" >&2
+		exit 1
+	fi
+fi
+
+if sudo launchctl print system/pcn.isolation >/dev/null 2>&1; then
+	run sudo launchctl bootout system/pcn.isolation
+fi
 run sudo rm -f /Library/LaunchDaemons/pcn.isolation.plist /usr/local/libexec/pcn-isolation /etc/pf.anchors/pcn /var/run/pcn-isolation.state
-run sudo pfctl -a com.apple/pcn -F all 2>/dev/null || true
+run sudo pfctl -a com.apple/pcn -F all
 echo "The agent is stopped and does not start again. Its programs stay, and so do its settings and caches in"
-echo "~/Library/Application Support/Private Compute Network. Take the Mac out of the network with: pcn remove NAME"
+echo "$HOME/Library/Application Support/Private Compute Network. Take the Mac out of the network with: pcn remove NAME"

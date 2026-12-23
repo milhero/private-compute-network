@@ -11,12 +11,29 @@ $dry || [[ $EUID -eq 0 ]] || { echo "run as root (or with --dry-run)" >&2; exit 
 run() {
 	if $dry; then echo "would run: $*"; else "$@"; fi
 }
+remove_unit() {
+	[[ -f "/etc/systemd/system/$1" ]] || return 0
+	run systemctl disable --now "$1"
+	run rm "/etc/systemd/system/$1"
+}
 
-for unit in pcn-agent.service pcn-isolation.service; do
-	[[ -f "/etc/systemd/system/$unit" ]] || continue
-	run systemctl disable --now "$unit"
-	run rm "/etc/systemd/system/$unit"
-done
+remove_unit pcn-agent.service
+
+# The firewall rules stay until nothing is left that they hold back.
+if command -v docker >/dev/null; then
+	if ! ids="$(docker ps -aq --filter label=pcn.managed=true)"; then
+		echo "Docker does not answer, so jobs may still run. The firewall rules stay; run this again once it does." >&2
+		exit 1
+	fi
+	for id in $ids; do run docker rm --force "$id"; done
+	for id in $(docker network ls -q --filter label=pcn.managed=true); do run docker network rm "$id"; done
+	if ! $dry && [[ -n "$(docker ps -aq --filter label=pcn.managed=true)" ]]; then
+		echo "Containers of jobs are still there, so the firewall rules stay: docker ps --filter label=pcn.managed=true" >&2
+		exit 1
+	fi
+fi
+
+remove_unit pcn-isolation.service
 run systemctl daemon-reload
 run rm -f /etc/pcn-isolation.nft /etc/polkit-1/rules.d/50-pcn-awake.rules
 echo "The agent is stopped and does not start again. Its programs stay, and so do /etc/pcn and"
