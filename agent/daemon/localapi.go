@@ -1,27 +1,24 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/api"
-	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/relay"
 )
 
 // LocalAPIFile holds the address and token desktop apps use.
@@ -102,37 +99,11 @@ func (a *Agent) localHandler(token string) http.Handler {
 	mux.HandleFunc("GET /v1/local/settings", a.getSettings)
 	mux.HandleFunc("PUT /v1/local/settings", a.putSettings)
 	mux.HandleFunc("POST /v1/local/cache/clear", a.clearCache)
-	for _, route := range []string{
-		"GET /v1/devices",
-		"GET /v1/jobs",
-		"GET /v1/jobs/{id}",
-		"GET /v1/jobs/{id}/logs",
-		"GET /v1/events",
-		"GET /v1/stats",
-		"GET /v1/load",
-		"POST /v1/devices/{name}/pause",
-		"POST /v1/devices/{name}/wake",
-		"PUT /v1/devices/{name}/wake",
-		"PUT /v1/devices/{name}/appearance",
-		"POST /v1/jobs/{id}/cancel",
-		"POST /v1/invitations",
-		"GET /v1/invitations",
-		"GET /v1/invitations/{id}",
-		"POST /v1/invitations/{id}/confirm",
-		"DELETE /v1/invitations/{id}",
-		"DELETE /v1/devices/{name}",
-	} {
-		mux.HandleFunc(route, a.forward)
-	}
+	relay.Add(mux, a.Client)
 	want := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Only loopback Host headers: a web page that rebinds a DNS name to 127.0.0.1 gets nothing.
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = r.Host
-		}
-		if host != "localhost" && !(net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()) {
-			localError(w, http.StatusForbidden, api.ErrCodeForbidden, "bad host")
+		if !relay.FromHere(r) {
+			relay.Error(w, http.StatusForbidden, api.ErrCodeForbidden, "bad host")
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == localNamePath {
@@ -141,17 +112,11 @@ func (a *Agent) localHandler(token string) http.Handler {
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
-			localError(w, http.StatusUnauthorized, api.ErrCodeUnauthorized, "token required")
+			relay.Error(w, http.StatusUnauthorized, api.ErrCodeUnauthorized, "token required")
 			return
 		}
 		mux.ServeHTTP(w, r)
 	})
-}
-
-func localError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(api.APIError{Code: code, Message: msg})
 }
 
 func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
@@ -181,76 +146,19 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) localPresence(w http.ResponseWriter, r *http.Request) {
 	var rep presence.Report
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&rep); err != nil {
-		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid report")
+		relay.Error(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid report")
 		return
 	}
 	if c := rep.HostCPU; c != nil && (*c < 0 || *c > 100) {
-		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_cpu_percent must be from 0 to 100")
+		relay.Error(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_cpu_percent must be from 0 to 100")
 		return
 	}
 	if rep.HostMemFree < 0 || rep.HostMemFree > rep.HostMemTotal {
-		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_mem_free must be from 0 to host_mem_total")
+		relay.Error(w, http.StatusBadRequest, api.ErrCodeBadRequest, "host_mem_free must be from 0 to host_mem_total")
 		return
 	}
 	a.SetPresenceReport(rep)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// maxForwardBody bounds what the local API passes on; the forwarded routes take small JSON.
-const maxForwardBody = 64 << 10
-
-// forward passes a request to the hub with the agent's certificate and streams the answer back.
-func (a *Agent) forward(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-	// The route patterns matched the decoded path; an encoded slash, dot segment or question mark
-	// could make the hub see a different route than the one that was allowed.
-	if r.URL.RawPath != "" || strings.Contains(path, "..") || strings.ContainsAny(path, "?#%") {
-		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "invalid path")
-		return
-	}
-	if r.URL.RawQuery != "" {
-		path += "?" + r.URL.RawQuery
-	}
-	var body io.Reader
-	if r.Method == http.MethodPost || r.Method == http.MethodPut {
-		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxForwardBody))
-		if err != nil {
-			localError(w, http.StatusRequestEntityTooLarge, api.ErrCodeBadRequest, "request body larger than 64 KiB")
-			return
-		}
-		body = bytes.NewReader(b)
-	}
-	resp, err := a.Client.Do(r.Context(), r.Method, path, body)
-	if err != nil {
-		var he *client.Error
-		if errors.As(err, &he) {
-			localError(w, he.Status, he.Code, he.Message)
-			return
-		}
-		localError(w, http.StatusBadGateway, api.ErrCodeHubUnreachable, "hub unreachable")
-		return
-	}
-	defer resp.Body.Close()
-	for _, h := range []string{"Content-Type", "Cache-Control"} {
-		if v := resp.Header.Get(h); v != "" {
-			w.Header().Set(h, v)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	rc := http.NewResponseController(w)
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
-			}
-			_ = rc.Flush()
-		}
-		if err != nil {
-			return
-		}
-	}
 }
 
 // appSeesOnlyOwnJobs reports whether a desktop app on this device would miss most of the network:

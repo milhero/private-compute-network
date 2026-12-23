@@ -16,6 +16,7 @@ import (
 	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/relay"
 )
 
 // Bounds of the settings the desktop app may change.
@@ -115,12 +116,12 @@ func (a *Agent) getSettings(w http.ResponseWriter, r *http.Request) {
 // was and answers with every field's message.
 func (a *Agent) putSettings(w http.ResponseWriter, r *http.Request) {
 	if a.ConfigDir == "" {
-		localError(w, http.StatusServiceUnavailable, api.ErrCodeInternal, "this agent has no config folder")
+		relay.Error(w, http.StatusServiceUnavailable, api.ErrCodeInternal, "this agent has no config folder")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
 	if err != nil {
-		localError(w, http.StatusBadRequest, api.ErrCodeBadRequest, "request too large")
+		relay.Error(w, http.StatusBadRequest, api.ErrCodeBadRequest, "request too large")
 		return
 	}
 	var u api.LocalSettingsUpdate
@@ -138,7 +139,7 @@ func (a *Agent) putSettings(w http.ResponseWriter, r *http.Request) {
 	defer a.settingsMu.Unlock()
 	l, err := config.LoadLocal(a.ConfigDir)
 	if err != nil {
-		localError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
+		relay.Error(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
 		return
 	}
 	changed := merge(&l, u)
@@ -147,7 +148,7 @@ func (a *Agent) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := config.SaveLocal(a.ConfigDir, l); err != nil {
-		localError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
+		relay.Error(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
 		return
 	}
 	a.mu.Lock()
@@ -201,13 +202,13 @@ func (a *Agent) clearCache(w http.ResponseWriter, r *http.Request) {
 	busy := len(a.running) > 0
 	a.mu.Unlock()
 	if busy {
-		localError(w, http.StatusConflict, api.ErrCodeBusy, "a job is running; clear the cache when it is done")
+		relay.Error(w, http.StatusConflict, api.ErrCodeBusy, "a job is running; clear the cache when it is done")
 		return
 	}
 	before, _ := diskFree(a.Runner.JobsDir)
 	freed, err := a.Cache.TrimTo(0)
 	if err != nil {
-		localError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
+		relay.Error(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
 		return
 	}
 	// Images share layers, so what the disk gained says more than their sizes.
