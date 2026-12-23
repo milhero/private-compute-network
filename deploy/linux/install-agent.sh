@@ -114,9 +114,9 @@ if $fw; then
 fi
 run systemctl is-active --quiet pcn-isolation.service || run systemctl start pcn-isolation.service
 
-if [[ -f /etc/pcn/agent.yml ]]; then
-	if $changed; then run systemctl restart pcn-agent.service; fi
-	run systemctl start pcn-agent.service
+if $changed; then run systemctl restart pcn-agent.service; fi
+run systemctl start pcn-agent.service
+if [[ -f /etc/pcn/agent.crt ]]; then
 	echo "agent running; check with: systemctl status pcn-agent"
 else
 	echo
@@ -124,5 +124,4 @@ else
 	poolflag=""
 	[[ "$pool" == 10.213.0.0/16 ]] || poolflag=" --pool $pool"
 	echo "Then here: sudo -u pcn pcn-agent join CODE$poolflag"
-	echo "and: systemctl start pcn-agent"
 fi

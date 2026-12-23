@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"strings"
@@ -54,21 +55,11 @@ func (r *Runner) CheckIsolation(ctx context.Context, c IsolationCheck) (bool, st
 			reachable = append(reachable, t)
 		}
 	}
-	if !r.RT.HasImage(ctx, c.Image) {
-		if err := r.RT.PullImage(ctx, c.Image); err != nil {
-			return false, "", fmt.Errorf("pull probe image: %w", err)
-		}
-	}
-	id := fmt.Sprintf("probe-%d", time.Now().UnixNano())
-	defer func() {
-		cctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		_ = r.RT.RemoveJob(cctx, id)
-	}()
-	netw, err := r.RT.CreateNetwork(ctx, runtime.JobRef{ID: id}, false)
+	id, netw, done, err := r.probeNetwork(ctx, c.Image)
 	if err != nil {
 		return false, "", err
 	}
+	defer done()
 	// The device itself: only the isolation rules keep a job from it. Other targets may be blocked
 	// by something else (on the server the tunnel's own rules keep jobs from the hub), so without
 	// this target a missing or mismatched rule set could pass unnoticed.
@@ -107,6 +98,51 @@ func (r *Runner) CheckIsolation(ctx context.Context, c IsolationCheck) (bool, st
 	default:
 		return false, "", fmt.Errorf("probe exited with %d: %s", code, strings.TrimSpace(out.String()))
 	}
+}
+
+// lookedUp is reserved for examples and always has an address.
+const lookedUp = "example.com"
+
+// CheckNames reports whether job containers can look up names with the resolvers dns, or with the
+// device's own when there are none. Those are often the router, which jobs cannot reach.
+func (r *Runner) CheckNames(ctx context.Context, image string, dns []string) (bool, error) {
+	id, netw, done, err := r.probeNetwork(ctx, image)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	code, err := r.RT.Run(pctx, runtime.RunSpec{
+		JobID:   id,
+		Image:   image,
+		Command: []string{"nslookup", lookedUp},
+		User:    "65534:65534",
+		CPUs:    0.5,
+		Memory:  64 << 20,
+		Network: netw.Name,
+		DNS:     dns,
+	}, io.Discard)
+	return err == nil && code == 0, err
+}
+
+// probeNetwork makes a job network for one probe container; done removes both.
+func (r *Runner) probeNetwork(ctx context.Context, image string) (id string, netw runtime.Network, done func(), err error) {
+	if !r.RT.HasImage(ctx, image) {
+		if err := r.RT.PullImage(ctx, image); err != nil {
+			return "", netw, nil, fmt.Errorf("pull probe image: %w", err)
+		}
+	}
+	id = fmt.Sprintf("probe-%d", time.Now().UnixNano())
+	done = func() {
+		cctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = r.RT.RemoveJob(cctx, id)
+	}
+	if netw, err = r.RT.CreateNetwork(ctx, runtime.JobRef{ID: id}, false); err != nil {
+		done()
+	}
+	return id, netw, done, err
 }
 
 // listenOnGateway accepts connections on the first address of subnet, which the container engine

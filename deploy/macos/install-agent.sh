@@ -118,17 +118,15 @@ else
 	mkdir -p "$agents" "$logs"
 	printf '%s\n' "$content" > "$plist"
 fi
-conf="${PCN_HOME:-$HOME/Library/Application Support/Private Compute Network}/config/agent.yml"
+run launchctl bootout "gui/$(id -u)/pcn.agent" 2>/dev/null || true
+run launchctl bootstrap "gui/$(id -u)" "$plist"
+conf="${PCN_HOME:-$HOME/Library/Application Support/Private Compute Network}/config/agent.crt"
 if [[ -f "$conf" ]]; then
-	run launchctl bootout "gui/$(id -u)/pcn.agent" 2>/dev/null || true
-	run launchctl bootstrap "gui/$(id -u)" "$plist"
 	echo "agent (re)started; check with: pcn-agent check"
 else
 	cat <<NEXT
 This Mac is in no network yet. Make a code with: pcn invite (pcn-hub invite for the first device)
-Then here, with your router's address as probe target and public resolvers for jobs:
-  pcn-agent join CODE --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
-  launchctl bootstrap gui/\$(id -u) "$plist"
+Then here: pcn-agent join CODE
 NEXT
 fi
 echo "== done"

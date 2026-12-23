@@ -74,6 +74,12 @@ A device joins with a code and is let in with a number:
 
 The desktop apps do the same under Settings, Network, Manage devices.
 
+`pcn-agent join` first tries on the device what jobs need: the container runtime, the isolation and
+looking up names. Jobs cannot reach the home network, so they cannot ask a router for names either.
+Where that is the device's resolver, they get 9.9.9.9 and 1.1.1.1 instead; `--dns` sets others.
+`pcn-agent check` repeats all this later. The service from the installer waits for the device to join
+and starts by itself.
+
 The number is made from the new device's key, so it fits only the device in front of you. After three
 wrong ones the invitation ends. A code is for one device and is valid for 15 minutes (`--ttl`). It is
 never sent: device and hub prove to each other that they know it, and somebody who answers in the
@@ -147,7 +153,6 @@ Then on the server, with the hub's address in the tunnel:
 
 ```sh
 sudo -u pcn pcn-agent join CODE --hub https://10.86.0.1:7443 --name vps --tag vps --surface-probes
-sudo systemctl start pcn-agent
 pcn join CODE --hub https://10.86.0.1:7443 --name vps-cli
 ```
 
@@ -197,13 +202,10 @@ deploy/macos/install-agent.sh --bin dist/darwin-arm64
 
 It installs `pcn` and `pcn-agent` to `/usr/local/bin`, adds the pf anchor `com.apple/pcn` (kept loaded
 by the LaunchDaemon `pcn.isolation`) and the LaunchAgent `pcn.agent`. The anchor blocks the job
-networks from every private address and from the Mac itself, which includes the Mac's own DNS
-forwarder, so join with public resolvers for jobs and a home address that jobs must not reach:
+networks from every private address and from the Mac itself. Then join:
 
 ```sh
-pcn-agent join CODE --dns 9.9.9.9 --dns 1.1.1.1 --probe-target ROUTER_IP:80
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pcn.agent.plist
-pcn-agent check
+pcn-agent join CODE
 ```
 
 The Mac app (a window, a settings window and a menu bar icon) is built on the Mac with Xcode:

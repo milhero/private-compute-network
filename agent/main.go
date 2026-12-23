@@ -71,6 +71,9 @@ func enrollCmd() *cobra.Command {
 			if id.Exists() {
 				return fmt.Errorf("already enrolled (%s exists); remove it first to enroll again", id.CertPath())
 			}
+			if err := d.prepare(cmd.Context(), os.Stdout, p); err != nil {
+				return err
+			}
 			e := prompt.Enrollment{Hub: hub, Name: name, Code: code, CA: ca}
 			if err := e.Complete(cmd.Context(), prompt.Terminal(os.Stdin, os.Stderr), "pcn-agent enroll"); err != nil {
 				return err
@@ -87,7 +90,7 @@ func enrollCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return d.save(id, keyPEM, resp)
+			return d.save(cmd.Context(), id, keyPEM, resp)
 		},
 	}
 	cmd.Flags().StringVar(&hub, "hub", "", "hub URL, e.g. https://10.86.0.1:7443")
@@ -117,28 +120,20 @@ func joinCmd() *cobra.Command {
 			if id.Exists() {
 				return fmt.Errorf("this device is already in a network (%s exists); remove that file first to join another", id.CertPath())
 			}
-			// What cannot work should show before the code is used up.
-			if err := writable(p.Config); err != nil {
-				return err
-			}
-			if _, err := d.settings(p.Config, "https://hub", "device"); err != nil {
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+			if err := d.prepare(ctx, os.Stdout, p); err != nil {
 				return err
 			}
 			if len(args) > 0 {
 				j.Code = args[0]
 			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
-			defer stop()
 			done, err := j.Join(ctx, os.Stdout, prompt.Terminal(os.Stdin, os.Stderr))
 			if err != nil {
 				return err
 			}
 			id.Hub, id.Name = done.Hub, done.Name
-			if err := d.save(id, done.KeyPEM, done.Response); err != nil {
-				return err
-			}
-			fmt.Println("start it with:", startCommand())
-			return nil
+			return d.save(ctx, id, done.KeyPEM, done.Response)
 		},
 	}
 	j.Flags(cmd)
@@ -228,11 +223,9 @@ func (d device) settings(dir, hub, name string) (config.Agent, error) {
 	return cfg, nil
 }
 
-// save writes the new identity and the settings.
-func (d device) save(id config.Identity, keyPEM []byte, resp api.EnrollResponse) error {
-	if err := id.SaveEnrollment(keyPEM, resp); err != nil {
-		return err
-	}
+// save writes the settings and the new identity, in this order: the service starts once it sees the
+// identity.
+func (d device) save(ctx context.Context, id config.Identity, keyPEM []byte, resp api.EnrollResponse) error {
 	cfg, err := d.settings(id.Dir, id.Hub, id.Name)
 	if err != nil {
 		return err
@@ -240,8 +233,12 @@ func (d device) save(id config.Identity, keyPEM []byte, resp api.EnrollResponse)
 	if err := config.SaveAgent(id.Dir, cfg); err != nil {
 		return err
 	}
+	if err := id.SaveEnrollment(keyPEM, resp); err != nil {
+		return err
+	}
 	fmt.Printf("enrolled %q with roles %v\njobs may use %g CPUs and %s of memory\nsettings: %s\n", id.Name, resp.Roles,
 		cfg.Limits.CPUs, cfg.Limits.Memory, filepath.Join(id.Dir, "agent.yml"))
+	sayStarted(ctx, os.Stdout, cfg.LocalAPI)
 	return nil
 }
 
@@ -285,10 +282,10 @@ func load() (*setup, error) {
 		return nil, err
 	}
 	user := ""
+	if isRoot() {
+		return nil, errRoot
+	}
 	if goruntime.GOOS == "linux" {
-		if os.Geteuid() == 0 {
-			return nil, errors.New("refusing to run as root; run pcn-agent as its own unprivileged user")
-		}
 		user = strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -308,12 +305,19 @@ func load() (*setup, error) {
 }
 
 func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	p, err := paths.ForOS()
+	if err != nil {
+		return err
+	}
+	if awaitNetwork(ctx, os.Stderr, p.Config, time.Second) != nil {
+		return nil
+	}
 	s, err := load()
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	probe := &daemon.LoadProbe{Dir: s.paths.Data}
 	a := &daemon.Agent{
 		Cfg: s.cfg, ID: s.id, Client: s.client, Runner: s.runner, Cache: s.cache, Log: s.log,
@@ -350,18 +354,12 @@ func checkCmd() *cobra.Command {
 			}
 			fmt.Println("runtime:  ", s.runner.RT.Name(), "ok")
 			a := &daemon.Agent{Cfg: s.cfg, Client: s.client}
-			iso, why, err := s.runner.CheckIsolation(ctx, runner.IsolationCheck{Image: s.cfg.ProbeImage, Targets: a.ProbeTargets(ctx)})
-			switch {
-			case err != nil:
-				fmt.Println("isolation: FAIL", err)
+			if !checkIsolation(ctx, os.Stdout, s.runner, runner.IsolationCheck{Image: s.cfg.ProbeImage, Targets: a.ProbeTargets(ctx)}) {
 				ok = false
-			case !iso:
-				fmt.Println("isolation: NOT VERIFIED,", why)
-				fmt.Println("           only jobs with network: none will run here")
-				ok = false
-			default:
-				fmt.Println("isolation: ok,", why)
 			}
+			names, err := s.runner.CheckNames(ctx, s.cfg.ProbeImage, s.cfg.DNS)
+			printNames(os.Stdout, names, err)
+			ok = ok && names
 			printPresence(ctx, s.cfg.Presence)
 			if !ok {
 				return errors.New("some checks failed")

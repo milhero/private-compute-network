@@ -1,0 +1,82 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/milhero/private-compute-network/agent/runner"
+	"github.com/milhero/private-compute-network/agent/runtime"
+	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/config"
+)
+
+// atHome is a device whose resolver is the router. Jobs reach only the resolvers in reachable.
+func atHome(reachable ...string) *runner.Runner {
+	fake := runtime.NewFake()
+	fake.RunFunc = func(_ context.Context, s runtime.RunSpec, _ io.Writer) (int, error) {
+		if s.Command[0] == "nslookup" && !slices.ContainsFunc(s.DNS, func(ip string) bool { return slices.Contains(reachable, ip) }) {
+			return 1, nil
+		}
+		return 0, nil
+	}
+	return &runner.Runner{RT: fake}
+}
+
+func TestJobsGetResolversTheyCanReach(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		reachable []string
+		set       []string
+		want      []string
+		says      string
+	}{
+		{"router", []string{"9.9.9.9"}, nil, publicResolvers, "ok with 9.9.9.9 and 1.1.1.1"},
+		{"chosen", []string{"9.9.9.9", "8.8.8.8"}, []string{"8.8.8.8"}, nil, "names:     ok\n"},
+		{"chosen and wrong", []string{"9.9.9.9"}, []string{"192.168.1.1"}, nil, "names:     FAIL"},
+		{"no internet", nil, nil, nil, "names:     FAIL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var d device
+			var out bytes.Buffer
+			cfg := config.AgentDefaults()
+			cfg.DNS = tc.set
+			if err := d.try(context.Background(), &out, atHome(tc.reachable...), cfg); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(d.dns, tc.want) || !strings.Contains(out.String(), tc.says) {
+				t.Fatalf("dns %v, said:\n%s", d.dns, out.String())
+			}
+		})
+	}
+}
+
+func TestAgentWaitsForItsNetwork(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	joined := make(chan error, 1)
+	go func() { joined <- awaitNetwork(ctx, io.Discard, dir, 5*time.Millisecond) }()
+	select {
+	case err := <-joined:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	id := config.Identity{Dir: dir, Role: "agent"}
+	if err := id.SaveEnrollment([]byte("key"), api.EnrollResponse{CertPEM: "cert", CAPEM: "ca"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-joined; err != nil {
+		t.Fatal(err)
+	}
+
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	if err := awaitNetwork(stopped, io.Discard, t.TempDir(), time.Hour); err == nil {
+		t.Fatal("waits on after it was told to stop")
+	}
+}

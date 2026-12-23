@@ -51,7 +51,8 @@ func (i Identity) Roles() ([]api.Role, error) {
 	return pki.RolesFromCert(c), nil
 }
 
-// SaveEnrollment writes the key, certificate and CA of a new identity.
+// SaveEnrollment writes the key, CA and certificate of a new identity. The certificate comes last:
+// once it exists, a waiting agent starts.
 func (i Identity) SaveEnrollment(keyPEM []byte, resp api.EnrollResponse) error {
 	if err := os.MkdirAll(i.Dir, 0o700); err != nil {
 		return err
@@ -59,10 +60,10 @@ func (i Identity) SaveEnrollment(keyPEM []byte, resp api.EnrollResponse) error {
 	if err := pki.WriteFileAtomic(i.KeyPath(), keyPEM, 0o600); err != nil {
 		return err
 	}
-	if err := pki.WriteFileAtomic(i.CertPath(), []byte(resp.CertPEM), 0o644); err != nil {
+	if err := pki.WriteFileAtomic(i.CAPath(), []byte(resp.CAPEM), 0o644); err != nil {
 		return err
 	}
-	return pki.WriteFileAtomic(i.CAPath(), []byte(resp.CAPEM), 0o644)
+	return pki.WriteFileAtomic(i.CertPath(), []byte(resp.CertPEM), 0o644)
 }
 
 // ClientIdentity finds the identity the CLI uses: client.crt, or on a personal device the agent's

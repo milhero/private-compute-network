@@ -24,7 +24,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `runtime` | `docker`, on a Mac `apple` | container engine |
 | `network_pool` | `10.213.0.0/16` | addresses for job networks; the isolation firewall uses the same range |
 | `network_pool_v6` | `fd00:7063:6e00::/48` | IPv6 range for job networks on a Mac |
-| `dns` | the device's own | resolvers inside jobs; needed when the device's resolver sits on the home network, which jobs cannot reach |
+| `dns` | the device's own | resolvers inside jobs; `pcn-agent join` sets public ones when jobs cannot reach the device's own, for example a router |
 | `registries` | none | hosts that service images may come from |
 | `probe_image`, `probe_targets` | busybox, none | the isolation check: a probe container must fail to reach the hub and each target |
 | `local_api` | `127.0.0.1:7444` | address for the desktop apps; `off` turns it off |

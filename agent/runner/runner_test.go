@@ -373,6 +373,25 @@ func TestIsolationCheckTestsTheDeviceItself(t *testing.T) {
 	}
 }
 
+func TestNameCheck(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		if len(s.DNS) == 0 { // the router
+			return 1, nil
+		}
+		return 0, nil
+	}
+	if ok, err := r.CheckNames(context.Background(), "busybox:1.37", nil); ok || err != nil {
+		t.Fatalf("own resolver: %v %v", ok, err)
+	}
+	if ok, err := r.CheckNames(context.Background(), "busybox:1.37", []string{"9.9.9.9"}); !ok || err != nil {
+		t.Fatalf("public resolver: %v %v", ok, err)
+	}
+	if fake.Leftovers() != 0 || fake.Runs[0].User != "65534:65534" {
+		t.Fatal("probe not cleaned up or not unprivileged")
+	}
+}
+
 func TestToolboxMayNotNameOtherImages(t *testing.T) {
 	r, fake := newRunner(t)
 	delete(fake.Images, "pcn-toolbox/base:1")
