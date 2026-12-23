@@ -124,3 +124,31 @@ func TestHubConfirms(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGrantSeveralRolesAtOnce(t *testing.T) {
+	_, _, c := newHub(t, setupOptions{Discovery: true})
+	st, err := openStore(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Enroll("pc", store.Grant{Roles: []api.Role{api.RoleAgent, api.RoleOperator}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := giveRoles(st, "pc", "admin"); err == nil || !strings.Contains(err.Error(), "pcn-hub grant pc client,admin") {
+		t.Fatalf("does not say how: %v", err)
+	}
+	if err := giveRoles(st, "pc", "client,nonsense"); err == nil {
+		t.Fatal("granted a role that does not exist")
+	}
+	if have, _ := st.DeviceRoles("pc"); slices.Contains(have, api.RoleClient) {
+		t.Fatalf("a refused grant left something behind: %v", have)
+	}
+	if err := giveRoles(st, "pc", "client, admin"); err != nil {
+		t.Fatal(err)
+	}
+	have, err := st.DeviceRoles("pc")
+	if err != nil || !slices.Contains(have, api.RoleClient) || !slices.Contains(have, api.RoleAdmin) {
+		t.Fatalf("%v %v", have, err)
+	}
+}

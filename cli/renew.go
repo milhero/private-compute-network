@@ -2,9 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
@@ -97,7 +98,11 @@ func (a *App) adminClient(ctx context.Context) (*client.Client, error) {
 		_, err = c.Invitations(ctx)
 	}
 	if client.IsCode(err, api.ErrCodeForbidden) {
-		return nil, errors.New("this device may not manage others. Do it on one that may, or allow it on the hub: pcn-hub grant " + id.Name + " admin")
+		roles := "admin"
+		if have, err := id.Roles(); err == nil && !slices.Contains(have, api.RoleClient) {
+			roles = "client,admin"
+		}
+		return nil, fmt.Errorf("this device may not manage others. Do it on one that may, or allow it on the hub: pcn-hub grant %s %s", id.Name, roles)
 	}
 	return c, err
 }

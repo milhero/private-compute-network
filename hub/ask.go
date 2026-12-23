@@ -69,10 +69,10 @@ var roleDetails = []struct {
 	{api.RoleAdmin, "lets devices in and removes them; for your own computers"},
 }
 
-// pickRole is the role to grant, one the device does not have yet.
-func pickRole(cmd *cobra.Command, p prompt.Prompter, args []string, have []api.Role) (api.Role, error) {
+// pickRole is what to grant: the roles given, or one to choose that the device does not have yet.
+func pickRole(cmd *cobra.Command, p prompt.Prompter, args []string, have []api.Role) (string, error) {
 	if len(args) > 1 {
-		return api.Role(args[1]), nil
+		return args[1], nil
 	}
 	var options []prompt.Option
 	var names []string
@@ -88,8 +88,7 @@ func pickRole(cmd *cobra.Command, p prompt.Prompter, args []string, have []api.R
 	if p == nil {
 		return "", missing(cmd, "the role", names...)
 	}
-	v, err := p.Choose(cmd.Context(), "Which role?", options)
-	return api.Role(v), err
+	return p.Choose(cmd.Context(), "Which role?", options)
 }
 
 // codeRequest is what a join code is made for.

@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -172,6 +173,39 @@ func confirmCmd(configPath *string, p prompt.Prompter) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&device, "device", "", "which device, when several wait")
 	return cmd
+}
+
+// giveRoles is pcn-hub grant. list is one role or several with commas between them, for those that
+// only go together.
+func giveRoles(st *store.Store, name, list string) error {
+	d, err := st.Device(name)
+	if err != nil {
+		return err
+	}
+	have, err := st.DeviceRoles(name)
+	if err != nil {
+		return err
+	}
+	all, more := slices.Clone(have), []api.Role{}
+	for r := range strings.SplitSeq(list, ",") {
+		if role := api.Role(strings.TrimSpace(r)); !slices.Contains(all, role) {
+			all, more = append(all, role), append(more, role)
+		}
+	}
+	if slices.Contains(more, api.RoleAdmin) && !slices.Contains(all, api.RoleClient) && len(d.Projects) == 0 {
+		return fmt.Errorf("the admin role needs the client role: pcn-hub grant %s client,admin", name)
+	}
+	if _, err := parseRoles(joinRoles(all), d.Projects); err != nil {
+		return err
+	}
+	for _, role := range more {
+		if err := st.GrantRole(name, role); err != nil {
+			return err
+		}
+		_ = st.Audit(hubAdmin, "grant", name, string(role))
+	}
+	fmt.Println(grantMessage(strings.ReplaceAll(list, ",", " and "), d))
+	return nil
 }
 
 // takeRole is pcn-hub grant --remove.

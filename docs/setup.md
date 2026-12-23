@@ -72,6 +72,8 @@ A device joins with a code and is let in with a number:
    computer's name and shows a number with six digits.
 3. Type the number where the code was made. The device is in.
 
+The desktop apps do the same under Settings, Network, Manage devices.
+
 The number is made from the new device's key, so it fits only the device in front of you. After three
 wrong ones the invitation ends. A code is for one device and is valid for 15 minutes (`--ttl`). It is
 never sent: device and hub prove to each other that they know it, and somebody who answers in the
@@ -83,8 +85,9 @@ command contains its address (`--hub`).
 The first computer that sends jobs may add and remove devices from then on, others only when they are
 invited with `--admin`. `pcn remove DEVICE` ends a device's certificates at once. On the hub,
 `pcn-hub grant DEVICE admin` gives that right to a device that is already in, and
-`pcn-hub grant --remove DEVICE admin` takes it back. It needs the role `client`: whoever lets devices
-in could also let one in that may do everything.
+`pcn-hub grant --remove DEVICE admin` takes it back. It needs the role `client`, because whoever
+lets devices in could also let one in that may do everything; `pcn-hub grant DEVICE client,admin` gives
+both.
 
 On a Mac one invitation covers running and sending jobs. On Linux and Windows the agent has an
 identity of its own, so such a computer is invited twice, for example as `pc` and `pc-cli`.

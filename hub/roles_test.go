@@ -33,8 +33,8 @@ func TestParseRoles(t *testing.T) {
 
 // Only an agent renews on its own when asked; other devices get the role with their next renewal.
 func TestGrantMessage(t *testing.T) {
-	agent := grantMessage(api.RoleOperator, api.Device{Name: "pc", Roles: []api.Role{api.RoleAgent}})
-	other := grantMessage(api.RoleOperator, api.Device{Name: "ha", Roles: []api.Role{api.RoleObserver}})
+	agent := grantMessage("operator", api.Device{Name: "pc", Roles: []api.Role{api.RoleAgent}})
+	other := grantMessage("operator", api.Device{Name: "ha", Roles: []api.Role{api.RoleObserver}})
 	if !strings.Contains(agent, "within a minute") || strings.Contains(other, "within a minute") || !strings.Contains(other, "next") {
 		t.Fatalf("agent: %q, other: %q", agent, other)
 	}

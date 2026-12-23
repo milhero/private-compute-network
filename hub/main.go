@@ -283,7 +283,7 @@ func main() {
 
 	var takeBack bool
 	grantCmd := &cobra.Command{
-		Use:   "grant <device> <role>",
+		Use:   "grant <device> <role>[,<role>...]",
 		Short: "Give an enrolled device another role, or take one away",
 		Args:  upTo(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -317,23 +317,11 @@ func main() {
 				}
 				return takeRole(st, name, api.Role(args[1]))
 			}
-			role, err := pickRole(cmd, ask, args, have)
+			roles, err := pickRole(cmd, ask, args, have)
 			if err != nil {
 				return err
 			}
-			d, err := st.Device(name)
-			if err != nil {
-				return err
-			}
-			if _, err := parseRoles(joinRoles(append(have, role)), d.Projects); err != nil {
-				return err
-			}
-			if err := st.GrantRole(name, role); err != nil {
-				return err
-			}
-			_ = st.Audit("hub-admin", "grant", name, string(role))
-			fmt.Println(grantMessage(role, d))
-			return nil
+			return giveRoles(st, name, roles)
 		},
 	}
 
@@ -497,7 +485,7 @@ func joinRoles(roles []api.Role) string {
 
 // grantMessage says when a granted role takes effect: an agent renews at once when its heartbeat
 // asks, other devices only at their next renewal.
-func grantMessage(role api.Role, d api.Device) string {
+func grantMessage(role string, d api.Device) string {
 	if slices.Contains(d.Roles, api.RoleAgent) {
 		return fmt.Sprintf("granted %s to %s; its agent renews its certificate within a minute", role, d.Name)
 	}
