@@ -530,6 +530,17 @@ func TestPickSaysWhyWithCode(t *testing.T) {
 	if _, r, ok := Pick(job(nil), gaming, nil); ok || r.Code != api.ReasonCodeGaming {
 		t.Fatalf("blocked: %+v", r)
 	}
+	battery := []api.Device{dev("pc", func(d *api.Device) {
+		d.Blocked, d.BlockedReason = "on battery", api.NewReason(api.ReasonCodeOnBattery)
+	})}
+	if _, r, ok := Pick(job(nil), battery, nil); ok || r.Code != api.ReasonCodeOnBattery {
+		t.Fatalf("on battery: %+v", r)
+	}
+	named := job(nil)
+	named.Pinned = "pc"
+	if name, r, ok := Pick(named, battery, nil); !ok || name != "pc" {
+		t.Fatalf("sent there by name: %+v", r)
+	}
 	old := []api.Device{dev("pc", func(d *api.Device) { d.Blocked = "cooling down" })}
 	if _, r, ok := Pick(job(nil), old, nil); ok || r.Text() != "cooling down" {
 		t.Fatalf("text only: %+v", r)

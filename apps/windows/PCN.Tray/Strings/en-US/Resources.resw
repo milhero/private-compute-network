@@ -370,6 +370,9 @@
   <data name="Code_in_use" xml:space="preserve">
     <value>In use</value>
   </data>
+  <data name="Code_on_battery" xml:space="preserve">
+    <value>On battery</value>
+  </data>
   <data name="Code_pinned_elsewhere" xml:space="preserve">
     <value>Pinned to another device</value>
   </data>

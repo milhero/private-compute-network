@@ -401,6 +401,13 @@ func printPresence(ctx context.Context, cfg config.Presence) {
 		}
 	}
 	fmt.Println("presence: ", signed)
+	if env.OnBattery(ctx) {
+		takes := "takes only jobs sent to it by name; presence.battery in agent.yml changes that"
+		if cfg.Battery {
+			takes = "takes jobs all the same"
+		}
+		fmt.Println("power:     on battery,", takes)
+	}
 	if len(cfg.Shutdown) == 0 {
 		fmt.Println("shutdown:  none set, the hub cannot power this machine off")
 	} else {

@@ -20,6 +20,11 @@ func localAgent(t *testing.T) (*Agent, string, func(method, path, body string) (
 	id := h.Enroll(t, t.TempDir(), "desk", h.URL, api.RoleAgent, api.RoleOperator)
 	var agent *Agent
 	startAgent(t, id, runtime.NewFake(), func(a *Agent) { agent = a })
+	waitFor(t, 5*time.Second, func() bool {
+		agent.mu.Lock()
+		defer agent.mu.Unlock()
+		return !agent.lastHub.IsZero()
+	})
 	handler := agent.localHandler("tok")
 	return agent, h.URL, func(method, path, body string) (int, []byte) {
 		r := httptest.NewRequest(method, "http://127.0.0.1:7444"+path, strings.NewReader(body))

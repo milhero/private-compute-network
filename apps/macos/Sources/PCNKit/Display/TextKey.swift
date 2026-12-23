@@ -52,6 +52,7 @@ public enum TextKey: String, Sendable, CaseIterable {
     case codeNoHistory = "Code_no_history"
     case codeNotIsolated = "Code_not_isolated"
     case codeOffline = "Code_offline"
+    case codeOnBattery = "Code_on_battery"
     case codePaused = "Code_paused"
     case codePinnedElsewhere = "Code_pinned_elsewhere"
     case codeProcess = "Code_process"

@@ -44,7 +44,9 @@ type Env struct {
 	// SignedIn reports whether someone has a session on the machine; known is false when that
 	// cannot be told.
 	SignedIn func(ctx context.Context) (in, known bool)
-	Now      func() time.Time
+	// OnBattery reports whether the machine runs on its own battery.
+	OnBattery func(ctx context.Context) bool
+	Now       func() time.Time
 }
 
 // State is one look at the machine.
@@ -58,6 +60,8 @@ type State struct {
 	// Active is set while someone works at the machine: the desktop app reports recent input,
 	// or, without a report, someone is signed in.
 	Active bool
+	// OnBattery is set while the machine runs on its own battery.
+	OnBattery bool
 }
 
 // DefaultActiveIdle is how recent input must be to count as working at the machine.
@@ -120,13 +124,14 @@ func (m *Monitor) now() time.Time {
 // block the machine.
 func (m *Monitor) Check(ctx context.Context, ownGPU bool) State {
 	raw := m.busy(ctx, ownGPU)
+	battery := m.Env.OnBattery != nil && m.Env.OnBattery(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
 	if raw != nil {
 		m.busyAt, m.reason = now, raw
 	}
-	var st State
+	st := State{OnBattery: battery}
 	if !m.busyAt.IsZero() && now.Sub(m.busyAt) < max(m.Cfg.Calm.D(), time.Second) {
 		st.Blocked = m.reason
 	}

@@ -18,7 +18,8 @@ const shutdownRetry = 5 * time.Minute
 
 // checkPresence looks at the machine, blocks new jobs while its user needs it, and throttles
 // running jobs meanwhile. While someone works at the machine, presence.while_active decides what
-// jobs do: run as usual (full), run throttled (gentle) or start no new ones (away).
+// jobs do: run as usual (full), run throttled (gentle) or start no new ones (away). On battery the
+// machine takes only jobs that name it, unless presence.battery is set.
 func (a *Agent) checkPresence(ctx context.Context) {
 	if a.Presence == nil {
 		return
@@ -38,6 +39,9 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	if blocked == nil && st.Active && mode == config.WhileActiveAway {
 		blocked = api.ReasonInUse()
 	}
+	if blocked == nil && st.OnBattery && !pc.Battery {
+		blocked = api.NewReason(api.ReasonCodeOnBattery)
+	}
 	// What a running job keeps: the throttle while blocked, or a share of the machine while
 	// someone works at it in gentle mode; 0 leaves it alone.
 	cpus := 0.0
@@ -54,12 +58,12 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	a.mu.Lock()
 	if blocked.Text() != a.blockedBy.Text() {
 		if blocked != nil {
-			a.Log.Info("machine in use, taking no new jobs", "reason", blocked.Text())
+			a.Log.Info("taking no new jobs", "reason", blocked.Text())
 		} else {
-			a.Log.Info("machine free again")
+			a.Log.Info("taking new jobs again")
 		}
 	}
-	a.blockedBy, a.inUse, a.known = blocked, st.InUse, st.Known
+	a.blockedBy, a.inUse, a.known, a.onBattery = blocked, st.InUse, st.Known, st.OnBattery
 	var change []*task
 	for _, t := range a.running {
 		if want || t.throttled {

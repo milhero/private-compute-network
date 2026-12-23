@@ -370,6 +370,9 @@
   <data name="Code_in_use" xml:space="preserve">
     <value>Wird benutzt</value>
   </data>
+  <data name="Code_on_battery" xml:space="preserve">
+    <value>Im Akkubetrieb</value>
+  </data>
   <data name="Code_pinned_elsewhere" xml:space="preserve">
     <value>An ein anderes Gerät gebunden</value>
   </data>

@@ -107,7 +107,7 @@ Each text field that says why comes with a code for the apps: `blocked_reason` n
 on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `basis_code` next to
 `reason` and `basis` in estimates. A code is `{code, args}`; the text fields keep their wording.
 
-- Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `other` (`text`, from an agent without codes).
+- Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `on_battery` (it still gets jobs that name it), `other` (`text`, from an agent without codes).
 - Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus`, `too_little_memory`, `agent_outdated` (the job needs a feature the device's agent lacks), `no_device`, and the device codes above.
 - Estimate basis: `runs_here` (`runs`), `runs_elsewhere` (`runs`), `no_history` (`kind`), each with `busy_percent` when the run time was stretched for the device's load.
 

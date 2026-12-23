@@ -145,6 +145,7 @@ public static class TextKeys
     public const string CodeDiskLow = "Code_disk_low";
     public const string CodeRuntimeDown = "Code_runtime_down";
     public const string CodeInUse = "Code_in_use";
+    public const string CodeOnBattery = "Code_on_battery";
     public const string CodePinnedElsewhere = "Code_pinned_elsewhere";
     public const string CodeWrongProject = "Code_wrong_project";
     public const string CodeAvoided = "Code_avoided";

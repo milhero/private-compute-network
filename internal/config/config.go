@@ -161,6 +161,8 @@ type Presence struct {
 	// ActiveIdle is how recent the last input must be for someone to count as working at the
 	// machine, as the desktop app reports it. Without the app, being signed in counts.
 	ActiveIdle api.Duration `yaml:"active_idle,omitempty"`
+	// Battery lets a laptop take jobs on battery, too. Otherwise it takes only those sent to it by name.
+	Battery bool `yaml:"battery,omitempty"`
 }
 
 // The modes of presence.while_active.

@@ -2,15 +2,15 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
-	"os"
 	"os/exec"
-	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"sync"
 
+	"github.com/milhero/private-compute-network/agent/presence"
 	"github.com/milhero/private-compute-network/internal/config"
 )
 
@@ -41,7 +41,7 @@ func NewAwake(log *slog.Logger) *Awake {
 		// -s holds only on mains power, which macOS checks itself.
 		return &Awake{Log: log, argv: []string{"/usr/bin/caffeinate", "-s", "/bin/cat"}, mains: func() bool { return true }}
 	case "linux":
-		mains := func() bool { return onMains("/sys/class/power_supply") }
+		mains := func() bool { return !presence.OnBattery(context.Background()) }
 		if config.IsWSL() {
 			return &Awake{Log: log, argv: []string{config.WindowsPowerShell, "-NoProfile", "-NonInteractive", "-Command", stayAwake}, mains: mains}
 		}
@@ -96,22 +96,6 @@ func (w *Awake) start() {
 		w.helper, w.failed = nil, true
 		w.Log.Info("cannot keep this machine awake while jobs run", "err", err, "output", strings.TrimSpace(out.String()))
 	}()
-}
-
-// onMains is false while one of the machine's own batteries is being used up. Batteries of mice and
-// keyboards say so in their scope.
-func onMains(dir string) bool {
-	read := func(supply, file string) string {
-		b, _ := os.ReadFile(filepath.Join(supply, file))
-		return strings.TrimSpace(string(b))
-	}
-	supplies, _ := filepath.Glob(filepath.Join(dir, "*"))
-	for _, s := range supplies {
-		if read(s, "type") == "Battery" && read(s, "scope") != "Device" && read(s, "status") == "Discharging" {
-			return false
-		}
-	}
-	return true
 }
 
 func (a *Agent) checkAwake() {

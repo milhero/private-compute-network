@@ -24,7 +24,7 @@ const probeTimeout = 8 * time.Second
 // under WSL2 also the Windows side (tasklist and quser through WSL interop).
 func SystemEnv() Env {
 	wsl := config.IsWSL()
-	env := Env{GPU: nvidiaGPU, Now: time.Now}
+	env := Env{GPU: nvidiaGPU, OnBattery: OnBattery, Now: time.Now}
 	switch runtime.GOOS {
 	case "linux":
 		env.Programs = func(ctx context.Context) ([]string, error) {

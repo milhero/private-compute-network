@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
 	goruntime "runtime"
 	"sync/atomic"
 	"syscall"
@@ -91,28 +90,4 @@ func TestAwakeGivesUpWhenTheSystemRefuses(t *testing.T) {
 		t.Fatal("tries again and again")
 	}
 	(*Awake)(nil).Hold(busy)
-}
-
-func TestOnMains(t *testing.T) {
-	for name, c := range map[string]struct {
-		supplies map[string]map[string]string
-		want     bool
-	}{
-		"desktop":           {nil, true},
-		"laptop plugged in": {map[string]map[string]string{"AC": {"type": "Mains"}, "BAT0": {"type": "Battery", "status": "Charging"}}, true},
-		"full and plugged":  {map[string]map[string]string{"BAT0": {"type": "Battery", "status": "Full"}}, true},
-		"on battery":        {map[string]map[string]string{"AC": {"type": "Mains"}, "BAT0": {"type": "Battery", "status": "Discharging"}}, false},
-		"wireless mouse":    {map[string]map[string]string{"hidpp": {"type": "Battery", "scope": "Device", "status": "Discharging"}}, true},
-	} {
-		dir := t.TempDir()
-		for supply, files := range c.supplies {
-			os.Mkdir(filepath.Join(dir, supply), 0o755)
-			for f, v := range files {
-				os.WriteFile(filepath.Join(dir, supply, f), []byte(v+"\n"), 0o644)
-			}
-		}
-		if got := onMains(dir); got != c.want {
-			t.Errorf("%s: %v", name, got)
-		}
-	}
 }

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,14 +21,16 @@ import (
 type gameEnv struct {
 	gpu      atomic.Int64
 	signedIn atomic.Bool
+	battery  atomic.Bool
 }
 
 func (g *gameEnv) monitor() *presence.Monitor {
 	return &presence.Monitor{
 		Cfg: presenceCfg(),
 		Env: presence.Env{
-			GPU:      func(context.Context) (int, bool) { return int(g.gpu.Load()), true },
-			SignedIn: func(context.Context) (bool, bool) { return g.signedIn.Load(), true },
+			OnBattery: func(context.Context) bool { return g.battery.Load() },
+			GPU:       func(context.Context) (int, bool) { return int(g.gpu.Load()), true },
+			SignedIn:  func(context.Context) (bool, bool) { return g.signedIn.Load(), true },
 		},
 	}
 }
@@ -86,6 +89,39 @@ func TestGameThrottlesRunningJobAndBlocksNewOnes(t *testing.T) {
 	}
 	game.gpu.Store(3) // the game ends; after the calm period the job runs
 	waitJob(t, cli, second.ID, 10*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
+}
+
+func TestOnBatteryOnlyJobsForThisDevice(t *testing.T) {
+	h := testhub.New(t)
+	cli, _ := client.New(h.Enroll(t, t.TempDir(), "laptop", h.URL, api.RoleClient))
+	env := &gameEnv{}
+	env.battery.Store(true)
+	var pc *Agent
+	startAgent(t, h.Enroll(t, t.TempDir(), "pc", h.URL, api.RoleAgent), runtime.NewFake(), func(a *Agent) {
+		a.Presence, pc = env.monitor(), a
+	})
+	within(t, "the hub knows", func() bool {
+		return slices.ContainsFunc(mustDevices(t, cli), func(d api.Device) bool { return d.Blocked == "on battery" })
+	})
+	snap := snapshotBlob(t, cli)
+	anywhere := submit(t, cli, snap)
+	named, err := cli.Submit(context.Background(), api.SubmitRequest{Spec: anywhere.Spec, SnapshotBlob: snap, Device: "pc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, cli, named.ID, 10*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
+	if j, _ := cli.Job(context.Background(), anywhere.ID); j.State != api.JobQueued {
+		t.Fatalf("a job for any device started on battery: %s", j.State)
+	}
+	env.battery.Store(false) // plugged in
+	waitJob(t, cli, anywhere.ID, 10*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
+
+	env.battery.Store(true)
+	pc.mu.Lock()
+	pc.Cfg.Presence.Battery = true
+	pc.mu.Unlock()
+	last := submit(t, cli, snap)
+	waitJob(t, cli, last.ID, 10*time.Second, func(j api.Job) bool { return j.State == api.JobSucceeded })
 }
 
 func mustDevices(t *testing.T, c *client.Client) []api.Device {

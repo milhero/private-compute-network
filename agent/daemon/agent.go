@@ -75,6 +75,7 @@ type Agent struct {
 	// inUse is what Presence saw last: blockedBy is why the machine takes no new jobs.
 	blockedBy    *api.Reason
 	inUse, known bool
+	onBattery    bool
 	shutdownSent time.Time
 	shutdownLog  time.Time
 	// renewAsked is when the agent last renewed because the hub asked.
@@ -481,7 +482,10 @@ func effectiveLimits(l api.Limits) api.Limits {
 func (a *Agent) canTake() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.paused == "" && a.blockReason() == nil && len(a.running) < effectiveLimits(a.Cfg.Limits).MaxJobs && time.Since(a.lastHub) < hubStaleAfter
+	r := a.blockReason()
+	// On battery the hub still sends the jobs that name this device.
+	free := r == nil || r.Code == api.ReasonCodeOnBattery
+	return a.paused == "" && free && len(a.running) < effectiveLimits(a.Cfg.Limits).MaxJobs && time.Since(a.lastHub) < hubStaleAfter
 }
 
 func (a *Agent) leaseLoop(ctx context.Context) {

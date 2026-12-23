@@ -132,6 +132,12 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 	if r := a.blockReason(); r != nil {
 		st.Blocked, st.BlockedReason = r.Text(), r
 	}
+	if a.Presence != nil {
+		st.Power = "ac"
+		if a.onBattery {
+			st.Power = "battery"
+		}
+	}
 	a.mu.Unlock()
 	st.Running = a.RunningJobs()
 	st.CacheUsed = api.Bytes(a.Cache.Usage())

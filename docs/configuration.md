@@ -37,6 +37,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `presence.calm` | `2m` | how long the machine must be quiet again before it takes jobs |
 | `presence.shutdown` | on WSL2 Windows' `shutdown.exe /s /t 30`, elsewhere none | command that switches the machine off when the hub asks; empty refuses ([power.md](power.md)) |
 | `presence.while_active` | `full` | what jobs do while someone works at the machine: `full` runs them as usual, `gentle` throttles running jobs to `presence.throttle_cpus` (or a quarter of `limits.cpus` when that is `0`) at low priority, `away` starts no new jobs and lets running ones finish. A container engine that cannot throttle (Apple's) treats `gentle` as `away` |
+| `presence.battery` | false | take jobs on battery, too; otherwise a laptop then takes only those sent to it by name (`pcn run --device`) |
 | `presence.active_idle` | `2m` | someone works at the machine while the desktop app reports input more recent than this; without the app, while someone is signed in |
 
 ### agent.local.yml

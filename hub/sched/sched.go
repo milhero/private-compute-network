@@ -74,6 +74,9 @@ func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name 
 func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 	spec := job.Spec
 	because := api.NewReason
+	if job.Pinned == d.Name && d.BlockedReason != nil && d.BlockedReason.Code == api.ReasonCodeOnBattery {
+		d.Blocked, d.BlockedReason = "", nil // whoever names the device wants it there anyway
+	}
 	switch {
 	case job.Pinned != "" && job.Pinned != d.Name:
 		return because(api.ReasonCodePinnedElsewhere)

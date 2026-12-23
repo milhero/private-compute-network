@@ -21,6 +21,7 @@ const (
 	ReasonCodeDiskLow     = "disk_low"
 	ReasonCodeRuntimeDown = "runtime_down"
 	ReasonCodeInUse       = "in_use"
+	ReasonCodeOnBattery   = "on_battery"
 	// ReasonCodeOther carries a text the sender gave without a code, from an older agent.
 	ReasonCodeOther = "other"
 )
@@ -68,6 +69,7 @@ var plainTexts = map[string]string{
 	ReasonCodeAgentOutdated:   "pcn-agent needs an update",
 	ReasonCodeNoDevice:        "no device runs jobs yet",
 	ReasonCodeInUse:           "in use",
+	ReasonCodeOnBattery:       "on battery",
 }
 
 // NewReason makes a reason from a code and pairs of argument names and values.

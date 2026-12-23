@@ -10,7 +10,10 @@ rules keep that from getting in the way:
 - While a game or other heavy program runs, the PC takes no new jobs, and a job that was already
   running continues with fewer cores.
 
-## Staying awake
+## Battery and sleep
+
+On battery a laptop takes no new jobs, except those sent to it by name with `pcn run --device`; a job that
+already runs goes on. `presence.battery: true` in agent.yml changes that.
 
 A machine on mains power does not go to sleep by itself while it runs a job; on battery it
 sleeps as usual, and the hub gives the job to another device. Closing the lid can still put a laptop
