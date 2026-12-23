@@ -5,10 +5,15 @@ where a job runs and issues the certificates).
 
 | | |
 |---|---|
+| Mac with the app | open [Private-Compute-Network.dmg](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network.dmg), drag the app to Applications, start it and click *Set up…* |
+| Windows with the app | run [Private-Compute-Network-Setup.exe](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network-Setup.exe) ([for ARM](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network-Setup-arm64.exe)) and click *Set up…* |
 | Mac, Linux | `curl -fsSL https://raw.githubusercontent.com/milhero/private-compute-network/main/install.sh \| sh` |
 | Debian, Ubuntu | `sudo apt install ./pcn_VERSION_linux_amd64.deb` with the file from the [latest release](https://github.com/milhero/private-compute-network/releases/latest) |
 | Fedora | `sudo dnf install ./pcn_VERSION_linux_amd64.rpm` |
 | Windows | unpack `pcn_VERSION_windows_amd64.zip` into a folder on your `PATH` |
+
+The first two bring the programs along and make them commands. *Set up…* opens a terminal with `pcn setup`,
+the next step below. A server or a computer that only sends jobs needs no app.
 
 The same again installs a newer version, and the hub and the agent on that computer start again with it.
 Update the computer with the hub first. `make build` puts programs of your own into `dist/<os>-<arch>/`;
@@ -250,9 +255,10 @@ An agent in a distribution you look after yourself works as well: set it up in t
 run `setup-pc.ps1 -Distro NAME`, which keeps it running and connects the Windows app. If Docker
 Desktop is installed, turn its WSL integration off for that distribution.
 
-The Windows app (a window and a tray icon) is built on the PC with the .NET SDK:
-`apps\windows\build.ps1 -Install` installs it for the current user and starts it
-([apps/windows/README.md](../apps/windows/README.md)). It reports full-screen programs and the load of
+The Windows app (a window and a tray icon) comes with the installer, for the current user alone and without
+an administrator. Removing it in Settings, Apps also takes the hub and the agent off the PC; it asks
+before it deletes the WSL distribution. To build the app yourself, see
+[apps/windows/README.md](../apps/windows/README.md). It reports full-screen programs and the load of
 all of Windows to the agent, which keeps new jobs off the PC while a game runs. Its settings page also
 sets this PC's limits and how it behaves while someone uses it.
 
@@ -264,8 +270,9 @@ to date with the system updates.
 
 Every job runs in its own small virtual machine.
 
-The Mac app (a window, a settings window and a menu bar icon) is built on the Mac with Xcode:
-`apps/macos/build.sh --install` builds the app, replaces the copy in `/Applications` and opens it ([apps/macos/README.md](../apps/macos/README.md)). It reports to the agent
+The Mac app (a window, a settings window and a menu bar icon) comes as a disk image. When `pcn` is not a
+command yet, *Set up…* links the programs in the app to `/usr/local/bin`, so keep the app where it is
+afterwards. To build it yourself, see [apps/macos/README.md](../apps/macos/README.md). It reports to the agent
 when someone works at the Mac or plays full screen, and its This Mac settings set the Mac's limits and
 how it behaves while it is in use.
 

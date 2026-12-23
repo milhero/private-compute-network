@@ -114,8 +114,11 @@ nfpms:
       deb:
         suggests: [docker.io]
 
+# The installers of the apps come from other machines; a snapshot goes without them.
 checksum:
   name_template: checksums.txt
+  extra_files: &apps
+    - glob: dist/apps/*
 
 # Needs the certificate and the key for Apple's notary service among the CI's secrets.
 notarize:
@@ -139,5 +142,6 @@ changelog:
   disable: true
 
 release:
+  extra_files: *apps
   draft: true
   prerelease: auto

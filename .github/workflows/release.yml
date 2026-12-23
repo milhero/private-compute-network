@@ -1,6 +1,7 @@
 name: release
 
-# Builds the archives and packages and installs them. For a tag such as v1.2.3 they become a draft release.
+# Builds the archives, the packages and the installers of the apps, and installs them. For a tag such as v1.2.3
+# they become a draft release.
 on:
   push:
     branches: [shared-core]
@@ -10,6 +11,10 @@ on:
       - install.sh
       - deploy/linux/**
       - deploy/release/**
+      - apps/macos/build.sh
+      - apps/macos/dmg/**
+      - apps/windows/build.ps1
+      - apps/windows/installer.iss
       - tests/setup/**
       - .github/workflows/release.yml
   workflow_dispatch:
@@ -67,9 +72,94 @@ jobs:
           path: release
       - run: tests/setup/install.sh release
 
+  # What the apps bring along.
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          [[ "$GITHUB_REF" != refs/tags/v* ]] || export VERSION="${GITHUB_REF_NAME#v}"
+          make build PLATFORMS="linux/amd64 linux/arm64 darwin/arm64 windows/amd64 windows/arm64"
+          go run ./deploy/release/licenses > dist/THIRD_PARTY_LICENSES
+          for d in dist/darwin-* dist/windows-*; do cp LICENSE NOTICE dist/THIRD_PARTY_LICENSES "$d/"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: |
+            dist/darwin-*
+            dist/windows-*
+          retention-days: 1
+
+  mac-app:
+    needs: programs
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: dist
+      - run: |
+          [[ "$GITHUB_REF" != refs/tags/v* ]] || export VERSION="${GITHUB_REF_NAME#v}"
+          deploy/release/mac-app.sh dist/darwin-arm64
+        env:
+          MACOS_SIGN_P12: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_SIGN_P12 || '' }}
+          MACOS_SIGN_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_SIGN_PASSWORD || '' }}
+          MACOS_NOTARY_ISSUER_ID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_NOTARY_ISSUER_ID || '' }}
+          MACOS_NOTARY_KEY_ID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_NOTARY_KEY_ID || '' }}
+          MACOS_NOTARY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_NOTARY_KEY || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-mac
+          path: apps/macos/build.noindex/*.dmg
+          retention-days: 3
+
+  windows-app:
+    needs: programs
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: dist
+      - run: |
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { git describe --tags --always }
+          foreach ($arch in @{ app = 'x64'; go = 'amd64' }, @{ app = 'arm64'; go = 'arm64' }) {
+              ./build.ps1 -SkipTests -Runtime "win-$($arch.app)" -Version $version
+              & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DArch=$($arch.app)" "/DApp=publish\win-$($arch.app)" "/DPrograms=..\..\dist\windows-$($arch.go)" installer.iss
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - run: ../../tests/setup/installer.ps1 (Resolve-Path publish/Private-Compute-Network-Setup.exe)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-windows
+          path: apps/windows/publish/*.exe
+          retention-days: 3
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [packages, mac]
+    needs: [packages, mac, mac-app, windows-app]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -85,6 +175,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-*
+          path: dist/apps
+          merge-multiple: true
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
