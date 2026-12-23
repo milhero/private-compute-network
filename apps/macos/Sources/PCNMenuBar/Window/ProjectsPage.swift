@@ -74,7 +74,12 @@ private struct ProjectCard: View {
 
     private var medians: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Caption(texts[.projectsMedian])
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Caption(texts[.projectsMedian])
+                if let job = project.compared {
+                    Line(job, size: 12, color: Palette.tertiaryText, mono: true)
+                }
+            }
             if project.medianByDevice.isEmpty {
                 Line("–", size: 12.5, color: Palette.tertiaryText)
             }

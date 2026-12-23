@@ -174,6 +174,20 @@ struct ListPagesTests {
         #expect(p[1].successShare == 1)
     }
 
+    @Test func onlyRunsOfTheSameJobAreCompared() {
+        let jobs = [
+            Make.job("1", .succeeded, device: "pc", name: "tests", started: -100, finished: -90, run: 600),
+            Make.job("2", .succeeded, device: "vps", name: "tests", started: -80, finished: -60, run: 1200),
+            Make.job("3", .succeeded, device: "vps", name: "lint", started: -50, finished: -49, run: 30),
+            Make.job("4", .succeeded, device: "vps", name: "lint", started: -40, finished: -39, run: 30),
+            Make.job("5", .succeeded, device: "vps", name: "lint", started: -30, finished: -29, run: 30),
+        ]
+        let p = ProjectsPage.build(jobs: jobs, devices: [])
+        #expect(p.single?.compared == "tests")
+        #expect(p.single?.medianByDevice.map(\.device) == ["pc", "vps"])
+        #expect(p.single?.fastest == "pc")
+    }
+
     @Test func aProjectWithoutFinishedRunsHasNoShare() {
         let p = ProjectsPage.build(jobs: [Make.job("q", .queued)], devices: [])
         #expect(p.single?.successShare == nil)

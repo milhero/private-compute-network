@@ -63,7 +63,9 @@ internal sealed class ProjectsScreen : Screen
     private StackPanel Medians(ProjectSummary project)
     {
         var stack = new StackPanel { Spacing = 8 };
-        stack.Children.Add(Parts.Caption(T[TextKeys.ProjectsMedian], P));
+        var caption = Parts.Stack(8, Orientation.Horizontal, Parts.Caption(T[TextKeys.ProjectsMedian], P));
+        if (project.Compared is { } job) caption.Children.Add(Parts.Mono(job, 12, P.TertiaryText));
+        stack.Children.Add(caption);
         if (project.MedianByDevice.Count == 0) stack.Children.Add(Parts.Text("–", 12.5, brush: P.TertiaryText));
         var max = project.MedianByDevice.Count == 0 ? TimeSpan.Zero : project.MedianByDevice.Max(d => d.Time);
         foreach (var median in project.MedianByDevice)

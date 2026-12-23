@@ -377,6 +377,23 @@ public class ProjectsTests
         Assert.Null(p[1].Fastest);
         Assert.Equal(1.0, p[1].SuccessShare);
     }
+
+    [Fact]
+    public void OnlyRunsOfTheSameJobAreCompared()
+    {
+        var jobs = new[]
+        {
+            Make.Job("1", JobState.Succeeded, "pc", name: "tests", startedMin: -100, finishedMin: -90, run: TimeSpan.FromMinutes(10)),
+            Make.Job("2", JobState.Succeeded, "vps", name: "tests", startedMin: -80, finishedMin: -60, run: TimeSpan.FromMinutes(20)),
+            Make.Job("3", JobState.Succeeded, "vps", name: "lint", startedMin: -50, finishedMin: -49, run: TimeSpan.FromSeconds(30)),
+            Make.Job("4", JobState.Succeeded, "vps", name: "lint", startedMin: -40, finishedMin: -39, run: TimeSpan.FromSeconds(30)),
+            Make.Job("5", JobState.Succeeded, "vps", name: "lint", startedMin: -30, finishedMin: -29, run: TimeSpan.FromSeconds(30)),
+        };
+        var p = Assert.Single(ProjectsPage.Build(jobs, []));
+        Assert.Equal("tests", p.Compared);
+        Assert.Equal(["pc", "vps"], p.MedianByDevice.Select(d => d.Device));
+        Assert.Equal("pc", p.Fastest);
+    }
 }
 
 public class ReasonTextsTests

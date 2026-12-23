@@ -87,9 +87,11 @@ public struct ProjectSummary: Sendable, Hashable, Identifiable {
     public var lastRuns: [Job]
     public var succeeded: Int
     public var failed: Int
-    /// The median run time of succeeded jobs per device, fastest first.
+    /// The job whose runs are compared: the one most devices ran, then the most frequent.
+    public var compared: String?
+    /// The median run time of that job per device, fastest first; only succeeded runs count.
     public var medianByDevice: [DeviceTime]
-    /// The fastest device, once at least two devices ran the project.
+    /// The fastest device, once at least two devices ran that job.
     public var fastest: String?
     public var lastActivity: Date?
 
@@ -111,17 +113,21 @@ public enum ProjectsPage {
         return byProject.map { project, jobs in
             let finished = jobs.filter(\.state.isTerminal)
                 .sorted { ($0.finished ?? $0.created ?? .distantPast) > ($1.finished ?? $1.created ?? .distantPast) }
-            var runs: [String: [TimeInterval]] = [:]
+            var byJob: [String: [String: [TimeInterval]]] = [:]
             for job in jobs where job.state == .succeeded {
                 guard let device = job.device, let run = job.runTime ?? job.finished.flatMap(job.elapsed(at:)) else { continue }
-                runs[device, default: []].append(run)
+                byJob[job.spec.name, default: [:]][device, default: []].append(run)
             }
-            let medians = runs.map { DeviceTime(device: $0.key, color: colors[$0.key] ?? nil, time: median($0.value)) }
+            let compared = byJob.min { a, b in
+                let left = (-a.value.count, -a.value.values.joined().count, a.key)
+                return left < (-b.value.count, -b.value.values.joined().count, b.key)
+            }
+            let medians = (compared?.value ?? [:]).map { DeviceTime(device: $0.key, color: colors[$0.key] ?? nil, time: median($0.value)) }
                 .sorted { ($0.time, $0.device) < ($1.time, $1.device) }
             return ProjectSummary(
                 project: project, lastRuns: Array(finished.prefix(lastRunsShown)),
                 succeeded: jobs.filter { $0.state == .succeeded }.count, failed: jobs.filter(\.state.isFailure).count,
-                medianByDevice: medians, fastest: medians.count >= 2 ? medians[0].device : nil,
+                compared: compared?.key, medianByDevice: medians, fastest: medians.count >= 2 ? medians[0].device : nil,
                 lastActivity: jobs.compactMap { $0.finished ?? $0.started ?? $0.created }.max())
         }
         .sorted { ($0.lastActivity ?? .distantPast, $1.project) > ($1.lastActivity ?? .distantPast, $0.project) }

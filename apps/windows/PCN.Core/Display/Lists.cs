@@ -63,9 +63,12 @@ public static class HistoryPage
     public static string? NextBefore(IReadOnlyList<Job> page, int pageSize) => page.Count >= pageSize && page.Count > 0 ? page[^1].Id : null;
 }
 
-/// <summary>A project over the last 30 days: its latest runs, how often it succeeds, and how fast on each device.</summary>
+/// <summary>
+/// A project over the last 30 days: its latest runs, how often it succeeds, and how fast each device ran
+/// <see cref="Compared"/>, the job most devices ran, then the most frequent.
+/// </summary>
 public sealed record ProjectSummary(string Project, IReadOnlyList<Job> LastRuns, int Succeeded, int Failed,
-    IReadOnlyList<DeviceTime> MedianByDevice, string? Fastest, DateTimeOffset? LastActivity)
+    string? Compared, IReadOnlyList<DeviceTime> MedianByDevice, string? Fastest, DateTimeOffset? LastActivity)
 {
     /// <summary>Succeeded out of succeeded and failed; null when neither happened.</summary>
     public double? SuccessShare => Succeeded + Failed == 0 ? null : (double)Succeeded / (Succeeded + Failed);
@@ -82,13 +85,17 @@ public static class ProjectsPage
         return jobs.Where(j => j.Spec.Project.Length > 0).GroupBy(j => j.Spec.Project).Select(g =>
         {
             var finished = g.Where(j => j.State.IsTerminal()).OrderByDescending(j => j.Finished ?? j.Created).ToList();
-            var medians = g.Where(j => j.State == JobState.Succeeded && j.Device is not null && (j.RunTime ?? j.Elapsed(j.Finished ?? default)) is not null)
+            var compared = g.Where(j => j.State == JobState.Succeeded && j.Device is not null && (j.RunTime ?? j.Elapsed(j.Finished ?? default)) is not null)
+                .GroupBy(j => j.Spec.Name)
+                .OrderByDescending(n => n.Select(j => j.Device).Distinct().Count()).ThenByDescending(n => n.Count()).ThenBy(n => n.Key, StringComparer.Ordinal)
+                .FirstOrDefault();
+            var medians = (compared ?? Enumerable.Empty<Job>())
                 .GroupBy(j => j.Device!)
                 .Select(d => new DeviceTime(d.Key, colors.GetValueOrDefault(d.Key), Median(d.Select(j => (j.RunTime ?? j.Elapsed(j.Finished!.Value))!.Value))))
                 .OrderBy(d => d.Time).ToList();
             return new ProjectSummary(g.Key, finished.Take(LastRunsShown).ToList(),
                 g.Count(j => j.State == JobState.Succeeded), g.Count(j => j.State.IsFailure()),
-                medians, medians.Count >= 2 ? medians[0].Device : null,
+                compared?.Key, medians, medians.Count >= 2 ? medians[0].Device : null,
                 g.Max(j => j.Finished ?? j.Started ?? j.Created));
         })
         .OrderByDescending(p => p.LastActivity)
