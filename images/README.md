@@ -29,7 +29,7 @@ pcn toolbox publish node 2026.12.17 amd64 images/dist/node-2026.12.17-amd64.tar.
 On a Mac, `ENGINE=container images/build.sh base` builds the arm64 toolbox with Apple container.
 
 `images/build.sh node --local` only tags `pcn-toolbox/node:local`, which `pcn run --local` prefers on
-this machine.
+this machine. `images/test.sh node` tries that one out.
 
 Versions are dates (`YYYY.MM.DD`, a further `.N` for a second build on the same day). Node.js is taken
 from nodejs.org and checked against its published SHA-256 list.

@@ -1,5 +1,6 @@
 # Toolbox "base": shell, git and the usual build tools. Every other toolbox builds on it.
 FROM debian:trixie-slim
+LABEL org.opencontainers.image.source=https://github.com/milhero/private-compute-network
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

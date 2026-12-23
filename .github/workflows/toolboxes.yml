@@ -1,0 +1,80 @@
+name: toolboxes
+
+# Builds the toolboxes for both architectures and tries them out. For a tag such as v1.2.3, and once a month
+# for the updates of their packages, they go to ghcr.io, where devices take them from.
+on:
+  push:
+    branches: [shared-core]
+    tags: ["v*"]
+    paths:
+      - images/**
+      - .github/workflows/toolboxes.yml
+  schedule:
+    - cron: "0 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  PUBLISH: ${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') }}
+  TOOLBOXES: base node python java browser video
+  REGISTRY: ghcr.io/milhero
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: for t in $TOOLBOXES; do images/build.sh "$t" --local; done
+      - run: for t in $TOOLBOXES; do images/test.sh "$t"; done
+      - if: env.PUBLISH == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+          for t in $TOOLBOXES; do
+            docker tag "pcn-toolbox/$t:local" "$REGISTRY/pcn-toolbox-$t:$GITHUB_RUN_ID-$ARCH"
+            docker push --quiet "$REGISTRY/pcn-toolbox-$t:$GITHUB_RUN_ID-$ARCH"
+          done
+          docker logout ghcr.io
+
+  # One name for both architectures: latest and the day.
+  publish:
+    if: github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+          for t in $TOOLBOXES; do
+            image="$REGISTRY/pcn-toolbox-$t"
+            docker buildx imagetools create --tag "$image:latest" --tag "$image:$(date -u +%Y.%m.%d)" \
+              "$image:$GITHUB_RUN_ID-amd64" "$image:$GITHUB_RUN_ID-arm64"
+          done
+          docker logout ghcr.io
