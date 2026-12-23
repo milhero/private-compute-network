@@ -47,7 +47,8 @@ The hub starts by itself from then on. What the systems ask on the way:
   Local Network.
 - Windows asks whether `pcn-hub` may make changes, for the start and for the firewall. The firewall lets
   others in on private networks only, and Windows calls every new Wi-Fi public: change that for your own
-  in Settings, Network & internet.
+  in Settings, Network & internet. The agent on the same PC comes from the network of WSL, so a second rule
+  lets in the addresses that WSL uses (172.16.0.0/12), but not over Wi-Fi.
 
 The hub does not need a machine of its own. It can be a laptop: while the hub is off, `pcn run --wait`
 runs jobs on the machine they were started on. Where it runs all the time, for example on a server at
