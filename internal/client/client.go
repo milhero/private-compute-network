@@ -24,7 +24,6 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/config"
-	"github.com/milhero/private-compute-network/internal/lan"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
 
@@ -130,16 +129,11 @@ func newClient(hub string, cfg *tls.Config) (*Client, error) {
 
 func (c *Client) newHTTP() *http.Client {
 	tr := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		TLSClientConfig:       c.tls,
-		TLSHandshakeTimeout:   10 * time.Second,
+		DialTLSContext:        func(ctx context.Context, _, addr string) (net.Conn, error) { return c.dial(ctx, addr) },
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       90 * time.Second,
 		ForceAttemptHTTP2:     true,
 		ExpectContinueTimeout: time.Second,
-	}
-	if host := c.base.Hostname(); lan.IsHubName(host) {
-		tr.DialTLSContext = func(ctx context.Context, _, addr string) (net.Conn, error) { return c.dialByName(ctx, host, addr) }
 	}
 	// The hub never redirects; following one would send the request somewhere it was not meant for.
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

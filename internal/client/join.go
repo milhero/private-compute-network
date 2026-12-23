@@ -11,7 +11,6 @@ import (
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/join"
-	"github.com/milhero/private-compute-network/internal/lan"
 	"github.com/milhero/private-compute-network/internal/pki"
 )
 
@@ -89,13 +88,7 @@ func firstContact(ctx context.Context, hub string) (string, error) {
 	if port == "" {
 		port = "443"
 	}
-	addr := net.JoinHostPort(host, port)
-	var conn net.Conn
-	if lan.IsHubName(host) {
-		conn, err = c.dialByName(ctx, host, addr)
-	} else {
-		conn, err = c.handshake(ctx, host, addr)
-	}
+	conn, err := c.dial(ctx, net.JoinHostPort(host, port))
 	if err != nil {
 		return "", err
 	}

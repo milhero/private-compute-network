@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -95,5 +96,37 @@ func TestHubByNameNeedsItsCertificate(t *testing.T) {
 	}
 	if c.HubIP().IsValid() {
 		t.Error("remembers an address without the certificate")
+	}
+}
+
+// Where multicast does not get through, somebody types the hub's address, which is not in its certificate.
+func TestHubAtAnAddressThatChanges(t *testing.T) {
+	ts, c := namedHub(t, "mine")
+	u, _ := url.Parse(ts.URL)
+	at := func(cfg *tls.Config) *Client {
+		t.Helper()
+		c, err := newClient("https://127.0.0.1:"+u.Port(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if h, err := at(c.tls).Health(context.Background()); err != nil || !strings.HasPrefix(h.Version, "mine") {
+		t.Fatalf("%+v %v", h, err)
+	}
+	ca, err := firstContact(context.Background(), "https://127.0.0.1:"+u.Port())
+	if err != nil || lan.HubName(ca) != c.base.Hostname() {
+		t.Fatal(ca, err)
+	}
+	cfg, err := pki.EnrollTLS(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := at(cfg).Health(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, other := namedHub(t, "other")
+	if _, err := at(other.tls).Health(context.Background()); err == nil {
+		t.Error("took another network's hub for its own")
 	}
 }

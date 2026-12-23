@@ -87,8 +87,12 @@ func PresentedCA(cs tls.ConnectionState) (string, error) {
 		}
 		pool := x509.NewCertPool()
 		pool.AddCert(c)
-		if _, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: pool, DNSName: cs.ServerName}); err == nil {
+		_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: pool, DNSName: cs.ServerName})
+		if err == nil {
 			return fingerprintDER(c.Raw), nil
+		}
+		if errors.As(err, &x509.HostnameError{}) {
+			return "", err
 		}
 	}
 	return "", errors.New("this is no pcn hub")

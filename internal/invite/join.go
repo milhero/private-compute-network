@@ -41,7 +41,7 @@ type Joined struct {
 
 // Flags adds the flags both programs have.
 func (j *Joining) Flags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&j.Hub, "hub", "", "the hub's address, when it is not on this network, e.g. https://10.86.0.1:7443")
+	cmd.Flags().StringVar(&j.Hub, "hub", "", "the hub's address, when it is not found on this network, e.g. https://192.168.1.20:7443")
 	cmd.Flags().StringVar(&j.Name, "name", "", "what the device is called (default: this computer's name)")
 }
 
@@ -134,7 +134,7 @@ func nearby(ctx context.Context) ([]string, error) {
 		return nil, ctx.Err()
 	}
 	if len(found) == 0 {
-		return nil, errors.New("no hub answered on this network. Both devices have to be in the same one, and the hub has to run; for a hub elsewhere add --hub")
+		return nil, errors.New("no hub answered on this network. Both devices have to be in the same one, and the hub has to run. Some networks block the search; then give the address of the hub: --hub https://ADDRESS:7443")
 	}
 	var urls []string
 	for _, f := range found {

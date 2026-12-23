@@ -3,10 +3,12 @@ package client
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/milhero/private-compute-network/internal/lan"
@@ -32,6 +34,19 @@ type attempt struct {
 	ip   netip.Addr // invalid when the system resolved the name
 	conn *tls.Conn
 	err  error
+}
+
+// dial connects to the hub at addr.
+func (c *Client) dial(ctx context.Context, addr string) (net.Conn, error) {
+	host := c.base.Hostname()
+	if lan.IsHubName(host) {
+		return c.dialByName(ctx, host, addr)
+	}
+	conn, err := c.handshake(ctx, host, addr)
+	if err != nil {
+		return nil, err // not conn, which would be a nil *tls.Conn in an interface
+	}
+	return conn, nil
 }
 
 // dialByName connects to a hub that has a name instead of a fixed address, because its address changes
@@ -123,8 +138,21 @@ func hostOf(a net.Addr) string {
 	return host
 }
 
-// handshake connects to addr and makes sure that it is the hub.
+// handshake connects to addr and makes sure that it is the hub. A hub without a fixed address has only
+// its own name in its certificate, so an address that somebody typed is not in there; then that name
+// counts. The certificate has to come from the network's CA either way.
 func (c *Client) handshake(ctx context.Context, host, addr string) (*tls.Conn, error) {
+	conn, err := c.handshakeAs(ctx, host, addr)
+	var other x509.HostnameError
+	if errors.As(err, &other) {
+		if i := slices.IndexFunc(other.Certificate.DNSNames, lan.IsHubName); i >= 0 {
+			return c.handshakeAs(ctx, other.Certificate.DNSNames[i], addr)
+		}
+	}
+	return conn, err
+}
+
+func (c *Client) handshakeAs(ctx context.Context, host, addr string) (*tls.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
 	raw, err := (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp", addr)

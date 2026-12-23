@@ -2,6 +2,8 @@
 
 HTTPS with mutual TLS on the hub (default port 7443). All bodies are JSON; types are defined in [`api/types.go`](../api/types.go). Every route except `POST /v1/enroll` and `POST /v1/join` requires a client certificate issued by the hub CA. Roles (`agent`, `client`, `observer`, `operator`, `submit`, `admin`) count when both the certificate and the hub's device list have them: a role taken away ends at once, open streams included, and a new one comes with the next renewal. Errors return a non-2xx status with `APIError {code, message, fields}`; `fields` names what is wrong with each field of a request, by its path such as `limits.cpus`.
 
+The hub's certificate names its fixed addresses from `hub.yml` and, with discovery, `pcn-` with the first eight hex digits of the CA's fingerprint and `.local`. A client that reached the hub at another address accepts that name as well; the certificate has to come from its CA in any case.
+
 Sizes are integers in bytes, durations are Go duration strings (`"30m0s"`), times are RFC 3339.
 
 ## Enrollment
