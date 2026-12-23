@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Xml.Linq;
+using Microsoft.Extensions.Time.Testing;
 using PCN.Core.Display;
 using PCN.Core.LocalApi;
 using PCN.Core.Models;
@@ -191,6 +193,23 @@ internal sealed class FakeBackend : IBackend
         if (release is not null) await release.WaitAsync(cancellationToken);
         foreach (var e in events) yield return new LiveUpdate(e);
         await Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+}
+
+/// <summary>
+/// A clock the test moves. It counts the delays that have begun: moving it before a delay has begun does not end that delay.
+/// </summary>
+internal sealed class TestClock(DateTimeOffset now) : FakeTimeProvider(now)
+{
+    private readonly ConcurrentQueue<TimeSpan> delays = new();
+
+    public int Delays(int seconds) => delays.Count(d => d == TimeSpan.FromSeconds(seconds));
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        delays.Enqueue(dueTime);
+        return timer;
     }
 }
 

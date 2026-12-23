@@ -1,5 +1,4 @@
 using System.Text;
-using Microsoft.Extensions.Time.Testing;
 using PCN.Core.LocalApi;
 using PCN.Core.Presence;
 
@@ -90,19 +89,16 @@ public class PresenceTests
     [Fact]
     public async Task Reporter_RunsEveryTwentySeconds()
     {
-        var time = new FakeTimeProvider(Fixture.Now);
+        var time = new TestClock(Fixture.Now);
         var backend = new FakeBackend();
         var reporter = new PresenceReporter(backend, new FixedSource(new PresenceSample(false, TimeSpan.FromMinutes(5))), () => true, time);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var run = reporter.RunAsync(stop.Token);
-        await Wait.Until(() => backend.PresenceCalls.Count == 1);
-
-        time.Advance(TimeSpan.FromSeconds(19));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Wait.Until(() => time.Delays(20) == 1);
         Assert.Single(backend.PresenceCalls);
 
-        time.Advance(TimeSpan.FromSeconds(1));
+        time.Advance(TimeSpan.FromSeconds(20));
         await Wait.Until(() => backend.PresenceCalls.Count == 2);
 
         await stop.CancelAsync();

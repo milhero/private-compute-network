@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using PCN.Core.LocalApi;
 using PCN.Core.Models;
 using PCN.Core.State;
@@ -7,7 +6,7 @@ namespace PCN.Core.Tests;
 
 public class NetworkModelTests
 {
-    private readonly FakeTimeProvider time = new(Fixture.Now);
+    private readonly TestClock time = new(Fixture.Now);
     private readonly FakeBackend backend = new();
 
     private NetworkModel Model() => new(backend, new NetworkModelOptions { Time = time, Jitter = () => 1 });
@@ -417,15 +416,12 @@ public class NetworkModelTests
         await using var model = Model();
         model.Start();
 
-        await Wait.Until(() => backend.LiveCalls == 1 && model.State.Connection == ConnectionState.NotConfigured);
-        await Task.Delay(50, Ct);
-        Assert.Equal(1, backend.LiveCalls); // waits one second (fake time)
+        await Wait.Until(() => time.Delays(1) == 1);
+        Assert.Equal(1, backend.LiveCalls);
 
         time.Advance(TimeSpan.FromSeconds(1));
-        await Wait.Until(() => backend.LiveCalls == 2);
-        time.Advance(TimeSpan.FromSeconds(1));
-        await Task.Delay(50, Ct);
-        Assert.Equal(2, backend.LiveCalls); // now waits two seconds
+        await Wait.Until(() => time.Delays(2) == 1);
+        Assert.Equal(2, backend.LiveCalls);
     }
 
     [Fact]
@@ -434,8 +430,8 @@ public class NetworkModelTests
         // A long reconnect delay, so only the recovery can explain a quick reconnect.
         await using var model = new NetworkModel(backend, new NetworkModelOptions { Time = time, Jitter = () => 10 });
         model.Start();
-        await Wait.Until(() => backend.LiveCalls == 1 && model.State.Connection == ConnectionState.NotConfigured);
-        await Task.Delay(50, Ct);
+        await Wait.Until(() => time.Delays(10) == 1 && time.Delays(5) == 1);
+        Assert.Equal(ConnectionState.NotConfigured, model.State.Connection);
 
         AgentRuns();
         backend.Live = ct => FakeBackend.Stream([], ct);
