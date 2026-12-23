@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/milhero/private-compute-network/agent/daemon"
 	"github.com/milhero/private-compute-network/deploy"
 	"github.com/milhero/private-compute-network/internal/elevate"
 	"github.com/milhero/private-compute-network/internal/fsutil"
@@ -203,6 +204,9 @@ func (w wsl) uninstall(ctx context.Context, dry bool) error {
 		return err
 	}
 	_ = w.command(ctx, "--terminate", distribution).Run()
+	if p, err := paths.ForOS(); err == nil {
+		_ = os.Remove(filepath.Join(p.Config, daemon.LocalAPIFile))
+	}
 	fmt.Fprintf(w.out, "Its settings and caches stay in the WSL distribution. To delete them as well: wsl --unregister %s\n", distribution)
 	return nil
 }

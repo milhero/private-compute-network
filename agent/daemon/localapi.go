@@ -21,7 +21,8 @@ import (
 	"github.com/milhero/private-compute-network/internal/relay"
 )
 
-// LocalAPIFile holds the address and token desktop apps use.
+// LocalAPIFile holds the address and token desktop apps use. It stays when the agent ends: without it
+// the apps take the device for one that is not set up.
 const LocalAPIFile = "local-api.json"
 
 // localNamePath answers without a token, for the command line of a user who cannot read LocalAPIFile.
@@ -64,7 +65,6 @@ func (a *Agent) serveLocal(ctx context.Context) {
 		ln.Close()
 		return
 	}
-	defer os.Remove(path)
 	if roles, err := a.ID.Roles(); err == nil && appSeesOnlyOwnJobs(roles, runtime.GOOS == "darwin" || os.Getenv(LocalAPICopyEnv) != "") {
 		a.Log.Warn("the desktop app on this device sees only its own jobs and cannot pause or wake; on the hub run pcn-hub grant " + a.Cfg.Name + " operator")
 	}
@@ -75,8 +75,6 @@ func (a *Agent) serveLocal(ctx context.Context) {
 			a.Log.Warn("local API copy", "err", err)
 		} else if err := pki.WriteFileAtomic(cp, info, 0o600); err != nil {
 			a.Log.Warn("local API copy", "err", err)
-		} else {
-			defer os.Remove(cp)
 		}
 	}
 
