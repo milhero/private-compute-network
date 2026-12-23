@@ -12,13 +12,19 @@ fail() {
 		tail -n 30 "$hublog" >&2 || true
 	fi
 	if [[ "$(uname)" == Darwin ]]; then
-		ifconfig | grep -E "^[a-z]|inet " >&2
-		sudo tcpdump -ni any udp port 5353 >&2 & sleep 2
-		echo "as the user:" >&2
-		PCN_HOME="$work/a" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
-		echo "as root:" >&2
-		sudo env PCN_HOME="$work/b" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
-		sleep 2; sudo killall tcpdump || true
+		config="$HOME/Library/Application Support/Private Compute Network/config/hub/hub.yml"
+		find_hub() { echo "$1:" >&2; PCN_HOME="$work/$RANDOM" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
+			sudo env PCN_HOME="$work/$RANDOM" "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true; }
+		sudo log show --last 2m --style compact 2>/dev/null | grep -i "pcn" | grep -iE "local.?network|denied|privacy|nehelper" | tail -n 15 >&2 || true
+		sudo launchctl bootout system/pcn.hub; sleep 2
+		"$bin/pcn-hub" --config "$config" serve --log "$work/user.log" & sleep 2
+		find_hub "hub started from the shell, asked as the user and as root"
+		kill $!; sleep 1
+		sudo "$bin/pcn-hub" --config "$config" serve --log "$work/root.log" & sleep 2
+		netstat -anv -p udp | grep 5353 >&2 || true
+		netstat -g | grep -B1 -A1 "224.0.0.251" >&2 || true
+		find_hub "hub as root"
+		sudo killall pcn-hub || true
 	fi
 	exit 1
 }
