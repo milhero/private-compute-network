@@ -61,6 +61,10 @@ func TestSplitDevice(t *testing.T) {
 	if err := s.Enroll("pc", g); err != nil {
 		t.Fatal(err)
 	}
+	// A new certificate for the agent, from a plain code, does not part the two.
+	if err := s.RegisterDevice("pc", g.Roles); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, name := range []string{"pc", "pc-cli"} {
 		if names, err := s.Identities(name); err != nil || len(names) != 2 || names[0] != name {

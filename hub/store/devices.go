@@ -94,7 +94,8 @@ func (s *Store) Enroll(name string, g Grant) error {
 	defer tx.Rollback()
 	if _, err := tx.Exec(`INSERT INTO devices(name, roles, projects, fixed_tags, tags, sender, created) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET roles = excluded.roles, projects = excluded.projects,
-		fixed_tags = excluded.fixed_tags, tags = excluded.tags, sender = excluded.sender, revoked = 0`,
+		fixed_tags = excluded.fixed_tags, tags = excluded.tags, revoked = 0,
+		sender = CASE WHEN excluded.sender = '' AND devices.revoked = 0 THEN devices.sender ELSE excluded.sender END`,
 		name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), joinList(g.Tags), g.Sender, ms(s.Now())); err != nil {
 		return err
 	}
