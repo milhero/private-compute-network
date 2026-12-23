@@ -82,19 +82,20 @@ func (c *bench) exec(ctx context.Context, in io.Reader, out io.Writer, args ...s
 		if err != nil {
 			return err
 		}
+		id := config.Identity{Dir: c.t.TempDir(), Role: "agent", Hub: flag("--hub"), Name: name}
 		if thisSystem == "darwin" { // the agent keeps its files where pcn does
+			id.Dir = c.config
 			cfg := config.AgentDefaults()
-			cfg.Hub, cfg.Name = flag("--hub"), name
-			id := config.Identity{Dir: c.config, Role: "agent", Hub: cfg.Hub, Name: name}
-			if err := id.SaveEnrollment(key, c.agent); err != nil {
+			cfg.Hub, cfg.Name = id.Hub, name
+			if err := config.SaveAgent(id.Dir, cfg); err != nil {
 				return err
 			}
-			if err := config.SaveAgent(c.config, cfg); err != nil {
-				return err
-			}
-			return nil
+			return id.SaveEnrollment(key, c.agent)
 		}
-		startAgent(c.t, c.hub, name, greeter())
+		if err := id.SaveEnrollment(key, c.agent); err != nil {
+			return err
+		}
+		runAgent(c.t, id, greeter())
 		return nil
 	}
 	return fmt.Errorf("unexpected: %s", strings.Join(args, " "))
@@ -235,6 +236,18 @@ func TestSetupJoinsToRunAndSend(t *testing.T) {
 	app.Out = app.out
 	if code := app.call("hello", "pc"); code != 0 {
 		t.Fatal(app.err)
+	}
+
+	// Whoever removes one of the two names removes the computer.
+	mac := newApp(t, t.TempDir())
+	if err := config.SaveClient(h.Enroll(t, mac.Paths.Config, "studio", h.URL, api.RoleClient, api.RoleAdmin)); err != nil {
+		t.Fatal(err)
+	}
+	if code := mac.call("remove", "pc"); code != 0 || !strings.Contains(mac.out.String(), "pc and pc-cli are removed") {
+		t.Fatalf("%d %s %s", code, mac.out, mac.err)
+	}
+	if code := app.call("devices"); code == 0 {
+		t.Error("the removed computer still gets answers")
 	}
 }
 

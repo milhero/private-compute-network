@@ -243,7 +243,7 @@ func TestReuseNeedsATrustedDevice(t *testing.T) {
 	if passed() != 1 {
 		t.Fatal("the run does not count")
 	}
-	if err := h.Server.Store.Revoke("box"); err != nil {
+	if _, err := h.Server.Store.Revoke("box"); err != nil {
 		t.Fatal(err)
 	}
 	if passed() != 0 {

@@ -91,6 +91,11 @@ type JoinRequest struct {
 	Proof string `json:"proof"`
 }
 
+// Removed names the identities a removed computer had. One whose agent has an identity of its own has two.
+type Removed struct {
+	Names []string `json:"names"`
+}
+
 // JoinResponse says how far the device has come. The certificate comes once it is confirmed.
 type JoinResponse struct {
 	State InvitationState `json:"state"`

@@ -135,14 +135,14 @@ func TestNewDeviceJoins(t *testing.T) {
 	if _, err := c.Invite(ctx, api.InvitationRequest{Roles: both}); !client.IsCode(err, api.ErrCodeForbidden) {
 		t.Fatal(err)
 	}
-	if err := c.RemoveDevice(ctx, "mac"); !client.IsCode(err, api.ErrCodeForbidden) {
+	if _, err := c.RemoveDevice(ctx, "mac"); !client.IsCode(err, api.ErrCodeForbidden) {
 		t.Fatal(err)
 	}
 
-	if err := mac.RemoveDevice(ctx, "mac"); !client.IsCode(err, api.ErrCodeConflict) {
+	if _, err := mac.RemoveDevice(ctx, "mac"); !client.IsCode(err, api.ErrCodeConflict) {
 		t.Fatalf("removed itself: %v", err)
 	}
-	if err := mac.RemoveDevice(ctx, "air"); err != nil {
+	if _, err := mac.RemoveDevice(ctx, "air"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Devices(ctx); !client.IsCode(err, api.ErrCodeUnauthorized) {
@@ -348,7 +348,7 @@ func TestRemovedDeviceGetsNoNewCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Body.Close()
-	if err := mac.RemoveDevice(ctx, "air"); err != nil {
+	if _, err := mac.RemoveDevice(ctx, "air"); err != nil {
 		t.Fatal(err)
 	}
 	ended := make(chan struct{})

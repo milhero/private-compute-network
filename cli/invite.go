@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -117,11 +118,16 @@ func (a *App) removeCmd() *cobra.Command {
 					return err
 				}
 			}
-			if err := c.RemoveDevice(cmd.Context(), name); err != nil {
+			names, err := c.RemoveDevice(cmd.Context(), name)
+			if err != nil {
 				if client.IsCode(err, api.ErrCodeNotFound) {
 					return fmt.Errorf("no device %q", name)
 				}
 				return err
+			}
+			if len(names) > 1 {
+				fmt.Fprintf(a.Out, "%s are removed. They were one computer.\n", strings.Join(names, " and "))
+				return nil
 			}
 			fmt.Fprintf(a.Out, "%s is removed.\n", name)
 			return nil

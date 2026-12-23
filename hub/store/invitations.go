@@ -31,8 +31,12 @@ CREATE TABLE invitations (
 );
 `
 
-// schemaV21 notes that the device gets two identities, see api.JoinRequest.
-const schemaV21 = `ALTER TABLE invitations ADD COLUMN split INTEGER NOT NULL DEFAULT 0;`
+// schemaV21 is for computers with two identities, see api.JoinRequest.Split and Grant.Sender.
+const schemaV21 = `
+ALTER TABLE invitations ADD COLUMN split INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN sender TEXT NOT NULL DEFAULT '';
+ALTER TABLE codes ADD COLUMN sender TEXT NOT NULL DEFAULT '';
+`
 
 // maxTries is how many numbers may be typed for one invitation.
 const maxTries = 3
@@ -64,9 +68,9 @@ func (inv Invitation) identities() (names []string, grants []Grant) {
 		return []string{inv.Device}, []Grant{all}
 	}
 	runs, sends := all, all
-	runs.Roles = []api.Role{api.RoleAgent}
+	runs.Roles, runs.Sender = []api.Role{api.RoleAgent}, api.SenderName(inv.Device)
 	sends.Roles = slices.DeleteFunc(slices.Clone(all.Roles), func(r api.Role) bool { return r == api.RoleAgent })
-	return []string{inv.Device, api.SenderName(inv.Device)}, []Grant{runs, sends}
+	return []string{inv.Device, runs.Sender}, []Grant{runs, sends}
 }
 
 // Sender is the name and the roles the device's certificate is for.
@@ -75,9 +79,12 @@ func (inv Invitation) Sender() (name string, roles []api.Role) {
 	return names[len(names)-1], grants[len(grants)-1].Roles
 }
 
-// AgentCode makes the code with which the agent of a split device enrolls.
+// AgentCode makes the code with which the agent of a split device enrolls. Only the last one is good.
 func (s *Store) AgentCode(inv Invitation) (string, error) {
 	names, grants := inv.identities()
+	if _, err := s.db.Exec(`DELETE FROM codes WHERE name = ? AND used = 0`, names[0]); err != nil {
+		return "", err
+	}
 	return s.CreateCode(names[0], grants[0], collectTime)
 }
 
@@ -117,8 +124,7 @@ func (s *Store) Invitations() ([]api.Invitation, error) {
 }
 
 func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
-	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries, split,
-		EXISTS(SELECT 1 FROM devices d WHERE d.name = device AND d.revoked = 1)
+	rows, err := s.db.Query(`SELECT id, key, roles, projects, tags, created_by, expires, state, device, system, csr, commitment, nonce, number, tries, split
 		FROM invitations WHERE expires >= ? `+where, slices.Concat([]any{ms(s.Now())}, args)...)
 	if err != nil {
 		return nil, err
@@ -131,14 +137,27 @@ func (s *Store) invitations(where string, args ...any) ([]Invitation, error) {
 		var expires int64
 		var tries int
 		if err := rows.Scan(&inv.ID, &inv.Key, &roles, &projects, &tags, &inv.CreatedBy, &expires, &state, &inv.Device, &inv.System, &inv.CSRPEM,
-			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Split, &inv.Replaces); err != nil {
+			&inv.Commitment, &inv.Nonce, &inv.Number, &tries, &inv.Split); err != nil {
 			return nil, err
 		}
 		inv.Roles, inv.Projects, inv.Tags = splitList[api.Role](roles), splitList[string](projects), splitList[string](tags)
 		inv.State, inv.Expires, inv.TriesLeft = api.InvitationState(state), fromMS(expires), max(0, maxTries-tries)
 		out = append(out, inv)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		names, _ := out[i].identities()
+		for _, name := range names {
+			var removed bool
+			if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM devices WHERE name = ? AND revoked = 1)`, name).Scan(&removed); err != nil {
+				return nil, err
+			}
+			out[i].Replaces = out[i].Replaces || removed
+		}
+	}
+	return out, nil
 }
 
 // AnswerInvitation keeps an invitation for the first device that knows the code. The same device may

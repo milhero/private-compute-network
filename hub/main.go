@@ -252,11 +252,14 @@ func main() {
 					return prompt.ErrCanceled
 				}
 			}
-			if err := st.Revoke(name); err != nil {
+			names, err := st.Revoke(name)
+			if err != nil {
 				return err
 			}
-			_ = st.Audit("hub-admin", "revoke", name, "")
-			fmt.Println("revoked", name)
+			for _, n := range names {
+				_ = st.Audit("hub-admin", "revoke", n, "")
+			}
+			fmt.Println("revoked", strings.Join(names, " and "))
 			return nil
 		},
 	}

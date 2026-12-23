@@ -252,14 +252,21 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	name, by := r.PathValue("name"), identity(r).Name
-	if name == by {
-		writeError(w, http.StatusConflict, api.ErrCodeConflict, "a device cannot remove itself; do it from another one or with pcn-hub revoke on the hub")
-		return
-	}
-	if err := s.Store.Revoke(name); err != nil {
+	names, err := s.Store.Identities(name)
+	if err != nil {
 		s.storeError(w, err)
 		return
 	}
-	_ = s.Store.Audit(by, "revoke", name, "")
-	w.WriteHeader(http.StatusNoContent)
+	if slices.Contains(names, by) {
+		writeError(w, http.StatusConflict, api.ErrCodeConflict, "a device cannot remove itself; do it from another one or with pcn-hub revoke on the hub")
+		return
+	}
+	if names, err = s.Store.Revoke(name); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	for _, n := range names {
+		_ = s.Store.Audit(by, "revoke", n, "")
+	}
+	writeJSON(w, http.StatusOK, api.Removed{Names: names})
 }

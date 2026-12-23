@@ -177,7 +177,7 @@ func TestEnrollAndAuthorization(t *testing.T) {
 		t.Fatalf("agent estimate: %d", st)
 	}
 
-	if err := e.srv.Store.Revoke("vps"); err != nil {
+	if _, err := e.srv.Store.Revoke("vps"); err != nil {
 		t.Fatal(err)
 	}
 	if st := do(t, client, "GET", e.ts.URL+"/v1/devices", nil, nil); st != 401 {

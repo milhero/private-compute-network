@@ -24,6 +24,8 @@ type Grant struct {
 	Roles    []api.Role
 	Projects []string
 	Tags     []string
+	// Sender is the name under which the same computer sends jobs, when that is an identity of its own.
+	Sender string
 }
 
 // CreateCode creates a one-time join code. Only its hash is stored.
@@ -34,8 +36,8 @@ func (s *Store) CreateCode(name string, g Grant, ttl time.Duration) (string, err
 	}
 	raw := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
 	code := raw[0:4] + "-" + raw[4:8] + "-" + raw[8:12] + "-" + raw[12:16]
-	_, err := s.db.Exec(`INSERT INTO codes(hash, name, roles, projects, tags, expires) VALUES(?,?,?,?,?,?)`,
-		hashCode(code), name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), ms(s.Now().Add(ttl)))
+	_, err := s.db.Exec(`INSERT INTO codes(hash, name, roles, projects, tags, sender, expires) VALUES(?,?,?,?,?,?,?)`,
+		hashCode(code), name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), g.Sender, ms(s.Now().Add(ttl)))
 	return code, err
 }
 
@@ -52,11 +54,11 @@ func (s *Store) RedeemCode(code, name string) (Grant, error) {
 		return Grant{}, err
 	}
 	defer tx.Rollback()
-	var codeName, roles, projects, tags string
+	var codeName, roles, projects, tags, sender string
 	var expires int64
 	var used bool
-	err = tx.QueryRow(`SELECT name, roles, projects, tags, expires, used FROM codes WHERE hash = ?`, hashCode(code)).
-		Scan(&codeName, &roles, &projects, &tags, &expires, &used)
+	err = tx.QueryRow(`SELECT name, roles, projects, tags, sender, expires, used FROM codes WHERE hash = ?`, hashCode(code)).
+		Scan(&codeName, &roles, &projects, &tags, &sender, &expires, &used)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Grant{}, ErrCodeInvalid
 	}
@@ -73,7 +75,7 @@ func (s *Store) RedeemCode(code, name string) (Grant, error) {
 	if _, err := tx.Exec(`DELETE FROM codes WHERE expires < ?`, ms(s.Now().Add(-24*time.Hour))); err != nil {
 		return Grant{}, err
 	}
-	g := Grant{Roles: splitList[api.Role](roles), Projects: splitList[string](projects), Tags: splitList[string](tags)}
+	g := Grant{Roles: splitList[api.Role](roles), Projects: splitList[string](projects), Tags: splitList[string](tags), Sender: sender}
 	return g, tx.Commit()
 }
 
@@ -90,10 +92,10 @@ func (s *Store) Enroll(name string, g Grant) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO devices(name, roles, projects, fixed_tags, tags, created) VALUES(?,?,?,?,?,?)
+	if _, err := tx.Exec(`INSERT INTO devices(name, roles, projects, fixed_tags, tags, sender, created) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET roles = excluded.roles, projects = excluded.projects,
-		fixed_tags = excluded.fixed_tags, tags = excluded.tags, revoked = 0`,
-		name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), joinList(g.Tags), ms(s.Now())); err != nil {
+		fixed_tags = excluded.fixed_tags, tags = excluded.tags, sender = excluded.sender, revoked = 0`,
+		name, joinList(g.Roles), joinList(g.Projects), joinList(g.Tags), joinList(g.Tags), g.Sender, ms(s.Now())); err != nil {
 		return err
 	}
 	if err := endIdentity(tx, name); err != nil {
@@ -233,34 +235,65 @@ func (s *Store) CertRoles(serial string) ([]api.Role, error) {
 	return splitList[api.Role](roles), err
 }
 
-// Revoke disables a device and all its certificates.
-func (s *Store) Revoke(name string) error {
-	tx, err := s.db.Begin()
+// Identities returns the names of the computer that a device is: its own, and the one it sends jobs with
+// or the one of its agent, when it has two.
+func (s *Store) Identities(name string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT name FROM devices WHERE revoked = 0 AND (name = ?1 OR sender = ?1
+		OR name = (SELECT sender FROM devices WHERE name = ?1 AND revoked = 0)) ORDER BY name != ?1`, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE devices SET revoked = 1 WHERE name = ? AND revoked = 0`, name)
-	if err != nil {
-		return err
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-	if err := endIdentity(tx, name); err != nil {
-		return err
+	if len(names) == 0 || names[0] != name {
+		return nil, ErrNotFound
 	}
-	return tx.Commit()
+	return names, nil
 }
 
-// endIdentity revokes the certificates issued to a name, and the invitation it came in with: that one
-// would hand out another certificate. What the device computed is no longer reused either, since it may
+// Revoke takes a computer out of the network, with all its identities, and returns their names.
+func (s *Store) Revoke(name string) ([]string, error) {
+	names, err := s.Identities(name)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	for _, n := range names {
+		if _, err := tx.Exec(`UPDATE devices SET revoked = 1 WHERE name = ?`, n); err != nil {
+			return nil, err
+		}
+		if err := endIdentity(tx, n); err != nil {
+			return nil, err
+		}
+	}
+	return names, tx.Commit()
+}
+
+// endIdentity revokes the certificates issued to a name, and the codes and the invitation it could get
+// another one with. What the device computed is no longer reused either, since it may
 // have been removed because nobody trusts it any more.
 func endIdentity(tx *sql.Tx, name string) error {
 	if _, err := tx.Exec(`UPDATE certs SET revoked = 1 WHERE device = ?`, name); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE jobs SET spec_key = '' WHERE device = ? AND spec_key != ''`, name); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM codes WHERE name = ? AND used = 0`, name); err != nil {
 		return err
 	}
 	_, err := tx.Exec(`DELETE FROM invitations WHERE device = ? AND state = ?`, name, string(api.InvitationConfirmed))

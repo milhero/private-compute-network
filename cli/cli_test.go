@@ -291,7 +291,11 @@ func TestWaitFallsBackAfterHubLoss(t *testing.T) {
 
 func startAgent(t *testing.T, h *testhub.Hub, name string, fake *runtime.Fake, tags ...string) {
 	t.Helper()
-	id := h.Enroll(t, t.TempDir(), name, h.URL, api.RoleAgent)
+	runAgent(t, h.Enroll(t, t.TempDir(), name, h.URL, api.RoleAgent), fake, tags...)
+}
+
+func runAgent(t *testing.T, id config.Identity, fake *runtime.Fake, tags ...string) {
+	t.Helper()
 	cfg := config.AgentDefaults()
 	cfg.Hub, cfg.Name, cfg.LocalAPI, cfg.Tags = id.Hub, id.Name, "off", tags
 	cfg.Heartbeat = api.Duration(200 * time.Millisecond)

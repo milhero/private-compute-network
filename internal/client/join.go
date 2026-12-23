@@ -142,7 +142,10 @@ func (c *Client) WithdrawInvitation(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, "/v1/invitations/"+url.PathEscape(id), nil, nil)
 }
 
-// RemoveDevice ends a device's certificates.
-func (c *Client) RemoveDevice(ctx context.Context, name string) error {
-	return c.call(ctx, http.MethodDelete, "/v1/devices/"+url.PathEscape(name), nil, nil)
+// RemoveDevice ends a device's certificates, and those of the other identity of the same computer. It
+// returns the names that are gone.
+func (c *Client) RemoveDevice(ctx context.Context, name string) ([]string, error) {
+	var removed api.Removed
+	err := c.call(ctx, http.MethodDelete, "/v1/devices/"+url.PathEscape(name), nil, &removed)
+	return removed.Names, err
 }
