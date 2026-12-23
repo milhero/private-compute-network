@@ -44,7 +44,8 @@ func (n *Network) remember(now time.Time) error {
 					busy[d.id] = d.work
 				}
 			}
-			n.server.Load.Add(m.name, at, m.load(busy, p.r.Float64()).CPUPercent)
+			load := m.load(busy, p.r.Float64())
+			n.server.Load.Add(m.name, at, load.CPUPercent, load.Busiest())
 		}
 	}
 	return nil

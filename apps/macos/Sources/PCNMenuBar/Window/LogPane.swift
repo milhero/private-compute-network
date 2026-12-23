@@ -15,6 +15,7 @@ struct LogPane: View {
     @State private var text = ""
     @State private var note: String?
     @State private var live = false
+    @State private var copied = false
 
     private static let maxBytes = 200_000
 
@@ -31,6 +32,11 @@ struct LogPane: View {
                         .padding(.vertical, 1)
                         .background(accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                Button { copy() } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(ShapeButtonStyle(kind: .quiet))
+                    .disabled(text.isEmpty)
+                    .help(texts[copied ? .logCopied : .logCopy])
+                    .accessibilityLabel(texts[copied ? .logCopied : .logCopy])
                 Button { window.log = nil } label: { Label(texts[.logClose], systemImage: "xmark") }
                     .buttonStyle(ShapeButtonStyle(kind: .quiet))
                     .keyboardShortcut(.cancelAction)
@@ -49,6 +55,17 @@ struct LogPane: View {
         .background(Palette.sidebar)
         .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
         .task { await follow() }
+    }
+
+    /// The part of the log on screen, for a ticket or a coding agent.
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 
     /// Reads the log as a stream in both cases: a running job's log goes on until the job ends,

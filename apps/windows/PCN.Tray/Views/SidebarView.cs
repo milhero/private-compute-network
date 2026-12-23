@@ -1,8 +1,7 @@
-using System.Globalization;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using PCN.Core.Display;
 using PCN.Core.Models;
 using PCN.Core.State;
@@ -12,19 +11,21 @@ namespace PCN.Tray.Views;
 
 /// <summary>
 /// Navigation, the devices with their state and load of the last hour, and the connection to the
-/// hub at the foot. A right click on a device pauses or resumes it.
+/// hub at the foot. A click on a device opens its page, a right click pauses, resumes or wakes it.
 /// </summary>
 internal sealed class SidebarView : Grid
 {
     private readonly ViewContext ctx;
-    private readonly Dictionary<PageKind, (Button Button, FontIcon Icon, TextBlock Label)> nav = [];
+    private readonly Dictionary<PageKind, (FlatButton Button, FontIcon Icon, TextBlock Label)> nav = [];
     private readonly Border badge;
     private readonly TextBlock badgeText;
     private readonly StackPanel devices = new() { Spacing = 2 };
     private readonly Microsoft.UI.Xaml.Shapes.Ellipse footerDot;
     private readonly TextBlock footerText;
+    private readonly Dictionary<string, DeviceRow> rows = [];
     private LoadHistory load = LoadHistory.Empty;
-    private string shownDevices = "";
+    private string shownOrder = "";
+    private string? open;
 
     public SidebarView(ViewContext ctx)
     {
@@ -59,6 +60,7 @@ internal sealed class SidebarView : Grid
         navStack.Children.Add(NavItem(PageKind.Jobs, Glyphs.Jobs, t[TextKeys.Jobs], badge));
         navStack.Children.Add(NavItem(PageKind.History, Glyphs.History, t[TextKeys.NavHistory]));
         navStack.Children.Add(NavItem(PageKind.Projects, Glyphs.Projects, t[TextKeys.NavProjects]));
+        navStack.Children.Add(NavItem(PageKind.Statistics, Glyphs.Statistics, t[TextKeys.NavStatistics]));
         navStack.Children.Add(NavItem(PageKind.Settings, Glyphs.Settings, t[TextKeys.Settings]));
         Children.Add(navStack);
 
@@ -74,7 +76,7 @@ internal sealed class SidebarView : Grid
         Children.Add(footer);
     }
 
-    private Button NavItem(PageKind page, string glyph, string text, UIElement? trailing = null)
+    private FlatButton NavItem(PageKind page, string glyph, string text, UIElement? trailing = null)
     {
         var p = ctx.Palette;
         var icon = Parts.Glyph(glyph, 15, p.SecondaryText);
@@ -87,28 +89,34 @@ internal sealed class SidebarView : Grid
         var button = Parts.RowButton(row, text, p, new Thickness(10, 0, 10, 0));
         button.Height = 34 * Ui.Scale;
         button.Click += (_, _) => ctx.Actions.Navigate(page);
+        // Ctrl+1 to Ctrl+6, in the order of the pages; the tooltip that comes with it says so.
+        button.KeyboardAccelerators.Add(new KeyboardAccelerator
+        {
+            Key = Windows.System.VirtualKey.Number1 + nav.Count,
+            Modifiers = Windows.System.VirtualKeyModifiers.Control,
+        });
         nav[page] = (button, icon, label);
         return button;
     }
 
     /// <summary>Marks the open page: the selection surface and the icon in the accent, no stripe.</summary>
-    public void Select(PageKind page)
+    public void Select(PageKind page, string? device)
     {
+        open = device;
         var p = ctx.Palette;
         foreach (var (kind, (button, icon, label)) in nav)
         {
             var on = kind == page;
-            button.Background = on ? p.Selection : p.Clear;
+            button.Selected = on ? p.Selection : null;
             icon.Foreground = on ? p.Accent : p.SecondaryText;
             label.Foreground = on ? p.Text : p.SecondaryText;
-            AutomationProperties.SetItemStatus(button, on ? "selected" : "");
         }
+        foreach (var (name, row) in rows) row.Button.Selected = name == open ? p.Selection : null;
     }
 
     public void SetLoad(LoadHistory history)
     {
         load = history;
-        shownDevices = "";
         Render(ctx.Model.State, DateTimeOffset.Now);
     }
 
@@ -125,81 +133,107 @@ internal sealed class SidebarView : Grid
         footerText.Text = connected ? t[TextKeys.FooterConnected] : t.HeaderTitle(state);
         ToolTipService.SetToolTip(footerText, state.ThisDevice?.Hub);
 
-        // An offline device says since when; that text moves on once a minute.
-        var key = string.Join("|", model.Devices.Select(d => $"{d.Device.Name}{d.State}{d.Load:0}{d.Device.Color}{d.Device.Paused}{d.Device.BlockedReason?.Code}"
-            + (d.Device.Online ? "" : (now.ToUnixTimeSeconds() / 60).ToString(CultureInfo.InvariantCulture)))) + connected;
-        if (key == shownDevices) return;
-        shownDevices = key;
-        devices.Children.Clear();
-        foreach (var device in model.Devices) devices.Children.Add(DeviceRow(device, state, now));
-        // Without the hub there is no list; say so rather than leave an empty space,
-        // and name what is missing: the hub, or the agent in front of it.
-        if (model.Devices.Count == 0 && !connected && state.Connection != ConnectionState.Starting)
+        // The rows stay and are filled anew: replacing them with every change of the load would drop
+        // the highlight and the tooltip under the pointer several times a minute.
+        var order = string.Join("|", model.Devices.Select(d => d.Device.Name));
+        var note = model.Devices.Count > 0 || connected || state.Connection == ConnectionState.Starting ? null
+            // Without the hub there is no list; say so rather than leave an empty space,
+            // and name what is missing: the hub, or the agent in front of it.
+            : t[state.Connection == ConnectionState.Connected ? TextKeys.DevicesWithoutHub : TextKeys.DevicesWithoutAgent];
+        if (order + note != shownOrder)
         {
-            var missing = state.Connection == ConnectionState.Connected ? TextKeys.DevicesWithoutHub : TextKeys.DevicesWithoutAgent;
-            var note = Parts.Wrapping(t[missing], 12, p.TertiaryText);
-            note.Margin = new Thickness(10, 2, 10, 0);
-            devices.Children.Add(note);
+            shownOrder = order + note;
+            devices.Children.Clear();
+            foreach (var gone in rows.Keys.Except(model.Devices.Select(d => d.Device.Name)).ToList()) rows.Remove(gone);
+            foreach (var device in model.Devices)
+            {
+                if (!rows.TryGetValue(device.Device.Name, out var row))
+                {
+                    rows[device.Device.Name] = row = new DeviceRow(ctx, device.Device.Name);
+                    row.Button.Selected = device.Device.Name == open ? p.Selection : null;
+                }
+                devices.Children.Add(row.Button);
+            }
+            if (note is not null)
+            {
+                var line = Parts.Wrapping(note, 12, p.TertiaryText);
+                line.Margin = new Thickness(10, 2, 10, 0);
+                devices.Children.Add(line);
+            }
         }
+        foreach (var device in model.Devices) rows[device.Device.Name].Show(device, state, now);
     }
 
-    private Button DeviceRow(SidebarDevice d, NetworkState state, DateTimeOffset now)
+    /// <summary>A device: its state, name and load, what it does and its load over the last hour.</summary>
+    private sealed class DeviceRow
     {
-        var p = ctx.Palette;
-        var t = ctx.Texts;
-        var color = p.Device(d.Device.Color, d.Device.Name);
-        var grid = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
-        grid.ColumnSpacing = 8;
-        grid.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-        grid.RowSpacing = 2;
-        grid.Children.Add(Parts.Dot(p.For(d.State)).At(0));
-        grid.Children.Add(Parts.Mono(d.Device.Name, 12.5, p.Text, FontWeights.Medium).At(1));
-        if (d.Load is { } percent) grid.Children.Add(Parts.Text(t.Percent(percent), 12, brush: p.SecondaryText).At(2));
+        private readonly ViewContext ctx;
+        private readonly Grid grid = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
+        private readonly Microsoft.UI.Xaml.Shapes.Ellipse dot;
+        private readonly TextBlock load, status;
+        private Sparkline? sparkline;
+        private IReadOnlyList<double?> curve = [];
+        private (string?, bool, bool, bool, bool)? menuFor;
 
-        var status = d.State == DeviceShow.NotSetUp ? t[TextKeys.DeviceNotSetUp] : t.DeviceStatus(d.Device, state, now);
-        var statusText = Parts.Text(status, 12, brush: p.TertiaryText).At(1, 1);
-        ToolTipService.SetToolTip(statusText, status);
-        grid.Children.Add(statusText);
-        if (d.State != DeviceShow.NotSetUp) grid.Children.Add(new Sparkline(d.Curve, color, 56, 16) { VerticalAlignment = VerticalAlignment.Center }.At(2, 1));
+        public DeviceRow(ViewContext ctx, string name)
+        {
+            this.ctx = ctx;
+            var p = ctx.Palette;
+            grid.ColumnSpacing = 8;
+            grid.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+            grid.RowSpacing = 2;
+            dot = Parts.Dot(p.Paused);
+            load = Parts.Text("", 12, brush: p.SecondaryText).At(2);
+            status = Parts.Text("", 12, brush: p.TertiaryText).At(1, 1);
+            grid.Children.Add(dot);
+            grid.Children.Add(Parts.Mono(name, 12.5, p.Text, FontWeights.Medium).At(1));
+            grid.Children.Add(load);
+            grid.Children.Add(status);
+            Button = Parts.RowButton(grid, name, p, new Thickness(10, 7, 10, 7));
+            Button.Click += (_, _) => ctx.Actions.ShowDevice(name);
+        }
 
-        var button = Parts.RowButton(grid, d.Device.Name, p, new Thickness(10, 7, 10, 7));
-        if (d.State == DeviceShow.NotSetUp) button.Opacity = 0.55;
-        if (d.State != DeviceShow.NotSetUp && (d.Device.RunsJobs || d.Device.Wakeable)) button.ContextFlyout = DeviceMenu(d.Device);
-        return button;
-    }
+        public FlatButton Button { get; }
 
-    /// <summary>Pause or resume, and for a sleeping device that can be woken, Wake up.</summary>
-    private MenuFlyout DeviceMenu(Device device)
-    {
-        var t = ctx.Texts;
-        var menu = new MenuFlyout();
-        if (!device.Online && device.Wakeable)
+        public void Show(SidebarDevice d, NetworkState state, DateTimeOffset now)
         {
-            var wake = new MenuFlyoutItem { Text = t[TextKeys.WakeDevice], Icon = new FontIcon { Glyph = Glyphs.Refresh } };
-            wake.Click += (_, _) => ctx.Actions.Wake(device.Name);
-            menu.Items.Add(wake);
-            if (!device.RunsJobs) return menu;
-            menu.Items.Add(new MenuFlyoutSeparator());
+            var p = ctx.Palette;
+            var t = ctx.Texts;
+            var known = d.State != DeviceShow.NotSetUp;
+            dot.Fill = p.For(d.State);
+            load.Text = d.Load is null ? "" : t.LoadLabel(d.Device.Load);
+            Tip(load, d.Load is null ? null : t.LoadDetail(d.Device.Load));
+            var what = known ? t.DeviceStatus(d.Device, state, now) : t[TextKeys.DeviceNotSetUp];
+            status.Text = Texts.Brief(what);
+            Tip(status, what);
+            grid.Opacity = known ? 1 : 0.55;
+            // A device that never reported has nothing to show on a page of its own.
+            Button.IsEnabled = known;
+
+            var points = known ? d.Curve : [];
+            if (!points.SequenceEqual(curve) || (sparkline is not null && !Equals(sparkline.Tag, d.Device.Color)))
+            {
+                curve = points;
+                if (sparkline is not null) grid.Children.Remove(sparkline);
+                sparkline = null;
+                // Without a curve, as for a device that has been off for an hour, the line gets its room.
+                var drawn = points.Any(point => point is not null);
+                Grid.SetColumnSpan(status, drawn ? 1 : 2);
+                if (drawn) sparkline = new Sparkline(points, p.Device(d.Device.Color, d.Device.Name), 56, 16) { VerticalAlignment = VerticalAlignment.Center, Tag = d.Device.Color }.At(2, 1);
+                if (drawn) grid.Children.Add(sparkline);
+            }
+
+            // An open menu stays as it is; it is made again only when it would offer something else.
+            var offers = (d.Device.Name, known, d.Device.RunsJobs, d.Device.Paused.IsPaused(), !d.Device.Online && d.Device.Wakeable);
+            if (offers == menuFor) return;
+            menuFor = offers;
+            Button.ContextFlyout = known && (d.Device.RunsJobs || d.Device.Wakeable) ? DeviceMenu.Create(ctx, d.Device) : null;
         }
-        if (!device.RunsJobs) return menu;
-        if (device.Paused.IsPaused())
+
+        private static void Tip(TextBlock text, string? tip)
         {
-            var resume = new MenuFlyoutItem { Text = t[TextKeys.ResumeDevice], Icon = new FontIcon { Glyph = Glyphs.Play } };
-            resume.Click += (_, _) => ctx.Actions.PauseDevice(device.Name, PauseMode.Off);
-            menu.Items.Add(resume);
+            if (ToolTipService.GetToolTip(text) as string != tip) ToolTipService.SetToolTip(text, tip);
         }
-        else
-        {
-            var pause = new MenuFlyoutSubItem { Text = t[TextKeys.PauseDevice], Icon = new FontIcon { Glyph = Glyphs.Pause } };
-            var now = new MenuFlyoutItem { Text = t[TextKeys.PauseNow] };
-            now.Click += (_, _) => ctx.Actions.PauseDevice(device.Name, PauseMode.Now);
-            var after = new MenuFlyoutItem { Text = t[TextKeys.PauseAfterJob] };
-            after.Click += (_, _) => ctx.Actions.PauseDevice(device.Name, PauseMode.AfterJob);
-            pause.Items.Add(now);
-            pause.Items.Add(after);
-            menu.Items.Add(pause);
-        }
-        return menu;
     }
 }

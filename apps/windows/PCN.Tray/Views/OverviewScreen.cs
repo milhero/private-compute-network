@@ -14,9 +14,7 @@ namespace PCN.Tray.Views;
 internal sealed class OverviewScreen : Screen
 {
     private readonly Segmented period;
-    private readonly Grid figures = new() { ColumnSpacing = Ui.Gap, RowSpacing = Ui.Gap };
-    private List<FrameworkElement> figureCards = [];
-    private int figureColumns;
+    private readonly FigureCards figures;
     private readonly StackPanel running = new() { Spacing = 10 };
     private readonly StackPanel chart = new() { Spacing = 14 };
     private readonly StackPanel timeline = new() { Spacing = 14 };
@@ -35,6 +33,7 @@ internal sealed class OverviewScreen : Screen
         period = new Segmented(P, T[TextKeys.NavOverview], T[TextKeys.PeriodToday], T[TextKeys.PeriodWeek], T[TextKeys.PeriodMonth]);
         period.SelectionChanged += (_, _) => Reload();
         AddToHeader(period);
+        figures = new FigureCards(P);
 
         var middle = Parts.Columns(Parts.Stars(1.1), Parts.Star);
         middle.ColumnSpacing = Ui.Gap;
@@ -46,8 +45,7 @@ internal sealed class OverviewScreen : Screen
         bottom.Children.Add(Parts.Card(P, timeline).At(0));
         bottom.Children.Add(Parts.Card(P, recent).At(1));
 
-        Scroller.Content = Parts.Stack(Ui.Gap, Orientation.Vertical, figures, middle, bottom);
-        figures.SizeChanged += (_, e) => ArrangeFigures(e.NewSize.Width);
+        Body = Parts.Stack(Ui.Gap, Orientation.Vertical, figures, middle, bottom);
     }
 
     private Period Period => (Period)period.Selected;
@@ -125,61 +123,29 @@ internal sealed class OverviewScreen : Screen
 
     private void RenderFigures(OverviewModel model)
     {
-        figures.Children.Clear();
-        figures.ColumnDefinitions.Clear();
-        figures.RowDefinitions.Clear();
-        figureCards = [];
         if (failure is { } message)
         {
-            figures.Children.Add(Failure(message));
+            figures.ShowInstead(Failure(message));
             return;
         }
-        var cards = new List<FrameworkElement>();
+        var cards = new List<Figure>();
         var jobsTitle = Period switch { Period.Today => TextKeys.KpiJobsToday, Period.Week => TextKeys.KpiJobsWeek, _ => TextKeys.KpiJobsMonth };
-        cards.Add(Figure(T[jobsTitle], model.Jobs.Count.ToString(T.Culture), T.Delta(model.Jobs.Delta, Period)));
+        cards.Add(new Figure(T[jobsTitle], model.Jobs.Count.ToString(T.Culture), T.Delta(model.Jobs.Delta, Period)));
         var idle = T[model.Jobs.Count > 0 ? TextKeys.KpiNoneFinished : TextKeys.KpiNoJobs];
         cards.Add(model.Compute.Total > TimeSpan.Zero
-            ? Figure(T[TextKeys.KpiComputed], T.Length(model.Compute.Total),
+            ? new Figure(T[TextKeys.KpiComputed], T.Length(model.Compute.Total),
                 string.Join(" · ", model.Compute.PerDevice.Select(d => d.Device + " " + T.Length(d.Time))))
-            : Figure(T[TextKeys.KpiComputed], "–", idle));
+            : new Figure(T[TextKeys.KpiComputed], "–", idle));
         var success = model.Success;
-        cards.Add(Figure(T[TextKeys.KpiSucceeded],
+        cards.Add(new Figure(T[TextKeys.KpiSucceeded],
             success.Counted == 0 ? "–" : string.Format(T.Culture, T[TextKeys.KpiSucceededOf], success.Succeeded, success.Counted),
             success.Counted == 0 ? idle
                 : success.Failed == 0 ? T[TextKeys.KpiNoneFailed]
                 : string.Format(T.Culture, T[TextKeys.KpiFailed], success.Failed),
             success.Failed > 0 ? P.Failure : null));
         if (model.Saved is { } saved)
-            cards.Add(Figure(T[TextKeys.KpiFaster], T.Length(saved.Time), T[TextKeys.KpiFasterDetail]));
-        figureCards = cards;
-        figureColumns = 0;
-        ArrangeFigures(figures.ActualWidth);
-    }
-
-    /// <summary>The figures side by side; in two rows when the window is too narrow for their values.</summary>
-    private void ArrangeFigures(double width)
-    {
-        if (figureCards.Count == 0) return;
-        var columns = width > 0 && (width - (figureCards.Count - 1) * Ui.Gap) / figureCards.Count < 200 * Ui.Scale
-            ? (figureCards.Count + 1) / 2
-            : figureCards.Count;
-        if (columns == figureColumns) return;
-        figureColumns = columns;
-        figures.Children.Clear();
-        figures.ColumnDefinitions.Clear();
-        figures.RowDefinitions.Clear();
-        for (var c = 0; c < columns; c++) figures.ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
-        for (var r = 0; r < (figureCards.Count + columns - 1) / columns; r++) figures.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-        for (var i = 0; i < figureCards.Count; i++) figures.Children.Add(figureCards[i].At(i % columns, i / columns));
-    }
-
-    private Border Figure(string title, string value, string detail, Microsoft.UI.Xaml.Media.Brush? detailBrush = null)
-    {
-        var stack = Parts.Stack(4, Orientation.Vertical,
-            Parts.Text(title, 13, brush: P.SecondaryText),
-            Parts.Text(value, 26, FontWeights.SemiBold, P.Text),
-            Parts.Text(detail, 12.5, brush: detailBrush ?? P.TertiaryText));
-        return Parts.Card(P, stack);
+            cards.Add(new Figure(T[TextKeys.KpiFaster], T.Length(saved.Time), T[TextKeys.KpiFasterDetail]));
+        figures.Show(cards);
     }
 
     private void RenderRunning(OverviewModel model, DateTimeOffset now)
@@ -291,27 +257,6 @@ internal sealed class OverviewScreen : Screen
         return Parts.Stack(8, Orientation.Vertical, device, name, progress, detail, more, buttons);
     }
 
-    /// <summary>A job in one line: dot, name, detail, and on the right a short note.</summary>
-    private Button CompactRow(Job job, Microsoft.UI.Xaml.Media.Brush dot, string detail, string trailing) =>
-        CompactRow(job, dot, detail, trailing, out _);
-
-    private Button CompactRow(Job job, Microsoft.UI.Xaml.Media.Brush dot, string detail, string trailing, out TextBlock note)
-    {
-        var row = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
-        row.ColumnSpacing = 10;
-        row.Children.Add(Parts.Dot(dot).At(0));
-        row.Children.Add(new NameLine(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text),
-            detail.Length > 0 ? Parts.Text(detail, 12.5, brush: P.SecondaryText) : null, 10).At(1));
-        note = Parts.Text(trailing, 12, brush: P.TertiaryText).At(2);
-        note.MaxWidth = 220;
-        ToolTipService.SetToolTip(note, trailing.Length > 0 ? trailing : null);
-        row.Children.Add(note);
-        var button = Parts.RowButton(row, Texts.JobName(job), P, new Thickness(6, 5, 6, 5));
-        button.Margin = new Thickness(-6, 0, -6, 0);
-        button.Click += (_, _) => Ctx.Actions.ShowLog(job);
-        return button;
-    }
-
     private void RenderChart(OverviewModel model)
     {
         chart.Children.Clear();
@@ -328,7 +273,7 @@ internal sealed class OverviewScreen : Screen
             return;
         }
         header.Children.Add(StackedBars.Legend(model.Chart, P).At(1));
-        chart.Children.Add(new StackedBars(model.Chart, P, T, month: Period == Period.Month));
+        chart.Children.Add(new StackedBars(model.Chart, P, T, Period switch { Period.Today => BarUnit.Hour, Period.Week => BarUnit.Weekday, _ => BarUnit.Day }));
     }
 
     private void RenderTimeline(IReadOnlyList<Job> jobs, NetworkState state, DateTimeOffset now)

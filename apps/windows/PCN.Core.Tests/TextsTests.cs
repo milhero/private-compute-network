@@ -51,8 +51,8 @@ public partial class TextsTests
             // Every numbered string must survive formatting with enough arguments; reason texts
             // use named placeholders and are filled by Texts.Reason.
             if (key.StartsWith("Code_", StringComparison.Ordinal)) continue;
-            _ = string.Format(CultureInfo.InvariantCulture, english, "a", "b", "c");
-            _ = string.Format(CultureInfo.InvariantCulture, de[key], "a", "b", "c");
+            _ = string.Format(CultureInfo.InvariantCulture, english, "a", "b", "c", "d");
+            _ = string.Format(CultureInfo.InvariantCulture, de[key], "a", "b", "c", "d");
         }
     }
 
@@ -167,8 +167,8 @@ public partial class TextsTests
         Assert.Equal("Paused", En.DeviceStatus(Fixture.Device("macbook-pro") with { Paused = PauseMode.Now }, state, Now));
         Assert.Equal("GPU busy (85%)", En.DeviceStatus(Fixture.Device("macbook-pro") with { Blocked = "GPU busy (85 %)" }, state, Now));
 
-        Assert.Equal("CPU 88%", En.CpuLabel(Fixture.Device("desktop-pc")));
-        Assert.Equal("CPU 88 %", De.CpuLabel(Fixture.Device("desktop-pc")));
+        Assert.Equal("CPU 88%", En.LoadLabel(Fixture.Device("desktop-pc").Load));
+        Assert.Equal("CPU 88 %", De.LoadLabel(Fixture.Device("desktop-pc").Load));
     }
 
     [Theory]

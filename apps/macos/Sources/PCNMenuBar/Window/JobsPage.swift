@@ -13,8 +13,9 @@ struct JobsScreen: View {
             let groups = JobsPage.build(jobs: model.jobs, devices: model.devices)
             VStack(alignment: .leading, spacing: Ui.gap) {
                 if groups.isEmpty {
-                    // "Nothing running" only when the hub could say so; otherwise why nothing is known.
-                    Wrapping(known ? texts[.nothingRunning] : unknown, size: 13)
+                    TimelineView(.periodic(from: .now, by: 30)) { EmptyState(now: $0.date) }
+                        // In the middle of the page, a little above it, where the eye looks for the middle.
+                        .containerRelativeFrame(.vertical) { height, _ in max(0, height - Ui.pagePadding - 72) }
                 }
                 ForEach(groups) { group in
                     GroupCard(group: group)
@@ -23,13 +24,6 @@ struct JobsScreen: View {
         }
     }
 
-    private var known: Bool { model.connection == .connected && model.hubReachable }
-
-    private var unknown: String {
-        texts.headerTitle(connection: model.connection, state: model.menuBarState) + Texts.separator
-            + texts.headerSubtitle(connection: model.connection, state: model.menuBarState,
-                                   thisMac: model.thisMac, lastHubUpdate: model.lastHubUpdate)
-    }
 }
 
 /// The jobs of one device, or the ones that wait for a device.

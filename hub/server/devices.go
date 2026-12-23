@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -70,7 +71,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	s.Load.Add(id.Name, s.Store.Now(), hb.Load.CPUPercent)
+	s.Load.Add(id.Name, s.Store.Now(), hb.Load.CPUPercent, hb.Load.Busiest())
 	resp := api.HeartbeatResponse{}
 	active, err := s.Store.Jobs(store.JobFilter{Device: id.Name, States: []api.JobState{api.JobRunning}})
 	if err != nil {
@@ -200,7 +201,7 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) {
 }
 
 // measurements returns what a device measured over the last hours, and what the hub learned from it.
-// Up to two days come by the minute, more by the hour.
+// Up to two days come by the minute, more by the hour; values names the ones wanted in the points.
 func (s *Server) measurements(w http.ResponseWriter, r *http.Request) {
 	name, hours := r.PathValue("name"), 24
 	if v := r.URL.Query().Get("hours"); v != "" {
@@ -227,6 +228,12 @@ func (s *Server) measurements(w http.ResponseWriter, r *http.Request) {
 	if out.Points, err = s.Store.Measurements(name, span, s.Store.Now().Add(-time.Duration(hours)*time.Hour)); err != nil {
 		s.storeError(w, err)
 		return
+	}
+	if v := r.URL.Query().Get("values"); v != "" {
+		wanted := strings.Split(v, ",")
+		for _, p := range out.Points {
+			maps.DeleteFunc(p.Values, func(name string, _ api.Measure) bool { return !slices.Contains(wanted, name) })
+		}
 	}
 	if out.Slowdown, out.Influences, out.Runs, err = s.Sched.Learned(name); err != nil {
 		s.storeError(w, err)

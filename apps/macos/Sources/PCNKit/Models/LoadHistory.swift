@@ -1,6 +1,6 @@
 import Foundation
 
-/// The CPU load of every device over the last minutes, one point per minute. Mirrors `api.LoadHistory`.
+/// The load of every device over the last minutes, one point per minute. Mirrors `api.LoadHistory`.
 public struct LoadHistory: Sendable, Hashable {
     public static let empty = LoadHistory()
 
@@ -15,22 +15,23 @@ public struct LoadHistory: Sendable, Hashable {
 
 public struct LoadPoint: Sendable, Hashable, Decodable {
     public var at: Date
-    public var cpuPercent: Double
+    /// Of the busiest part, processor or graphics; of the processor alone from older hubs.
+    public var percent: Double
 
-    public init(at: Date, cpuPercent: Double) {
+    public init(at: Date, percent: Double) {
         self.at = at
-        self.cpuPercent = cpuPercent
+        self.percent = percent
     }
 
     private enum Keys: String, CodingKey {
         case at
-        case cpuPercent = "cpu_percent"
+        case cpuPercent = "cpu_percent", busiestPercent = "busiest_percent"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         at = try c.decode(Date.self, forKey: .at)
-        cpuPercent = c.value(.cpuPercent, or: 0)
+        percent = c.optional(.busiestPercent) ?? c.value(.cpuPercent, or: 0)
     }
 }
 

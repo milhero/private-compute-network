@@ -64,8 +64,8 @@ internal sealed class SettingsScreen : Screen
         line.VerticalAlignment = VerticalAlignment.Bottom;
         strip.Children.Add(bar);
         HeaderRow.Children.Add(strip);
-        Scroller.Padding = new Thickness(Ui.PagePadding, 20, Ui.PagePadding, Ui.PagePadding);
-        Scroller.Content = body;
+        BodyTop = 20;
+        Body = body;
         // All groups as wide as the page allows, up to a readable width, flush left.
         Scroller.SizeChanged += (_, e) => body.Width = strip.Width = Math.Max(0, Math.Min(body.MaxWidth, e.NewSize.Width - 2 * Ui.PagePadding));
         Select(tab);
@@ -214,18 +214,16 @@ internal sealed class SettingsScreen : Screen
     {
         var chosen = name == P.AccentName;
         var fill = P.AccentOf(name);
-        var button = new Button
+        var button = new FlatButton(fill, fill, fill, P.Text, hoverOpacity: 0.88)
         {
             Width = 26,
             Height = 26,
             Padding = new Thickness(0),
             CornerRadius = new CornerRadius(13),
-            Background = fill,
             BorderBrush = chosen ? P.Text : P.Line,
             BorderThickness = new Thickness(chosen ? 2 : 1),
             Content = chosen ? Parts.Glyph(Glyphs.Check, 11, Luminance(fill) > 0.6 ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White)) : null,
         };
-        Parts.Paint(button, fill, fill, fill, P.Text, hoverOpacity: true);
         ToolTipService.SetToolTip(button, T.ColorName(name));
         AutomationProperties.SetName(button, T.ColorName(name));
         if (chosen) AutomationProperties.SetItemStatus(button, "selected");
@@ -494,7 +492,7 @@ internal sealed class SettingsScreen : Screen
             {
                 table.Children.Add(Parts.Hairline(P));
                 var seen = d.Online ? T[TextKeys.Online] : d.LastSeen is { } last ? T.Ago(last, now) : "–";
-                table.Children.Add(DeviceLine(d.Name, string.Join(", ", d.Roles), d.Version ?? "–", seen, P.Device(d.Color, d.Name)));
+                table.Children.Add(DeviceLine(d.Name, string.Join(", ", d.Roles), d.Version is { } version ? Texts.Version(version) : "–", seen, P.Device(d.Color, d.Name)));
             }
             yield return rows.Group(T[TextKeys.Devices], table);
         }
@@ -636,8 +634,8 @@ internal sealed class SettingsScreen : Screen
     private IEnumerable<FrameworkElement> About(NetworkState state)
     {
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "–";
-        // A build adds "+<commit>"; the version alone is enough here.
-        version = version.Split('+')[0];
+        // The build adds "+<commit>" of its own.
+        version = Texts.Version(version.Split('+')[0]);
         var folder = Path.GetDirectoryName(SettingsStore.DefaultPath())!;
         var open = Parts.Button(T[TextKeys.OpenFolder], P, glyph: Glyphs.Folder);
         open.Click += (_, _) =>
@@ -656,7 +654,7 @@ internal sealed class SettingsScreen : Screen
         var help = new HyperlinkButton { Content = T[TextKeys.HelpDetail], NavigateUri = new Uri(AppLinks.Help), Foreground = P.Accent };
         yield return rows.Group(null,
             rows.Row(T[TextKeys.AppVersion], null, Parts.Mono(version, 13, P.SecondaryText)),
-            rows.Row(T[TextKeys.AgentVersionLabel], null, Parts.Mono(state.ThisDevice?.AgentVersion ?? T[TextKeys.Unknown], 13, P.SecondaryText)),
+            rows.Row(T[TextKeys.AgentVersionLabel], null, Parts.Mono(state.ThisDevice?.AgentVersion is { } agent ? Texts.Version(agent) : T[TextKeys.Unknown], 13, P.SecondaryText)),
             rows.Row(T[TextKeys.Logs], null, open),
             rows.Row(T[TextKeys.Help], null, help));
     }

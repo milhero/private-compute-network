@@ -9,8 +9,9 @@ history and your projects; a settings window; and a compact view in the menu bar
 
 - **Window** (from "Open window" in the menu bar, or by opening the app again in
   Finder, Spotlight or the Dock):
-  - **Sidebar**: the pages, every device with its state and load curve (click one
-    to pause, resume or wake it), and the connection to the hub.
+  - **Sidebar**: the pages, every device with its state, the load of its busiest
+    part (CPU or GPU) and its curve; a click opens the device, a right click pauses,
+    resumes or wakes it, and the connection to the hub.
   - **Overview**: running and next jobs, the week's figures with time saved, a
     chart of computing time, a timeline of the last hours and the latest results.
   - **Jobs**: what runs, what waits and why, with estimates per device. Each job
@@ -18,9 +19,17 @@ history and your projects; a settings window; and a compact view in the menu bar
     first, shows what a running job uses and how long it would take on each
     device; for a finished job it is above the log.
   - **History**: finished jobs with filters for time, project, device and outcome,
-    loaded page by page, each with its log.
+    in numbered pages, each with its log, which a button copies.
   - **Projects**: per project the runs, the share that passed, run times per
     device and the time saved.
+  - **Statistics**: how much the devices were used today, in the last 3, 7 or 30
+    days or ever: jobs, compute time, the share that passed and the time saved,
+    over time, per device (unused ones too) and per project. A click on a device
+    or project shows its runs in the history.
+  - **Device**: one device: its load, memory and temperatures now and over the last
+    hour, day or week, what the hub found to slow jobs on it, what jobs may use, and
+    its last jobs; with buttons to pause, resume or wake it.
+  - ⌘1 to ⌘5 open the pages, ⌘R loads the open one again.
 - **Settings window** (⌘, or "Settings…" in the menu bar), with the usual tabs:
   - **General**: language, formats, open at login, menu bar icon, Dock icon.
   - **Appearance**: light, dark or as macOS; accent color; text size; device
@@ -37,7 +46,7 @@ history and your projects; a settings window; and a compact view in the menu bar
   - **About**: versions, the agent's log, the documentation.
 - **Menu bar**: a monochrome icon with this Mac's state (idle, computing, paused,
   not taking jobs, hub unreachable, agent not running) and a compact view: the
-  devices, running and waiting jobs, pause and wake, Open window, Settings, Quit.
+  devices with their busiest part (CPU or GPU), running and waiting jobs, pause and wake, Open window, Settings, Quit.
 - **Menu bar icon or Dock icon**: both are settings, and at least one stays on.
   Turning off the last one turns the other on. Without a menu bar icon the
   window opens at launch.
@@ -86,7 +95,7 @@ It reads these settings from the environment:
 |---|---|
 | `BUNDLE_ID` | `local.pcn.menubar` |
 | `APP_NAME` | `Private Compute Network` |
-| `VERSION` | `0.2.0` |
+| `VERSION` | the last version tag and the commits since |
 | `OUT` | `apps/macos/build.noindex` |
 | `PROGRAMS` | none: a folder with `pcn`, `pcn-hub`, `pcn-agent` and `THIRD_PARTY_LICENSES` that go into the app |
 | `SIGN_IDENTITY` | `-`, ad hoc: a "Developer ID Application" certificate for other people's Macs |
@@ -155,7 +164,7 @@ open "build.noindex/Private Compute Network.app" --args --mock-scenario=hub-down
 ```
 
 Two more arguments help to look at one place without clicking, with the mock
-only: `--page=overview`, `jobs`, `history` or `projects` opens the window on that
+only: `--page=overview`, `jobs`, `history`, `projects`, `statistics` or `device` opens the window on that
 page (`--page=jobs+log` or `history+log` with a log beside it), and
 `--settings=general`, `appearance`, `thisMac`, `notifications`, `network` or
 `about` opens the settings window on that tab. Settings can be given as

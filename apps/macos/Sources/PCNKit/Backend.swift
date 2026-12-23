@@ -25,6 +25,8 @@ public protocol Backend: Sendable {
     func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats
     /// The CPU load of every device over the last minutes.
     func load(minutes: Int) async throws -> LoadHistory
+    /// What a device measured over the last hours; `values` names what the points hold.
+    func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements
     /// A job's log from a byte offset to its current end.
     func log(job: String, offset: Int64) async throws -> LogChunk
     /// A job's log from a byte offset, followed until the job ends or the stream is cancelled.
@@ -59,6 +61,7 @@ extension Backend {
         throw BackendError.unavailable
     }
     public func load(minutes: Int) async throws -> LoadHistory { throw BackendError.unavailable }
+    public func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements { throw BackendError.unavailable }
     public func log(job: String, offset: Int64) async throws -> LogChunk { throw BackendError.unavailable }
     public func followLog(job: String, offset: Int64) -> AsyncThrowingStream<String, any Error> {
         AsyncThrowingStream { $0.finish(throwing: BackendError.unavailable) }

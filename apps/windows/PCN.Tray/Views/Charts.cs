@@ -14,7 +14,7 @@ internal sealed class StackedBars : Grid
 {
     private const double ChartHeight = 132;
 
-    public StackedBars(ComputeChart chart, Palette palette, Texts texts, bool month)
+    public StackedBars(ComputeChart chart, Palette palette, Texts texts, BarUnit unit)
     {
         RowDefinitions.Add(new RowDefinition { Height = Parts.Px(ChartHeight) });
         RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
@@ -28,6 +28,7 @@ internal sealed class StackedBars : Grid
             none.HorizontalAlignment = HorizontalAlignment.Center;
             Children.Add(none.Span(Math.Max(1, chart.Bars.Count)));
         }
+        var many = chart.Bars.Count > 24;
         for (var i = 0; i < chart.Bars.Count; i++)
         {
             ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
@@ -36,8 +37,8 @@ internal sealed class StackedBars : Grid
             {
                 VerticalAlignment = VerticalAlignment.Bottom,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                MaxWidth = month ? 14 : 28,
-                Margin = new Thickness(month ? 1.5 : 4, 0, month ? 1.5 : 4, 1),
+                MaxWidth = many ? 14 : 28,
+                Margin = new Thickness(many ? 1.5 : 4, 0, many ? 1.5 : 4, 1),
             }.At(i);
             var segments = bar.Segments.Reverse().ToList();
             for (var s = 0; s < segments.Count; s++)
@@ -52,16 +53,21 @@ internal sealed class StackedBars : Grid
             }
             if (bar.Segments.Count > 0)
             {
-                var tip = texts.BarLabel(bar.Start, chart.Bucket, month) + ": " +
+                var tip = texts.BarSpan(bar.Start, unit) + ": " +
                     string.Join(" · ", bar.Segments.Select(seg => seg.Device + " " + texts.Length(seg.Time)));
                 ToolTipService.SetToolTip(stack, tip);
             }
             Children.Add(stack);
 
-            var text = texts.BarLabel(bar.Start, chart.Bucket, month);
-            // A month has too many bars to label each: the 1st and every 5th day.
-            var show = chart.Bucket == StatsBucket.Hour ? i % 3 == 0
-                : !month || (int.TryParse(text, out var day) && (day == 1 || day % 5 == 0));
+            var text = texts.BarLabel(bar.Start, unit);
+            // Many bars leave no room to label each: the 1st and every 5th day; a day every third hour.
+            var show = unit switch
+            {
+                BarUnit.Hour => i % 3 == 0,
+                BarUnit.Day => chart.Bars.Count <= 10 || (int.TryParse(text, out var day) && (day == 1 || day % 5 == 0)),
+                BarUnit.Week or BarUnit.Month => i % ((chart.Bars.Count - 1) / 12 + 1) == 0,
+                _ => true,
+            };
             var label = Parts.Text(show ? text : "", 11.5,
                 brush: bar.IsCurrent ? palette.Text : palette.TertiaryText).At(i, 1);
             label.HorizontalAlignment = HorizontalAlignment.Center;
@@ -115,6 +121,126 @@ internal sealed class Sparkline : Canvas
         // A single reading has no line to draw; show it as a short dash.
         foreach (var single in Children.OfType<Polyline>().Where(l => l.Points.Count == 1).ToList())
             single.Points.Add(new Point(single.Points[0].X + 1.5, single.Points[0].Y));
+    }
+}
+
+/// <summary>
+/// Values of a device over time as lines; gaps where nothing was measured stay empty. The values
+/// under the pointer are told to the card, which has the room for them.
+/// </summary>
+internal sealed class CurvesChart : Grid
+{
+    private const double PlotHeight = 132;
+    private readonly DeviceCurves curves;
+    private readonly IReadOnlyList<Curve> lines;
+    private readonly IReadOnlyList<double> marks;
+    private readonly double low, high;
+    private readonly Palette palette;
+    private readonly Texts texts;
+    private readonly Canvas plot = new() { Height = PlotHeight };
+    private readonly Canvas ticks = new() { Height = 16 };
+    private readonly Rectangle pointer = new() { Width = 1, Height = PlotHeight, Visibility = Visibility.Collapsed };
+
+    public CurvesChart(DeviceCurves curves, IReadOnlyList<Curve> lines, double low, IReadOnlyList<double> marks, Palette palette, Texts texts, string unit, Action<string?> tell)
+    {
+        (this.curves, this.lines, this.low, this.marks, this.palette, this.texts) = (curves, lines, low, marks, palette, texts);
+        high = marks[^1];
+        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Auto });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        ColumnSpacing = 10;
+        RowSpacing = 6;
+        var labels = new Grid { Height = PlotHeight };
+        foreach (var mark in marks)
+        {
+            var label = Parts.Text(texts.SensorValue(unit, mark), 11, brush: palette.TertiaryText);
+            label.HorizontalAlignment = HorizontalAlignment.Right;
+            label.VerticalAlignment = VerticalAlignment.Top;
+            // Centred on its line.
+            label.Margin = new Thickness(0, Y(mark) - 8 * Ui.Scale, 0, -20);
+            labels.Children.Add(label);
+        }
+        Children.Add(labels);
+        plot.Background = palette.Clear;
+        pointer.Fill = palette.SecondaryText;
+        pointer.Opacity = 0.6;
+        Children.Add(plot.At(1));
+        Children.Add(ticks.At(1, 1));
+        plot.SizeChanged += (_, _) => Layout();
+        plot.PointerMoved += (_, e) =>
+        {
+            var step = (int)Math.Round(e.GetCurrentPoint(plot).Position.X / plot.ActualWidth * curves.Count);
+            var tip = step >= 0 && step < curves.Count ? texts.CurveTip(curves, lines, step) : null;
+            tell(tip);
+            pointer.Visibility = tip is null ? Visibility.Collapsed : Visibility.Visible;
+            Canvas.SetLeft(pointer, X(step));
+        };
+        plot.PointerExited += (_, _) =>
+        {
+            tell(null);
+            pointer.Visibility = Visibility.Collapsed;
+        };
+    }
+
+    private double X(double step) => step / curves.Count * plot.ActualWidth;
+
+    private double Y(double value) => (1 - (Math.Clamp(value, low, high) - low) / (high - low)) * PlotHeight;
+
+    private void Layout()
+    {
+        var width = plot.ActualWidth;
+        if (width <= 0) return;
+        plot.Children.Clear();
+        foreach (var mark in marks)
+        {
+            var line = new Rectangle { Width = width, Height = 1, Fill = palette.Line };
+            Canvas.SetTop(line, Y(mark));
+            plot.Children.Add(line);
+        }
+        foreach (var line in lines)
+        {
+            Polyline? run = null;
+            for (var i = 0; i < line.Points.Count; i++)
+            {
+                if (line.Points[i] is not { } value)
+                {
+                    run = null;
+                    continue;
+                }
+                if (run is null)
+                {
+                    run = new Polyline { Stroke = palette.Series(line.Sensor), StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round };
+                    plot.Children.Add(run);
+                }
+                run.Points.Add(new Point(X(i), Y(value)));
+            }
+        }
+        // A single reading has no line to draw; show it as a short dash.
+        foreach (var single in plot.Children.OfType<Polyline>().Where(l => l.Points.Count == 1))
+            single.Points.Add(new Point(single.Points[0].X + 2, single.Points[0].Y));
+        plot.Children.Add(pointer);
+
+        ticks.Children.Clear();
+        foreach (var tick in curves.Ticks)
+        {
+            var label = Parts.Text(texts.CurveTick(curves.Span, tick), 11, brush: palette.TertiaryText);
+            label.TextTrimming = TextTrimming.None;
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var left = curves.Position(tick) * width - label.DesiredSize.Width / 2;
+            // A tick at the very edge would stand half outside of the chart.
+            if (left < 0 || left + label.DesiredSize.Width > width) continue;
+            Canvas.SetLeft(label, left);
+            ticks.Children.Add(label);
+        }
+    }
+
+    public static StackPanel Legend(IReadOnlyList<Curve> lines, Palette palette, Texts texts)
+    {
+        var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var line in lines)
+            legend.Children.Add(Parts.Stack(6, Orientation.Horizontal, Parts.Dot(palette.Series(line.Sensor)), Parts.Text(texts.CurveName(line.Sensor), 12, brush: palette.SecondaryText)));
+        return legend;
     }
 }
 

@@ -137,7 +137,16 @@ public struct Texts: Sendable {
         }
     }
 
-    public func cpuLabel(_ device: Device) -> String { format(.cpu, percent(device.load.cpuPercent)) }
+    /// The device's busiest part: "CPU 24 %" or "GPU 100 %".
+    public func loadLabel(_ load: Device.Load) -> String {
+        format(load.busiest.isGPU ? .gpu : .cpu, percent(load.busiest.percent))
+    }
+
+    /// Both parts, for the pointer: "CPU 24 % · GPU 100 %".
+    public func loadDetail(_ load: Device.Load) -> String {
+        [format(.cpu, percent(load.cpuPercent)), load.gpuPercent.map { format(.gpu, percent($0)) }]
+            .compactMap(\.self).joined(separator: Self.separator)
+    }
 
     // MARK: Jobs
 
@@ -283,7 +292,7 @@ public struct Texts: Sendable {
     /// "mac · agent 0.2.0 · cache 3.2 GB of 20 GB".
     public func agentInfo(_ me: LocalStatus) -> String {
         var parts = [me.device]
-        if let version = me.agentVersion { parts.append(format(.agentVersion, version)) }
+        if let version = me.agentVersion { parts.append(format(.agentVersion, Self.version(version))) }
         if me.cacheLimit.bytes > 0 { parts.append(format(.cache, bytes(me.cacheUsed), bytes(me.cacheLimit))) }
         return parts.filter { !$0.isEmpty }.joined(separator: Self.separator)
     }
@@ -357,6 +366,180 @@ public struct Texts: Sendable {
         return symbols[(parts.weekday ?? 1) - 1].trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
+    /// The label under a bar of the given unit.
+    public func barLabel(_ start: Date, unit: BarUnit) -> String {
+        switch unit {
+        case .hour: barLabel(start, bucket: .hour)
+        case .weekday: barLabel(start, bucket: .day)
+        case .day: barLabel(start, bucket: .day, month: true)
+        case .week: start.formatted(style.day().month(.twoDigits))
+        case .month: start.formatted(style.month(.abbreviated))
+        }
+    }
+
+    /// What a bar covers, for the pointer.
+    public func barSpan(_ start: Date, unit: BarUnit) -> String {
+        switch unit {
+        case .hour, .weekday, .day: barLabel(start, unit: unit)
+        case .week: format(.statsFrom, day(start))
+        case .month: start.formatted(style.month(.wide).year())
+        }
+    }
+
+    private var style: Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone) }
+
+    // MARK: A device's page
+
+    public func spanName(_ span: DeviceSpan) -> String {
+        switch span {
+        case .hour: self[.deviceSpanHour]
+        case .day: self[.deviceSpanDay]
+        case .week: spanName(StatisticsSpan.sevenDays)
+        }
+    }
+
+    /// What the device has and how much of it is in use now; nothing while it is away.
+    public func deviceFigures(_ device: Device) -> [(title: String, value: String, detail: String)] {
+        guard device.online else { return [] }
+        let load = device.load
+        func details(_ parts: String?...) -> String { parts.compactMap(\.self).joined(separator: Self.separator) }
+        func measured(_ sensor: String, _ value: Double?) -> String? { value.map { sensorValue(sensor, $0) } }
+        var figures = [(title: self[.deviceProcessor], value: percent(load.cpuPercent),
+                        detail: details(load.cores > 0 ? format(.deviceCores, String(load.cores)) : nil,
+                                        measured("cpu_temp", load.cpuTemperature)))]
+        if let gpu = load.gpuPercent {
+            figures.append((self[.deviceGraphics], percent(gpu),
+                            details(measured("gpu_temp", load.gpuTemperature), measured("gpu_watts", load.gpuWatts))))
+        }
+        if load.memory.total > .zero {
+            figures.append((self[.deviceMemoryFree], bytes(load.memory.free), details(format(.deviceOf, bytes(load.memory.total)))))
+        }
+        if load.diskFree > .zero {
+            figures.append((self[.deviceDiskFree], bytes(load.diskFree),
+                            details(load.cacheUsed > .zero ? format(.deviceCache, bytes(load.cacheUsed)) : nil)))
+        }
+        return figures
+    }
+
+    /// What jobs may use of the device, one title and value per row.
+    public func deviceLimits(_ device: Device) -> [(title: String, value: String)] {
+        let limits = device.limits
+        let cores = number(limits.cpus)
+        return [
+            (self[.deviceLimitCores], device.load.cores > 0 ? format(.deviceOfTotal, cores, String(device.load.cores)) : cores),
+            (self[.deviceMemory], bytes(limits.memory)),
+            (self[.deviceGraphics], self[limits.gpu ? .deviceYes : .deviceNo]),
+            (self[.deviceLimitJobs], jobCount(limits.maxJobs)),
+            (self[.navProjects], device.projects.isEmpty ? self[.deviceAllProjects] : device.projects.joined(separator: ", ")),
+        ]
+    }
+
+    /// What the hub found out about how long jobs take on the device, the strongest first.
+    public func deviceSlows(_ device: Device, _ measured: DeviceMeasurements) -> [String] {
+        var lines: [String] = []
+        // These lines wrap; a number stays together with its unit.
+        func whole(_ value: String) -> String { value.replacing(" ", with: "\u{a0}") }
+        // A device that takes one job at a time never has two side by side.
+        if device.limits.maxJobs != 1, measured.runs > 0, measured.slowdown >= 0.05 {
+            lines.append(format(.deviceBeside, whole(percent(100 * measured.slowdown))))
+        }
+        lines += measured.influences.filter { abs($0.effect) >= 0.01 }.sorted { abs($0.effect) > abs($1.effect) }.prefix(3).map {
+            format($0.effect > 0 ? .deviceLonger : .deviceShorter, sensorName($0.sensor),
+                   whole(sensorValue($0.sensor, $0.mean + $0.spread)), whole(sensorValue($0.sensor, $0.mean)), whole(percent(100 * abs($0.effect))))
+        }
+        return lines.isEmpty ? [format(.deviceNothingSlows, String(measured.runs))] : lines
+    }
+
+    /// A measured value in words; one this version does not know keeps the hub's name.
+    public func sensorName(_ sensor: String) -> String {
+        strings.lookup("Sensor_" + sensor) ?? sensor.replacing("_", with: " ")
+    }
+
+    /// A measured value with the unit its name implies.
+    public func sensorValue(_ sensor: String, _ value: Double) -> String {
+        let whole = value.rounded(.toNearestOrAwayFromZero).formatted(.number.precision(.fractionLength(0)).locale(locale))
+        if sensor.hasSuffix("_percent") { return percent(value) }
+        if sensor.hasSuffix("_temp") { return format(.deviceCelsius, whole) }
+        if sensor.hasSuffix("_mhz") { return format(.deviceMegahertz, whole) }
+        if sensor.hasSuffix("_watts") { return format(.deviceWatts, whole) }
+        switch sensor {
+        case "disk_read", "disk_write", "net_in", "net_out", "swap_io": return format(.devicePerSecond, bytes(ByteCount(Int64(value))))
+        case "mem_free", "mem_cached", "host_mem_free", "swap_used", "disk_free", "gpu_mem_used": return bytes(ByteCount(Int64(value)))
+        default: return number(value)
+        }
+    }
+
+    private func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+    }
+
+    /// The name of a curve in the legend.
+    public func curveName(_ sensor: String) -> String {
+        sensor == DevicePage.memory ? self[.deviceMemory] : sensor.hasPrefix("gpu") ? "GPU" : "CPU"
+    }
+
+    public func curveTick(_ span: DeviceSpan, _ at: Date) -> String {
+        span == .week ? barLabel(at, unit: .weekday) : timeOfDay(at)
+    }
+
+    /// One step of the curves, for the pointer: "14:20: CPU 24 % · GPU 100 %". Nil where nothing was measured.
+    public func curveTip(_ curves: DeviceCurves, _ lines: [Curve], step: Int) -> String? {
+        let parts = lines.compactMap { line in
+            line.points[step].map { curveName(line.sensor) + " " + (line.sensor == DevicePage.memory ? percent($0) : sensorValue(line.sensor, $0)) }
+        }
+        guard !parts.isEmpty else { return nil }
+        let at = curves.time(step)
+        return (curves.span == .week ? barLabel(at, unit: .weekday) + " " : "") + timeOfDay(at) + ": " + parts.joined(separator: Self.separator)
+    }
+
+    // MARK: Statistics
+
+    public func spanName(_ span: StatisticsSpan) -> String {
+        switch span {
+        case .today: self[.periodToday]
+        case .all: self[.spanAll]
+        default: format(.spanDays, String(span.days ?? 0))
+        }
+    }
+
+    public func jobCount(_ count: Int) -> String {
+        count == 1 ? self[.statsOneJob] : format(.statsJobCount, count.formatted(.number.locale(locale)))
+    }
+
+    /// "Compute time today", "… in the last 7 days" or "… since 17.12.2026".
+    public func statisticsTitle(_ model: StatisticsModel) -> String {
+        switch model.span {
+        case .today: return self[.chartToday]
+        case .all: return model.since.map { format(.statsChartSince, day($0)) } ?? self[.kpiComputed]
+        default: return format(.statsChartDays, String(model.days))
+        }
+    }
+
+    /// The day, or today the hour, that computed most; nil while nothing has.
+    public func busiest(_ model: StatisticsModel) -> String? {
+        model.busiest.map { bar in
+            model.span == .today
+                ? format(.statsBusiestHour, timeOfDay(bar.start), length(bar.total))
+                : format(.statsBusiestDay, day(bar.start), length(bar.total))
+        }
+    }
+
+    /// "12.5 per active day"; today, on how many of the devices.
+    public func jobsDetail(_ model: StatisticsModel) -> String {
+        if model.jobs == 0 { return self[.kpiNoJobs] }
+        if model.span == .today {
+            return format(.statsDevicesUsed, String(model.devices.count { $0.jobs > 0 }), String(model.devices.count))
+        }
+        let average = Double(model.jobs) / Double(max(1, model.activeDays))
+        return format(.statsPerActiveDay, average.formatted(.number.locale(locale).precision(.fractionLength(0...1))))
+    }
+
+    /// "on 5 of 7 days"; "not used" without a job; nothing for a single day.
+    public func usageDetail(_ usage: Usage, _ model: StatisticsModel) -> String {
+        if usage.jobs == 0 { return self[.statsUnused] }
+        return model.days > 1 ? format(.statsActiveDays, String(usage.activeDays), String(model.days)) : ""
+    }
+
     // MARK: Notifications
 
     public func notification(for job: Job, now: Date) -> (title: String, body: String) {
@@ -398,7 +581,7 @@ public struct Texts: Sendable {
         switch reason.code {
         case "other":
             text = self.reason(args["text"] ?? fallback)
-        case "process", "gpu_busy", "runtime_down", "no_history":
+        case "process", "gpu_busy", "cpu_busy", "runtime_down", "no_history":
             text = named(self.text("Code_" + reason.code), args)
         case "disk_low":
             text = named(self[.codeDiskLow], ["free": humanBytes(args["free"]), "need": humanBytes(args["need"])])
@@ -494,6 +677,40 @@ public struct Texts: Sendable {
         date.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone))
     }
 
+    /// The same for lists: without the year while it is the current one, e.g. "18.12., 14:32".
+    public func dateAndTime(_ date: Date, now: Date) -> String {
+        guard calendar.isDate(date, equalTo: now, toGranularity: .year) else { return dateAndTime(date) }
+        return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone)
+            .day().month(.defaultDigits).hour().minute())
+    }
+
+    /// A version as people say it: "0.3.0", and between two versions with the commit that tells
+    /// builds apart, "0.3.0 (1a2b3c4)". What is no version, such as a bare commit, stays as it is.
+    public static func version(_ version: String) -> String {
+        guard let match = version.wholeMatch(of: #/v?(?<number>\d+\.\d+(?:\.\d+)?)(?:-\d+-g(?<commit>[0-9a-f]+))?(?:-(?<dirty>dirty))?/#) else { return version }
+        let notes = [match.output.commit, match.output.dirty].compactMap { $0.map(String.init) }
+        return String(match.output.number) + (notes.isEmpty ? "" : " (" + notes.joined(separator: ", ") + ")")
+    }
+
+    /// "21 to 40 of 147"; "of more than 1,000" while the hub has rows that were not asked for yet.
+    public func pageRange(_ page: Int, size: Int, rows: Int, more: Bool) -> String {
+        func whole(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
+        return format(more ? .pageRangeMore : .pageRange, whole((page - 1) * size + 1), whole(min(page * size, rows)), whole(rows))
+    }
+
+    /// Under "No active jobs": the job that finished last, or how to start the first one.
+    public func jobsNone(_ jobs: [Job], now: Date) -> String {
+        let done = jobs.filter { $0.state.isTerminal && $0.finished != nil }
+        guard let last = done.max(by: { $0.finished! < $1.finished! }), let finished = last.finished else { return self[.jobsNoneYet] }
+        return format(.jobsLast, Self.jobName(last), ago(finished, now: now))
+    }
+
+    /// A line without the detail in brackets at its end, for a place too narrow for both.
+    public static func brief(_ text: String) -> String {
+        guard text.hasSuffix(")"), let bracket = text.range(of: " (", options: .backwards), bracket.lowerBound > text.startIndex else { return text }
+        return String(text[..<bracket.lowerBound])
+    }
+
     /// A date without the time in the user's format, e.g. "18.12.2026".
     public func day(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .numeric, time: .omitted, locale: locale, calendar: calendar, timeZone: timeZone))
@@ -501,7 +718,7 @@ public struct Texts: Sendable {
 
     /// When a job ended: the time of day for today, with the date for an earlier day.
     public func finishedAt(_ date: Date, now: Date) -> String {
-        calendar.isDate(date, inSameDayAs: now) ? timeOfDay(date) : dateAndTime(date)
+        calendar.isDate(date, inSameDayAs: now) ? timeOfDay(date) : dateAndTime(date, now: now)
     }
 
     // MARK: Helpers

@@ -39,6 +39,8 @@ type Report struct {
 type Env struct {
 	// GPU returns the busiest GPU's utilization in percent; ok is false without a readable GPU.
 	GPU func(ctx context.Context) (percent int, ok bool)
+	// GPUSamples replaces gpuSamples where it is not 0.
+	GPUSamples int
 	// Programs lists running program names and command lines, in lower case.
 	Programs func(ctx context.Context) ([]string, error)
 	// SignedIn reports whether someone has a session on the machine; known is false when that
@@ -178,7 +180,11 @@ func (m *Monitor) busy(ctx context.Context, ownGPU bool) *api.Reason {
 		} else {
 			m.gpuHigh = 0
 		}
-		high := m.gpuHigh >= gpuSamples
+		need := gpuSamples
+		if m.Env.GPUSamples > 0 {
+			need = m.Env.GPUSamples
+		}
+		high := m.gpuHigh >= need
 		m.mu.Unlock()
 		if high {
 			return api.ReasonGPUBusy(pct)

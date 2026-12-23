@@ -18,7 +18,9 @@ enum Ui {
 
 /// The pages of the window. Settings are not one of them: they open in the settings window.
 enum PageKind: Hashable {
-    case overview, jobs, history, projects
+    case overview, jobs, history, projects, statistics
+    /// One device, named by `WindowState.device`.
+    case device
 }
 
 extension EnvironmentValues {
@@ -179,6 +181,40 @@ struct Card<Content: View>: View {
     }
 }
 
+/// One number with its title above and a detail below.
+struct Figure {
+    let title: String
+    let value: String
+    let detail: String
+    var detailColor: Color = Palette.tertiaryText
+}
+
+/// Figures side by side, each on a card; in two rows when the page is too narrow for their values.
+struct FigureCards: View {
+    let figures: [Figure]
+    let width: CGFloat
+
+    var body: some View {
+        let all = figures.count
+        let columns = width > 0 && (width - CGFloat(all - 1) * Ui.gap) / CGFloat(all) < 200 ? (all + 1) / 2 : all
+        Grid(horizontalSpacing: Ui.gap, verticalSpacing: Ui.gap) {
+            ForEach(Array(stride(from: 0, to: all, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(start..<min(start + columns, all), id: \.self) { index in
+                        Card(spacing: 4) { content(figures[index]) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ figure: Figure) -> some View {
+        Line(figure.title, color: Palette.secondaryText)
+        Text(figure.value).scaled(26, .semibold).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.6)
+        Line(figure.detail, size: 12.5, color: figure.detailColor, hover: figure.detail)
+    }
+}
+
 /// A button in the design's shape. The accent one is the main action of its group; a quiet one
 /// shows its surface only under the pointer.
 struct ShapeButtonStyle: ButtonStyle {
@@ -243,6 +279,7 @@ struct RowStyle: ButtonStyle {
 struct HoverRow<Content: View>: View {
     var vertical: CGFloat = 5
     var horizontal: CGFloat = 6
+    /// Pressed, or the row of what is open.
     var pressed = false
     @ViewBuilder var content: Content
     @State private var hovering = false
@@ -282,6 +319,9 @@ struct FailureLine: View {
 /// A page of the window: a title row with its controls on the right, and scrolling content.
 struct PageFrame<Controls: View, Content: View>: View {
     let title: String
+    /// A state after the title, such as what a device is doing.
+    var dot: Color?
+    var note: String?
     @ViewBuilder var controls: Controls
     @ViewBuilder var content: Content
 
@@ -292,6 +332,14 @@ struct PageFrame<Controls: View, Content: View>: View {
                     .scaled(24, .semibold)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
+                    .layoutPriority(1)
+                if let note {
+                    HStack(spacing: 7) {
+                        if let dot { Dot(color: dot) }
+                        Line(note, color: Palette.secondaryText, hover: note)
+                    }
+                    .padding(.top, 5)
+                }
                 Spacer(minLength: 0)
                 controls
             }

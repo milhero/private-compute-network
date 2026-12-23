@@ -1,0 +1,17 @@
+{
+  "device": "pc",
+  "now": {"cpu_percent": 12.5, "gpu_percent": 3},
+  "points": [
+    {"at": "2026-12-23T18:01:00Z", "values": {"cpu_percent": [6, 20, 40], "gpu_percent": [6, 90, 100], "host_mem_free": [6, 8589934592, 9000000000], "gpu_temp": [6, 50, 52]}},
+    {"at": "2026-12-23T18:02:00Z", "values": {"cpu_percent": [2, 60, 80], "gpu_percent": [0, 0, 0]}},
+    {"at": "2026-12-23T18:31:00Z", "values": {"cpu_percent": [6, 30, 40], "broken": "x"}},
+    {"values": {"cpu_percent": [6, 99, 99]}}
+  ],
+  "slowdown": 0.7,
+  "influences": [
+    {"sensor": "cpu_mhz", "effect": -0.004, "mean": 3600, "spread": 90, "runs": 59},
+    {"sensor": "swap_used", "effect": 0.04, "mean": 15309210, "spread": 9227468, "runs": 59},
+    {"sensor": "gpu_temp", "effect": -0.12, "mean": 40, "spread": 8, "runs": 59}
+  ],
+  "runs": 59
+}

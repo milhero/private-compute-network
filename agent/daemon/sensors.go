@@ -223,20 +223,6 @@ func parseSwapUsage(text string) (float64, bool) {
 	return v * float64(api.MiB), err == nil
 }
 
-// parseDeviceUtilization reads the load of the graphics processor from `ioreg -c IOAccelerator`.
-func parseDeviceUtilization(text string) (float64, bool) {
-	_, rest, ok := strings.Cut(text, `"Device Utilization %"=`)
-	if !ok {
-		return 0, false
-	}
-	end := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
-	if end < 0 {
-		end = len(rest)
-	}
-	v, err := strconv.ParseFloat(rest[:end], 64)
-	return v, err == nil
-}
-
 // readNvidia asks the driver's tool; nil without one or when it does not answer in time.
 func readNvidia() map[string]float64 {
 	path, err := exec.LookPath("nvidia-smi")

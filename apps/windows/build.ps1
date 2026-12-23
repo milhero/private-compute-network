@@ -30,7 +30,8 @@ param(
     [ValidateSet('Release', 'Debug')]
     [string] $Configuration = 'Release',
 
-    # The version shown under Settings, About. Default: the commit, as the agent and pcn show it.
+    # The version shown under Settings, About. Default: the last version tag, such as v0.3.0, and
+    # the commits since, as the agent and pcn show it. Name it when the sources come without git.
     [string] $Version,
 
     # Where the published app goes. Default: publish\<runtime> next to this script.
@@ -47,9 +48,10 @@ $root = $PSScriptRoot
 $appName = 'Private Compute Network'
 if (-not $Version -and (Get-Command git -ErrorAction SilentlyContinue)) {
     # A copy of the sources without the repository has no commit to name.
-    $Version = try { & git -C $root describe --tags --always --dirty 2>$null } catch { $null }
+    $Version = try { & git -C $root describe --tags --match "v[0-9]*" --always --dirty 2>$null } catch { $null }
 }
 if (-not $Version) { $Version = 'dev' }
+$Version = $Version -replace '^v(?=\d)', ''
 if (-not $Output) { $Output = Join-Path $root "publish\$Runtime" }
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {

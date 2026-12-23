@@ -7,20 +7,19 @@ import (
 	"strings"
 )
 
-// parsePSCPU sums the per-process CPU column of `ps -A -o %cpu=` and turns it into a share of
-// the whole machine: ps counts 100 per busy core.
-func parsePSCPU(out []byte, ncpu int) float64 {
-	if ncpu <= 0 {
-		return 0
+// parseIostatCPU reads the busy share of the whole machine from `iostat -C -n 0 -w N -c 2`. Its
+// first row is the average since boot, the last one covers the N seconds: user, system, idle.
+func parseIostatCPU(out []byte) (float64, bool) {
+	rows := strings.Split(strings.TrimSpace(string(out)), "\n")
+	f := strings.Fields(rows[len(rows)-1])
+	if len(rows) < 4 || len(f) < 3 {
+		return 0, false
 	}
-	var sum float64
-	s := bufio.NewScanner(bytes.NewReader(out))
-	for s.Scan() {
-		if v, err := strconv.ParseFloat(strings.TrimSpace(s.Text()), 64); err == nil && v > 0 {
-			sum += v
-		}
+	idle, err := strconv.ParseFloat(f[2], 64)
+	if err != nil || idle < 0 || idle > 100 {
+		return 0, false
 	}
-	return min(sum/float64(ncpu), 100)
+	return 100 - idle, true
 }
 
 // parseVMStat reads the memory that can be had at once from `vm_stat`: free, inactive and

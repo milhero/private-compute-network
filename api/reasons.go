@@ -18,6 +18,7 @@ const (
 	ReasonCodeGaming      = "gaming"
 	ReasonCodeProcess     = "process"
 	ReasonCodeGPUBusy     = "gpu_busy"
+	ReasonCodeCPUBusy     = "cpu_busy" // set by the hub, not by the device
 	ReasonCodeDiskLow     = "disk_low"
 	ReasonCodeRuntimeDown = "runtime_down"
 	ReasonCodeInUse       = "in_use"
@@ -95,6 +96,11 @@ func ReasonGPUBusy(percent int) *Reason {
 	return NewReason(ReasonCodeGPUBusy, "percent", strconv.Itoa(percent))
 }
 
+// ReasonCPUBusy: other programs keep the processor busier than the hub's busy_percent.
+func ReasonCPUBusy(percent int) *Reason {
+	return NewReason(ReasonCodeCPUBusy, "percent", strconv.Itoa(percent))
+}
+
 // ReasonDiskLow: the disk that holds the job folders is almost full.
 func ReasonDiskLow(free, need Bytes) *Reason {
 	return NewReason(ReasonCodeDiskLow, "free", free.Human(), "need", need.Human())
@@ -123,6 +129,8 @@ func (r *Reason) Text() string {
 		return a["name"] + " running"
 	case ReasonCodeGPUBusy:
 		return fmt.Sprintf("GPU busy (%s %%)", a["percent"])
+	case ReasonCodeCPUBusy:
+		return fmt.Sprintf("processor busy (%s %%)", a["percent"])
 	case ReasonCodeDiskLow:
 		return fmt.Sprintf("disk almost full (%s free, needs %s)", a["free"], a["need"])
 	case ReasonCodeRuntimeDown:

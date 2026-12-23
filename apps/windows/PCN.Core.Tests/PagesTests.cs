@@ -349,6 +349,51 @@ public class HistoryTests
         Assert.Equal("c", HistoryPage.NextBefore(page, pageSize: 3));
         Assert.Null(HistoryPage.NextBefore(page, pageSize: 50));
     }
+
+    private static readonly Texts De = new(new ReswStrings("de-DE"), System.Globalization.CultureInfo.GetCultureInfo("de-DE"), PeriodTests.Berlin);
+
+    [Theory]
+    [InlineData(1, 1, "1")]
+    [InlineData(3, 7, "1 2 3 4 5 6 7")]
+    [InlineData(1, 8, "1 2 3 4 5 - 8")]
+    [InlineData(4, 12, "1 2 3 4 5 - 12")]
+    [InlineData(5, 12, "1 - 4 5 6 - 12")]
+    [InlineData(8, 12, "1 - 7 8 9 - 12")]
+    [InlineData(9, 12, "1 - 8 9 10 11 12")]
+    [InlineData(12, 12, "1 - 8 9 10 11 12")]
+    public void PageNumbersKeepTheirPlace(int page, int count, string expected) =>
+        Assert.Equal(expected, string.Join(" ", Pages.Numbers(page, count).Select(n => n?.ToString() ?? "-")));
+
+    [Fact]
+    public void PagesTellWhichRowsShow()
+    {
+        Assert.Equal((1, 1, 2, 8), (Pages.Count(0, 20), Pages.Count(20, 20), Pages.Count(21, 20), Pages.Count(147, 20)));
+        Assert.Equal("21 bis 40 von 147", De.PageRange(2, 20, 147, more: false));
+        Assert.Equal("141 bis 147 von 147", De.PageRange(8, 20, 147, more: false));
+        Assert.Equal("981 bis 1.000 von mehr als 1.000", De.PageRange(50, 20, 1000, more: true));
+    }
+
+    [Fact]
+    public void WithoutAJobThePageNamesTheLastOne()
+    {
+        var jobs = new[]
+        {
+            Make.Job("a", JobState.Failed, "pc", startedMin: -50, finishedMin: -45),
+            Make.Job("b", JobState.Succeeded, "pc", startedMin: -30, finishedMin: -10),
+        };
+        Assert.Equal($"Zuletzt fertig: {Texts.JobName(jobs[1])}, vor 10 Min.", De.JobsNone(jobs, Make.Now));
+        Assert.Equal("Starte einen mit pcn run, dann erscheint er hier.", De.JobsNone([], Make.Now));
+    }
+
+    [Theory]
+    [InlineData("0.3.0", "0.3.0")]
+    [InlineData("v0.3.0", "0.3.0")]
+    [InlineData("0.3.0-4-g1a2b3c4", "0.3.0 (1a2b3c4)")]
+    [InlineData("0.3.0-4-g1a2b3c4-dirty", "0.3.0 (1a2b3c4, dirty)")]
+    [InlineData("0.3.0-dirty", "0.3.0 (dirty)")]
+    [InlineData("6559c8c", "6559c8c")]
+    [InlineData("dev", "dev")]
+    public void VersionsReadAsPeopleSayThem(string built, string shown) => Assert.Equal(shown, Texts.Version(built));
 }
 
 public class ProjectsTests
@@ -405,7 +450,7 @@ public class ReasonTextsTests
     [Fact]
     public void ArgumentsAreFilledIn()
     {
-        Assert.Equal("Grafikkarte ausgelastet (93 %)", For("de-DE").Reason(R("gpu_busy", ("percent", "93")), null));
+        Assert.Equal("GPU ausgelastet (93 %)", For("de-DE").Reason(R("gpu_busy", ("percent", "93")), null));
         Assert.Equal("train.py running", For("en-US").Reason(R("process", ("name", "train.py")), null));
         Assert.Equal("1 run here", For("en-US").Reason(R("runs_here", ("runs", "1")), null));
         Assert.Equal("5 Läufe hier, 40 % ausgelastet", For("de-DE").Reason(R("runs_here", ("runs", "5"), ("busy_percent", "40")), null));

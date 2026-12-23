@@ -27,6 +27,7 @@ public static class JobsPage
 public enum HistoryRange
 {
     Today,
+    ThreeDays,
     Week,
     Month,
     All,
@@ -43,12 +44,23 @@ public sealed record HistoryFilter(string? Project, string? Device, JobState? St
         DateTimeOffset? since = Range switch
         {
             HistoryRange.Today => Zones.Instant(today, zone),
+            HistoryRange.ThreeDays => Zones.Instant(today.AddDays(-2), zone),
             HistoryRange.Week => Zones.Instant(today.AddDays(-6), zone),
             HistoryRange.Month => Zones.Instant(today.AddDays(-29), zone),
             _ => null,
         };
         return new JobQuery { Project = Project, Device = Device, State = State, Since = since, Before = before, Limit = pageSize };
     }
+
+    /// <summary>The range that covers a span of the statistics.</summary>
+    public static HistoryRange RangeOf(StatisticsSpan span) => span switch
+    {
+        StatisticsSpan.Today => HistoryRange.Today,
+        StatisticsSpan.ThreeDays => HistoryRange.ThreeDays,
+        StatisticsSpan.SevenDays => HistoryRange.Week,
+        StatisticsSpan.ThirtyDays => HistoryRange.Month,
+        _ => HistoryRange.All,
+    };
 }
 
 /// <summary>A line of the history table; the duration is the run phase when the hub sent it.</summary>
@@ -61,6 +73,24 @@ public static class HistoryPage
 
     /// <summary>The job the next page continues after; null when this page was the last.</summary>
     public static string? NextBefore(IReadOnlyList<Job> page, int pageSize) => page.Count >= pageSize && page.Count > 0 ? page[^1].Id : null;
+}
+
+/// <summary>The pages of a long list, numbered from 1.</summary>
+public static class Pages
+{
+    public static int Count(int rows, int size) => Math.Max(1, (rows + size - 1) / size);
+
+    /// <summary>
+    /// The numbers to offer, null for a gap: the first and the last page and the ones around the
+    /// open page. Always seven when there are more, so the row does not move under the pointer.
+    /// </summary>
+    public static IReadOnlyList<int?> Numbers(int page, int count)
+    {
+        if (count <= 7) return Enumerable.Range(1, count).Select(n => (int?)n).ToList();
+        if (page <= 4) return [1, 2, 3, 4, 5, null, count];
+        if (page >= count - 3) return [1, null, count - 4, count - 3, count - 2, count - 1, count];
+        return [1, null, page - 1, page, page + 1, null, count];
+    }
 }
 
 /// <summary>

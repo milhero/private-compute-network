@@ -7,10 +7,16 @@ import SwiftUI
 @Observable
 final class WindowState {
     private(set) var page: PageKind = .overview
+    /// The device whose page is open.
+    private(set) var device = ""
+    /// How far back the curves of a device go; the same for all of them.
+    var deviceSpan = DeviceSpan.day
     /// The job whose log shows on the right; leaving the page closes it.
     var log: Job?
     /// The job whose cancelling waits for a yes.
     var cancelling: Job?
+    /// The history's filters; they stay while other pages are open.
+    var historyFilter = HistoryFilter.standard
     /// Something that went wrong, said in a dialog.
     var problem: String?
 
@@ -25,6 +31,28 @@ final class WindowState {
     func showLog(_ job: Job) {
         go(job.state.isActive || job.state == .queued ? .jobs : .history)
         log = job
+    }
+
+    /// Opens the history on the runs a filter names, such as those of one device.
+    func showHistory(_ filter: HistoryFilter) {
+        historyFilter = filter
+        go(.history)
+    }
+
+    func showDevice(_ name: String) {
+        device = name
+        go(.device)
+    }
+
+    /// Pauses or resumes a device; a refusal is said in a dialog.
+    func pause(_ device: String, _ mode: PauseMode, _ model: NetworkModel, _ texts: Texts) {
+        Task {
+            do {
+                try await model.pause(device: device, mode: mode)
+            } catch {
+                problem = texts.loadProblem(error)
+            }
+        }
     }
 
     /// Opens a job's log beside the page that shows it.
@@ -54,6 +82,13 @@ struct MainWindow: View {
             }
         }
         .background(Palette.background)
+        .background {
+            // No button on screen: ⌘R asks the hub again, like in a browser.
+            Button("") { data.invalidate() }
+                .keyboardShortcut("r")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .ignoresSafeArea()
         .task {
             await openStartPage()
@@ -80,6 +115,8 @@ struct MainWindow: View {
         case .jobs: JobsScreen()
         case .history: HistoryScreen()
         case .projects: ProjectsScreen()
+        case .statistics: StatisticsScreen()
+        case .device: DeviceScreen(name: window.device).id(window.device)
         }
     }
 
@@ -97,6 +134,14 @@ struct MainWindow: View {
 
     private func openStartPage() async {
         guard let start = AppLaunch.startPage else { return }
+        if start.page == .device {
+            // The first device the network tells of.
+            for _ in 0..<100 where model.devices.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            if let first = Sidebar.build(devices: model.devices, jobs: [], thisDevice: nil, load: .empty, now: .now).devices.first {
+                window.showDevice(first.device.name)
+            }
+            return
+        }
         window.go(start.page)
         guard start.log else { return }
         let wanted: (Job) -> Bool = start.page == .jobs ? { $0.state.isActive } : { $0.state.isTerminal }

@@ -71,11 +71,41 @@ public static class WireFormat
             foreach (var device in d.EnumerateObject())
             {
                 devices[device.Name] = device.Value.ValueKind == JsonValueKind.Array
-                    ? device.Value.List(p => p.Time("at") is { } at ? new LoadPoint(at, p.Double("cpu_percent")) : null)
+                    ? device.Value.List(p => p.Time("at") is { } at ? new LoadPoint(at, p.Double(p.TryField("busiest_percent", out _) ? "busiest_percent" : "cpu_percent")) : null)
                     : [];
             }
         }
         return new LoadHistory(e.Int("minutes"), devices);
+    }
+
+    public static DeviceMeasurements ParseMeasurements(ReadOnlyMemory<byte> utf8)
+    {
+        using var doc = Open(utf8);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object) throw new FormatException("The measurements are not a JSON object.");
+        return new DeviceMeasurements
+        {
+            Points = e.List("points", p => p.Time("at") is { } at ? new MeasurePoint(at, ReadMeasures(p)) : null),
+            Slowdown = e.Double("slowdown"),
+            Influences = e.List("influences", i => i.NonEmptyString("sensor") is { } sensor
+                ? new Influence(sensor, i.Double("effect"), i.Double("mean"), i.Double("spread")) : null),
+            Runs = e.Int("runs"),
+        };
+    }
+
+    /// <summary>Each value as the hub writes it: <c>[samples, mean, highest]</c>.</summary>
+    private static Dictionary<string, Measure> ReadMeasures(JsonElement point)
+    {
+        var values = new Dictionary<string, Measure>();
+        if (!point.TryField("values", out var all) || all.ValueKind != JsonValueKind.Object) return values;
+        foreach (var value in all.EnumerateObject())
+        {
+            if (value.Value.ValueKind != JsonValueKind.Array || value.Value.GetArrayLength() < 2) continue;
+            var (samples, mean) = (value.Value[0], value.Value[1]);
+            if (samples.ValueKind == JsonValueKind.Number && mean.ValueKind == JsonValueKind.Number && samples.GetDouble() >= 1)
+                values[value.Name] = new Measure((int)samples.GetDouble(), mean.GetDouble());
+        }
+        return values;
     }
 
     public static LocalSettings ParseLocalSettings(ReadOnlyMemory<byte> utf8)
@@ -235,6 +265,7 @@ public static class WireFormat
             Name = name,
             Roles = e.StringList("roles"),
             Tags = e.StringList("tags"),
+            Projects = e.StringList("projects"),
             Os = e.String("os") ?? "",
             Arch = e.String("arch") ?? "",
             Online = e.Bool("online"),
@@ -252,6 +283,13 @@ public static class WireFormat
             Load = new DeviceLoad
             {
                 CpuPercent = load.Double("cpu_percent"),
+                GpuPercent = ReadSensor(load, "gpu_percent"),
+                CpuTemperature = ReadSensor(load, "cpu_temp"),
+                GpuTemperature = ReadSensor(load, "gpu_temp"),
+                GpuWatts = ReadSensor(load, "gpu_watts"),
+                Cores = load.Int("cores"),
+                HostMemFree = load.Size("host_mem_free"),
+                HostMemTotal = load.Size("host_mem_total"),
                 MemFree = load.Size("mem_free"),
                 MemTotal = load.Size("mem_total"),
                 DiskFree = load.Size("disk_free"),
@@ -266,6 +304,10 @@ public static class WireFormat
             AutoWake = wake.ValueKind == JsonValueKind.Object && wake.Bool("auto"),
         };
     }
+
+    /// <summary>A measured value; null when the device cannot tell, which is not the same as zero.</summary>
+    private static double? ReadSensor(JsonElement load, string name) =>
+        load.TryField("sensors", out var sensors) && sensors.TryField(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
 
     private static Dictionary<string, JobUsage> ReadUsage(JsonElement load)
     {

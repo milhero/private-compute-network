@@ -94,6 +94,10 @@ internal sealed class Palette
         return Brush(devices[colorName]);
     }
 
+    /// <summary>The same colour for a part of the machine in every chart: processor, graphics, memory.</summary>
+    public SolidColorBrush Series(string sensor) =>
+        Brush(devices[sensor == DevicePage.Memory ? "teal" : sensor.StartsWith("gpu", StringComparison.Ordinal) ? "purple" : "blue"]);
+
     /// <summary>The colours the hub gave, kept for the app's run so a short loss of the hub changes nothing.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Seen = new();
 
@@ -149,6 +153,7 @@ internal static class Glyphs
     public const string Jobs = "\uE9D5";
     public const string History = "\uE81C";
     public const string Projects = "\uE8B7";
+    public const string Statistics = "\uE9D2";
     public const string Settings = "\uE713";
     public const string Log = "\uE8A5";
     public const string Cancel = "\uE711";
@@ -158,7 +163,11 @@ internal static class Glyphs
     public const string Refresh = "\uE72C";
     public const string Folder = "\uE838";
     public const string Link = "\uE71B";
+    public const string Copy = "\uE8C8";
     public const string Check = "\uE73E";
     public const string Down = "\uE70D";
+    public const string Left = "\uE76B";
+    public const string Right = "\uE76C";
+    public const string Offline = "\uF384";
     public const string Up = "\uE70E";
 }

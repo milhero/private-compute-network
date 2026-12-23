@@ -153,6 +153,43 @@ func TestLoadRoute(t *testing.T) {
 	}
 }
 
+func TestMeasurementsNameTheValuesWanted(t *testing.T) {
+	e := newEnv(t)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	desk := e.enroll(t, "desk", api.RoleAgent, api.RoleOperator)
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64", Load: api.Load{
+		CPUPercent: 20, Sensors: map[string]float64{api.SensorGPU: 90, api.SensorSwapUsed: 5}}}, nil)
+	url := e.ts.URL + "/v1/devices/pc/measurements?hours=1"
+	var all, some api.DeviceMeasurements
+	if st := do(t, desk, "GET", url, nil, &all); st != 200 || len(all.Points) != 1 {
+		t.Fatalf("all: %d %+v", st, all)
+	}
+	if _, ok := all.Points[0].Values[api.SensorSwapUsed]; !ok {
+		t.Fatalf("without a choice every value comes: %+v", all.Points[0].Values)
+	}
+	if st := do(t, desk, "GET", url+"&values=cpu_percent,gpu_percent,no_such", nil, &some); st != 200 || len(some.Points) != 1 {
+		t.Fatalf("some: %d %+v", st, some)
+	}
+	if v := some.Points[0].Values; len(v) != 2 || v[api.SensorCPU].Mean != 20 || v[api.SensorGPU].Mean != 90 {
+		t.Fatalf("values %+v", v)
+	}
+	if some.Now[api.SensorSwapUsed] != 5 {
+		t.Fatalf("the last report stays whole: %+v", some.Now)
+	}
+}
+
+func TestLoadCurvesOutliveTheHub(t *testing.T) {
+	e := newEnv(t)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{Arch: "amd64", Load: api.Load{
+		CPUPercent: 20, Sensors: map[string]float64{api.SensorGPU: 90}}}, nil)
+	again := New(e.srv.Store, e.srv.Blobs, e.srv.CA, e.srv.Log)
+	p := again.Load.Points(60, time.Now())["pc"]
+	if len(p) != 1 || p[0].CPUPercent != 20 || p[0].BusiestPercent != 90 {
+		t.Fatalf("points after a restart: %+v", p)
+	}
+}
+
 func TestSetAppearance(t *testing.T) {
 	e := newEnv(t)
 	e.enroll(t, "pc", api.RoleAgent)

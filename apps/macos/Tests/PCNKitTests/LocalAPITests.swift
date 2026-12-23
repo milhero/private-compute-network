@@ -26,6 +26,15 @@ struct LocalAPITests {
         #expect(throws: BackendError.notConfigured(.missing)) { try LocalAPIConfig.load(from: file) }
     }
 
+    /// While the agent restarts its file is gone for a moment; the Mac is still set up.
+    @Test func missingFileOfASetUpAgent() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "pcn test \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "name: mac".write(to: folder.appending(path: "agent.yml"), atomically: true, encoding: .utf8)
+        #expect(throws: BackendError.agentUnreachable) { try LocalAPIConfig.load(from: folder.appending(path: "local-api.json")) }
+    }
+
     @Test func environmentOverridesConfigPath() {
         let url = LocalAPIConfig.defaultFileURL(environment: ["PCN_LOCAL_API_CONFIG": "/tmp/x.json"])
         #expect(url.path() == "/tmp/x.json")

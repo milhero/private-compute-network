@@ -7,6 +7,8 @@ public sealed record Device
     /// <summary>The roles of its certificate; empty when the hub sent none.</summary>
     public IReadOnlyList<string> Roles { get; init; } = [];
     public IReadOnlyList<string> Tags { get; init; } = [];
+    /// <summary>The only projects whose jobs it takes; empty means all.</summary>
+    public IReadOnlyList<string> Projects { get; init; } = [];
     public string Os { get; init; } = "";
     public string Arch { get; init; } = "";
     public bool Online { get; init; }
@@ -52,6 +54,26 @@ public sealed record DeviceLoad
     public static readonly DeviceLoad None = new();
 
     public double CpuPercent { get; init; }
+    /// <summary>The load of the graphics card; null when the device cannot tell.</summary>
+    public double? GpuPercent { get; init; }
+
+    /// <summary>
+    /// The busier of processor and graphics. A device is as slow as its fullest part, so the two
+    /// are never averaged: with a full GPU windows stutter however idle the processor is.
+    /// </summary>
+    public (double Percent, bool IsGpu) Busiest => GpuPercent is { } gpu && gpu > CpuPercent ? (gpu, true) : (CpuPercent, false);
+
+    public int Cores { get; init; }
+    public double? CpuTemperature { get; init; }
+    public double? GpuTemperature { get; init; }
+    public double? GpuWatts { get; init; }
+    /// <summary>The memory of the PC around a WSL agent; 0 when the agent runs on the machine itself.</summary>
+    public long HostMemFree { get; init; }
+    public long HostMemTotal { get; init; }
+
+    /// <summary>The memory of the whole machine, not only of its WSL part.</summary>
+    public (long Free, long Total) Memory => HostMemTotal > 0 ? (HostMemFree, HostMemTotal) : (MemFree, MemTotal);
+
     public long MemFree { get; init; }
     public long MemTotal { get; init; }
     public long DiskFree { get; init; }

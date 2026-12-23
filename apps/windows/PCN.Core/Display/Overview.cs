@@ -83,18 +83,23 @@ public static class Overview
 
     private static ComputeChart Chart(Stats stats, Dictionary<string, string?> colors, DateTimeOffset now)
     {
-        var buckets = stats.Buckets;
+        var bars = Bars(stats.Buckets, stats.To, stats.Bucket, colors, now);
+        return new ComputeChart(stats.Bucket, bars, bars.Count == 0 ? TimeSpan.Zero : bars.Max(b => b.Total));
+    }
+
+    internal static List<ChartBar> Bars(IReadOnlyList<StatsSlice> buckets, DateTimeOffset? to, StatsBucket bucket, Dictionary<string, string?> colors, DateTimeOffset now)
+    {
         var bars = new List<ChartBar>(buckets.Count);
         for (var i = 0; i < buckets.Count; i++)
         {
             var start = buckets[i].Start;
             var end = i + 1 < buckets.Count ? buckets[i + 1].Start
-                : stats.To ?? start + (stats.Bucket == StatsBucket.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1));
+                : to ?? start + (bucket == StatsBucket.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1));
             bars.Add(new ChartBar(start,
                 buckets[i].Rows.Where(r => r.Compute > TimeSpan.Zero)
                     .Select(r => new DeviceTime(r.Key, colors.GetValueOrDefault(r.Key), r.Compute)).ToList(),
                 start <= now && now < end));
         }
-        return new ComputeChart(stats.Bucket, bars, bars.Count == 0 ? TimeSpan.Zero : bars.Max(b => b.Total));
+        return bars;
     }
 }

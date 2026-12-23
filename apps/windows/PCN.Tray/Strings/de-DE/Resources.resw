@@ -134,7 +134,7 @@
     <value>Jobs</value>
   </data>
   <data name="NothingRunning" xml:space="preserve">
-    <value>Nichts läuft, nichts wartet.</value>
+    <value>Keine aktiven Jobs</value>
   </data>
   <data name="Running" xml:space="preserve">
     <value>Laufend</value>
@@ -359,7 +359,7 @@
     <value>{name} läuft</value>
   </data>
   <data name="Code_gpu_busy" xml:space="preserve">
-    <value>Grafikkarte ausgelastet ({percent} %)</value>
+    <value>GPU ausgelastet ({percent} %)</value>
   </data>
   <data name="Code_disk_low" xml:space="preserve">
     <value>Speicher fast voll ({free} frei, braucht {need})</value>
@@ -648,9 +648,6 @@
   </data>
   <data name="HistoryEmpty" xml:space="preserve">
     <value>Keine Läufe für diese Auswahl</value>
-  </data>
-  <data name="LoadMore" xml:space="preserve">
-    <value>Mehr laden</value>
   </data>
   <data name="ProjectsEmpty" xml:space="preserve">
     <value>Keine Projekte in den letzten 30 Tagen</value>
@@ -1152,5 +1149,290 @@
   </data>
   <data name="Load_Conflict" xml:space="preserve">
     <value>Das geht gerade nicht.</value>
+  </data>
+  <data name="Gpu" xml:space="preserve">
+    <value>GPU {0}</value>
+  </data>
+  <data name="Nav_Statistics" xml:space="preserve">
+    <value>Statistik</value>
+  </data>
+  <data name="Span_Days" xml:space="preserve">
+    <value>{0} Tage</value>
+  </data>
+  <data name="Span_All" xml:space="preserve">
+    <value>Gesamt</value>
+  </data>
+  <data name="Stats_ChartDays" xml:space="preserve">
+    <value>Rechenzeit der letzten {0} Tage</value>
+  </data>
+  <data name="Stats_ChartSince" xml:space="preserve">
+    <value>Rechenzeit seit {0}</value>
+  </data>
+  <data name="Stats_BusiestDay" xml:space="preserve">
+    <value>Stärkster Tag: {0}, {1}</value>
+  </data>
+  <data name="Stats_BusiestHour" xml:space="preserve">
+    <value>Stärkste Stunde: ab {0}, {1}</value>
+  </data>
+  <data name="Stats_PerActiveDay" xml:space="preserve">
+    <value>{0} pro aktivem Tag</value>
+  </data>
+  <data name="Stats_PerJob" xml:space="preserve">
+    <value>{0} je Job</value>
+  </data>
+  <data name="Stats_JobCount" xml:space="preserve">
+    <value>{0} Jobs</value>
+  </data>
+  <data name="Stats_OneJob" xml:space="preserve">
+    <value>1 Job</value>
+  </data>
+  <data name="Stats_ActiveDays" xml:space="preserve">
+    <value>an {0} von {1} Tagen</value>
+  </data>
+  <data name="Stats_DevicesUsed" xml:space="preserve">
+    <value>auf {0} von {1} Geräten</value>
+  </data>
+  <data name="Stats_Unused" xml:space="preserve">
+    <value>nicht benutzt</value>
+  </data>
+  <data name="Stats_From" xml:space="preserve">
+    <value>ab {0}</value>
+  </data>
+  <data name="Code_cpu_busy" xml:space="preserve">
+    <value>CPU ausgelastet ({percent} %)</value>
+  </data>
+  <data name="Log_Copy" xml:space="preserve">
+    <value>Kopieren</value>
+  </data>
+  <data name="Log_Copied" xml:space="preserve">
+    <value>Kopiert</value>
+  </data>
+  <data name="Stats_ShowRuns" xml:space="preserve">
+    <value>Diese Läufe im Verlauf zeigen</value>
+  </data>
+  <data name="Range_ThreeDays" xml:space="preserve">
+    <value>Letzte 3 Tage</value>
+  </data>
+  <data name="Device_SpanHour" xml:space="preserve">
+    <value>1 Std.</value>
+  </data>
+  <data name="Device_SpanDay" xml:space="preserve">
+    <value>24 Std.</value>
+  </data>
+  <data name="Device_Processor" xml:space="preserve">
+    <value>Prozessor</value>
+  </data>
+  <data name="Device_Graphics" xml:space="preserve">
+    <value>Grafikkarte</value>
+  </data>
+  <data name="Device_MemoryFree" xml:space="preserve">
+    <value>Speicher frei</value>
+  </data>
+  <data name="Device_DiskFree" xml:space="preserve">
+    <value>Festplatte frei</value>
+  </data>
+  <data name="Device_Of" xml:space="preserve">
+    <value>von {0}</value>
+  </data>
+  <data name="Device_Cores" xml:space="preserve">
+    <value>{0} Kerne</value>
+  </data>
+  <data name="Device_Cache" xml:space="preserve">
+    <value>{0} Cache</value>
+  </data>
+  <data name="Device_Load" xml:space="preserve">
+    <value>Auslastung</value>
+  </data>
+  <data name="Device_Memory" xml:space="preserve">
+    <value>Speicher</value>
+  </data>
+  <data name="Device_Temperature" xml:space="preserve">
+    <value>Temperatur</value>
+  </data>
+  <data name="Device_NoHistory" xml:space="preserve">
+    <value>Aus dieser Zeit gibt es keine Messwerte.</value>
+  </data>
+  <data name="Device_AgentTooOld" xml:space="preserve">
+    <value>Der pcn-agent auf diesem PC ist zu alt, um die Messwerte weiterzugeben. Nach dem Aktualisieren stehen sie hier.</value>
+  </data>
+  <data name="Device_Slows" xml:space="preserve">
+    <value>Was Jobs hier bremst</value>
+  </data>
+  <data name="Device_Beside" xml:space="preserve">
+    <value>Nutzen mehrere Jobs zusammen alle Kerne, dauert jeder etwa {0} länger.</value>
+  </data>
+  <data name="Device_Longer" xml:space="preserve">
+    <value>{0}: Bei {1} statt {2} dauert ein Job {3} länger.</value>
+  </data>
+  <data name="Device_Shorter" xml:space="preserve">
+    <value>{0}: Bei {1} statt {2} dauert ein Job {3} kürzer.</value>
+  </data>
+  <data name="Device_NothingSlows" xml:space="preserve">
+    <value>Noch hat kein Messwert die Dauer klar verändert ({0} Läufe bisher).</value>
+  </data>
+  <data name="Device_Limits" xml:space="preserve">
+    <value>Für Jobs freigegeben</value>
+  </data>
+  <data name="Device_LimitCores" xml:space="preserve">
+    <value>Kerne</value>
+  </data>
+  <data name="Device_OfTotal" xml:space="preserve">
+    <value>{0} von {1}</value>
+  </data>
+  <data name="Device_LimitJobs" xml:space="preserve">
+    <value>Gleichzeitig</value>
+  </data>
+  <data name="Device_AllProjects" xml:space="preserve">
+    <value>alle</value>
+  </data>
+  <data name="Device_Yes" xml:space="preserve">
+    <value>ja</value>
+  </data>
+  <data name="Device_No" xml:space="preserve">
+    <value>nein</value>
+  </data>
+  <data name="Device_RecentJobs" xml:space="preserve">
+    <value>Letzte Jobs</value>
+  </data>
+  <data name="Device_AllJobs" xml:space="preserve">
+    <value>Alle im Verlauf</value>
+  </data>
+  <data name="Device_Celsius" xml:space="preserve">
+    <value>{0} °C</value>
+  </data>
+  <data name="Device_Watts" xml:space="preserve">
+    <value>{0} W</value>
+  </data>
+  <data name="Device_Megahertz" xml:space="preserve">
+    <value>{0} MHz</value>
+  </data>
+  <data name="Device_PerSecond" xml:space="preserve">
+    <value>{0}/s</value>
+  </data>
+  <data name="Sensor_cpu_percent" xml:space="preserve">
+    <value>Prozessorlast</value>
+  </data>
+  <data name="Sensor_foreign_cpu_percent" xml:space="preserve">
+    <value>Last durch andere Programme</value>
+  </data>
+  <data name="Sensor_busiest_core_percent" xml:space="preserve">
+    <value>Vollster Kern</value>
+  </data>
+  <data name="Sensor_iowait_percent" xml:space="preserve">
+    <value>Warten auf die Festplatte</value>
+  </data>
+  <data name="Sensor_steal_percent" xml:space="preserve">
+    <value>Vom Serveranbieter abgezogen</value>
+  </data>
+  <data name="Sensor_load1" xml:space="preserve">
+    <value>Arbeit in der Warteschlange</value>
+  </data>
+  <data name="Sensor_runnable" xml:space="preserve">
+    <value>Laufende Threads</value>
+  </data>
+  <data name="Sensor_cpu_mhz" xml:space="preserve">
+    <value>Prozessortakt</value>
+  </data>
+  <data name="Sensor_cpu_temp" xml:space="preserve">
+    <value>Prozessortemperatur</value>
+  </data>
+  <data name="Sensor_cpu_speed_limit_percent" xml:space="preserve">
+    <value>Erlaubte Prozessorleistung</value>
+  </data>
+  <data name="Sensor_cpu_wait_percent" xml:space="preserve">
+    <value>Warten auf den Prozessor</value>
+  </data>
+  <data name="Sensor_mem_wait_percent" xml:space="preserve">
+    <value>Warten auf Speicher</value>
+  </data>
+  <data name="Sensor_disk_wait_percent" xml:space="preserve">
+    <value>Warten auf die Festplatte</value>
+  </data>
+  <data name="Sensor_mem_stall_percent" xml:space="preserve">
+    <value>Stillstand wegen Speicher</value>
+  </data>
+  <data name="Sensor_disk_stall_percent" xml:space="preserve">
+    <value>Stillstand wegen Festplatte</value>
+  </data>
+  <data name="Sensor_mem_free" xml:space="preserve">
+    <value>Freier Speicher</value>
+  </data>
+  <data name="Sensor_host_mem_free" xml:space="preserve">
+    <value>Freier Speicher des PCs</value>
+  </data>
+  <data name="Sensor_mem_cached" xml:space="preserve">
+    <value>Dateicache</value>
+  </data>
+  <data name="Sensor_mem_pressure" xml:space="preserve">
+    <value>Speicherdruck</value>
+  </data>
+  <data name="Sensor_swap_used" xml:space="preserve">
+    <value>Ausgelagerter Speicher</value>
+  </data>
+  <data name="Sensor_swap_io" xml:space="preserve">
+    <value>Auslagern</value>
+  </data>
+  <data name="Sensor_disk_free" xml:space="preserve">
+    <value>Freier Festplattenplatz</value>
+  </data>
+  <data name="Sensor_disk_read" xml:space="preserve">
+    <value>Lesen von der Festplatte</value>
+  </data>
+  <data name="Sensor_disk_write" xml:space="preserve">
+    <value>Schreiben auf die Festplatte</value>
+  </data>
+  <data name="Sensor_disk_busy_percent" xml:space="preserve">
+    <value>Festplattenlast</value>
+  </data>
+  <data name="Sensor_net_in" xml:space="preserve">
+    <value>Netzwerk eingehend</value>
+  </data>
+  <data name="Sensor_net_out" xml:space="preserve">
+    <value>Netzwerk ausgehend</value>
+  </data>
+  <data name="Sensor_gpu_percent" xml:space="preserve">
+    <value>Grafiklast</value>
+  </data>
+  <data name="Sensor_gpu_mem_used" xml:space="preserve">
+    <value>Belegter Grafikspeicher</value>
+  </data>
+  <data name="Sensor_gpu_temp" xml:space="preserve">
+    <value>Grafiktemperatur</value>
+  </data>
+  <data name="Sensor_gpu_watts" xml:space="preserve">
+    <value>Stromverbrauch der Grafikkarte</value>
+  </data>
+  <data name="Sensor_gpu_mhz" xml:space="preserve">
+    <value>Grafiktakt</value>
+  </data>
+  <data name="Sensor_jobs" xml:space="preserve">
+    <value>Jobs gleichzeitig</value>
+  </data>
+  <data name="Sensor_job_cpus" xml:space="preserve">
+    <value>Von Jobs genutzte Kerne</value>
+  </data>
+  <data name="JobsLast" xml:space="preserve">
+    <value>Zuletzt fertig: {0}, {1}</value>
+  </data>
+  <data name="JobsNoneYet" xml:space="preserve">
+    <value>Starte einen mit pcn run, dann erscheint er hier.</value>
+  </data>
+  <data name="OpenHistory" xml:space="preserve">
+    <value>Zum Verlauf</value>
+  </data>
+  <data name="PagePrevious" xml:space="preserve">
+    <value>Vorherige Seite</value>
+  </data>
+  <data name="PageNext" xml:space="preserve">
+    <value>Nächste Seite</value>
+  </data>
+  <data name="PageNumber" xml:space="preserve">
+    <value>Seite {0}</value>
+  </data>
+  <data name="PageRange" xml:space="preserve">
+    <value>{0} bis {1} von {2}</value>
+  </data>
+  <data name="PageRangeMore" xml:space="preserve">
+    <value>{0} bis {1} von mehr als {2}</value>
   </data>
 </root>

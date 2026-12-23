@@ -564,7 +564,7 @@ private struct DeviceTable: View {
                             .help(device.name)
                     }
                     cell(device.roles.isEmpty ? "–" : device.roles.joined(separator: ", "))
-                    cell(device.version ?? "–")
+                    cell(device.version.map(Texts.version) ?? "–")
                     cell(seen(device))
                 }
             }
@@ -638,7 +638,7 @@ private struct AboutTab: View {
                     Text(appVersion).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 }
                 LabeledContent(texts[.agentVersionLabel]) {
-                    Text(model.thisMac?.agentVersion ?? texts[.unknown])
+                    Text(model.thisMac?.agentVersion.map(Texts.version) ?? texts[.unknown])
                         .font(.system(.body, design: .monospaced))
                         .textSelection(.enabled)
                 }
@@ -654,7 +654,8 @@ private struct AboutTab: View {
     }
 
     private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+        // The bundle's own version is a bare number; build.sh adds the one that also names the commit.
+        (Bundle.main.object(forInfoDictionaryKey: "PCNVersion") as? String).map(Texts.version) ?? "–"
     }
 
     /// Shows the agent's log in Finder, or its folder while there is no log yet.

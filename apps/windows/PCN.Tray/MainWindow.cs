@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using PCN.Core.Design;
 using PCN.Core.Display;
@@ -40,6 +41,9 @@ internal sealed class MainWindow : Window
     private SidebarView sidebar = null!;
     private Grid pageHost = null!;
     private PageKind page = PageKind.Overview;
+    /// <summary>The device whose page is open or was open last.</summary>
+    private string? device;
+    private ViewContext context = null!;
     private bool builtLight;
     private RectInt32? restored;
     private bool placed;
@@ -69,6 +73,17 @@ internal sealed class MainWindow : Window
         SetMinimumSize();
 
         Content = root;
+        // F5 asks the hub again, like in a browser.
+        var refresh = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F5 };
+        refresh.Invoked += (_, e) =>
+        {
+            e.Handled = true;
+            data.Invalidate();
+            screens[page].Reload();
+            LoadSidebar();
+        };
+        root.KeyboardAccelerators.Add(refresh);
+        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         // Following Windows: a change of the Windows mode redraws the window in the other palette.
         root.ActualThemeChanged += (_, _) =>
         {
@@ -159,7 +174,7 @@ internal sealed class MainWindow : Window
 
         // Date pickers and other built-in controls speak the chosen language and formats too.
         if (texts.Culture.Name.Length > 0) root.Language = texts.Culture.Name;
-        var ctx = new ViewContext(palette, texts, model, data, settings, actions, DispatcherQueue);
+        var ctx = context = new ViewContext(palette, texts, model, data, settings, actions, DispatcherQueue);
         root.Children.Clear();
         root.RowDefinitions.Clear();
         root.Background = palette.Background;
@@ -180,7 +195,9 @@ internal sealed class MainWindow : Window
         screens[PageKind.Jobs] = new JobsScreen(ctx);
         screens[PageKind.History] = new HistoryScreen(ctx);
         screens[PageKind.Projects] = new ProjectsScreen(ctx);
+        screens[PageKind.Statistics] = new StatisticsScreen(ctx);
         screens[PageKind.Settings] = new SettingsScreen(ctx);
+        if (device is not null) screens[PageKind.Device] = new DeviceScreen(ctx, device);
         Navigate(page);
         if (IsShown) LoadSidebar();
     }
@@ -241,7 +258,7 @@ internal sealed class MainWindow : Window
     {
         if (screens.TryGetValue(page, out var old) && kind != page) old.Leave();
         page = kind;
-        sidebar.Select(kind);
+        sidebar.Select(kind, kind == PageKind.Device ? device : null);
         pageHost.Children.Clear();
         var screen = screens[kind];
         pageHost.Children.Add(screen);
@@ -260,6 +277,19 @@ internal sealed class MainWindow : Window
         }
         Navigate(PageKind.History);
         ((HistoryScreen)screens[PageKind.History]).ShowLog(job);
+    }
+
+    public void ShowHistory(HistoryFilter filter)
+    {
+        ((HistoryScreen)screens[PageKind.History]).Choose(filter);
+        Navigate(PageKind.History);
+    }
+
+    public void ShowDevice(string name)
+    {
+        if (name != device || !screens.ContainsKey(PageKind.Device)) screens[PageKind.Device] = new DeviceScreen(context, name);
+        device = name;
+        Navigate(PageKind.Device);
     }
 
     /// <summary>Shows the model's current state. Called on the UI thread.</summary>

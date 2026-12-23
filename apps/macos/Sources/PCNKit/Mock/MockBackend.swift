@@ -101,6 +101,11 @@ public actor MockBackend: Backend {
         return world.load(minutes: minutes, now: .now)
     }
 
+    public func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements {
+        try checkHub()
+        return world.measurements(of: device, hours: hours, now: .now)
+    }
+
     public func log(job: String, offset: Int64) async throws -> LogChunk {
         try checkHub()
         guard let text = world.logText(of: job, now: .now) else { throw BackendError.server(status: 404, code: "not_found") }

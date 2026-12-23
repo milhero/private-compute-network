@@ -74,9 +74,6 @@ func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name 
 func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 	spec := job.Spec
 	because := api.NewReason
-	if job.Pinned == d.Name && d.BlockedReason != nil && d.BlockedReason.Code == api.ReasonCodeOnBattery {
-		d.Blocked, d.BlockedReason = "", nil // whoever names the device wants it there anyway
-	}
 	switch {
 	case job.Pinned != "" && job.Pinned != d.Name:
 		return because(api.ReasonCodePinnedElsewhere)
@@ -88,9 +85,9 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return because(api.ReasonCodeOffline)
 	case d.Paused != api.PauseOff:
 		return because(api.ReasonCodePaused)
-	case d.BlockedReason != nil:
+	case d.BlockedReason != nil && !runsAnyway(job, d):
 		return d.BlockedReason
-	case d.Blocked != "":
+	case d.BlockedReason == nil && d.Blocked != "":
 		return api.ReasonOther(d.Blocked)
 	case d.Wake != nil && !d.Wake.ShutdownAt.IsZero():
 		return because(api.ReasonCodeShuttingDown)
@@ -123,6 +120,23 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return because(api.ReasonCodeBusy)
 	}
 	return nil
+}
+
+// BusyHold is the longest a job waits for a device that other programs keep busy.
+const BusyHold = 10 * time.Minute
+
+// runsAnyway reports whether a job goes to a device although it takes no others: on battery when the job
+// names it, and while other programs keep it busy also when the job can run nowhere else or has waited
+// long enough. Every other block holds for all jobs.
+func runsAnyway(job store.JobRow, d api.Device) bool {
+	named := job.Pinned == d.Name
+	switch d.BlockedReason.Code {
+	case api.ReasonCodeOnBattery:
+		return named
+	case api.ReasonCodeCPUBusy:
+		return named || job.Spec.Locality == api.LocalityVPSOnly || job.Waited >= BusyHold
+	}
+	return false
 }
 
 // summarize returns the text of the most common reason, the first in order on a tie.
@@ -256,13 +270,14 @@ func (s *Scheduler) Pass() error {
 			return err
 		}
 		j.Expected, j.ExpectedCPUs = expectedMemory(j.Spec, history), s.crowd(devices).cpus(j.Spec)
+		j.Waited = now.Sub(j.Created)
 		est := s.estimateWith(j, size, devices, usage, active, history)
 		for _, d := range est.Devices {
 			if d.Eligible {
 				wanted[d.Device] = true
 			}
 		}
-		dec := decide(est, now.Sub(j.Created))
+		dec := decide(est, j.Waited)
 		if dec.wake != "" {
 			if _, ok := toWake[dec.wake]; !ok {
 				toWake[dec.wake] = j.Spec.Label() + " finishes sooner there"
@@ -484,7 +499,9 @@ func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []
 		}
 		switch {
 		case r == nil:
-		case r.Code == api.ReasonCodeBusy:
+		case r.Code == api.ReasonCodeBusy || r.Code == api.ReasonCodeCPUBusy:
+			// Busy with other programs is busy too: the device stays in the comparison, so a sleeping
+			// one is only woken when that pays off.
 			st.Busy = true
 		default:
 			st.Reason = r
@@ -577,6 +594,7 @@ func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates
 		var waiting *api.Reason
 		if j.State == api.JobQueued {
 			expect(&j)
+			j.Waited = now.Sub(j.Created)
 			_, waiting, _ = Pick(j, devices, usage)
 		}
 		var size int64

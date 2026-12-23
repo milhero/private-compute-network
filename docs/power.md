@@ -60,8 +60,8 @@ shut down.
 The agent looks at the machine with every heartbeat. New jobs stop while one of these holds, and
 start again after two quiet minutes (`calm`):
 
-- the NVIDIA GPU is busier than `gpu_percent` (40 %) for two samples in a row, not counting pcn's
-  own GPU jobs;
+- the GPU is busier than `gpu_percent` for a few samples in a row, not counting pcn's own GPU jobs:
+  an NVIDIA GPU 40 % for two samples, a Mac's 70 % for three, since it also draws the screen;
 - a program from `processes` runs, for example `train.py` or `blender.exe`;
 - the desktop app reports a full-screen program in front (`fullscreen`), which catches lighter
   games too.
@@ -82,7 +82,7 @@ presence:
 
 ## What the agent reads
 
-Only this: the GPU load from `nvidia-smi`, the names of running programs (from `/proc`, and under
+Only this: the GPU load from `nvidia-smi` or a Mac's `ioreg`, the names of running programs (from `/proc`, and under
 WSL2 from `tasklist.exe`), whether an Explorer shell runs (someone is signed in to Windows), and
 what the desktop app reports through `POST /v1/local/presence`. Nothing of it leaves the machine
 except the reason for a block ("gaming", "GPU busy (85 %)", "train.py running") and whether

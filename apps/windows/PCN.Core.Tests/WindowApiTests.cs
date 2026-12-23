@@ -54,7 +54,7 @@ public class WindowApiTests
     {
         var load = WireFormat.ParseLoadHistory(Fixture.Bytes("load.json"));
         Assert.Equal(60, load.Minutes);
-        Assert.Equal([51.5, 56.0], load.Devices["pc"].Select(p => p.CpuPercent));
+        Assert.Equal([51.5, 97.0], load.Devices["pc"].Select(p => p.Percent));
         Assert.Empty(load.Devices["vps"]);
         Assert.Equal(new DateTimeOffset(2026, 12, 17, 21, 17, 0, TimeSpan.Zero), load.Devices["pc"][1].At);
     }

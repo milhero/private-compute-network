@@ -71,7 +71,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
             case TrayState.Paused:
                 return this[K.SubtitlePaused];
             case TrayState.Blocked:
-                return Reason(s.ThisDevice?.Blocked);
+                return Reason(s.ThisDevice?.BlockedReason, s.ThisDevice?.Blocked);
             case TrayState.HubUnreachable:
                 return s.LastHubUpdate is { } last
                     ? Format(K.SubtitleLastKnown, TimeOfDay(last))
@@ -121,7 +121,12 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         }
     }
 
-    public string CpuLabel(Device device) => Format(K.Cpu, Percent(device.Load.CpuPercent));
+    /// <summary>The device's busiest part: "CPU 24 %" or "GPU 100 %".</summary>
+    public string LoadLabel(DeviceLoad load) => Format(load.Busiest.IsGpu ? K.Gpu : K.Cpu, Percent(load.Busiest.Percent));
+
+    /// <summary>Both parts, for the pointer: "CPU 24 % · GPU 100 %".</summary>
+    public string LoadDetail(DeviceLoad load) =>
+        Format(K.Cpu, Percent(load.CpuPercent)) + (load.GpuPercent is { } gpu ? Separator + Format(K.Gpu, Percent(gpu)) : "");
 
     // MARK: Jobs
 
@@ -309,12 +314,218 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         return Culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek).TrimEnd('.');
     }
 
+    /// <summary>The label under a bar of the given unit.</summary>
+    public string BarLabel(DateTimeOffset start, BarUnit unit) => unit switch
+    {
+        BarUnit.Hour => BarLabel(start, StatsBucket.Hour),
+        BarUnit.Weekday => BarLabel(start, StatsBucket.Day),
+        BarUnit.Day => BarLabel(start, StatsBucket.Day, month: true),
+        BarUnit.Week => DayAndMonth(TimeZoneInfo.ConvertTime(start, zone)),
+        _ => Culture.DateTimeFormat.GetAbbreviatedMonthName(TimeZoneInfo.ConvertTime(start, zone).Month).TrimEnd('.'),
+    };
+
+    /// <summary>What a bar covers, for the pointer.</summary>
+    public string BarSpan(DateTimeOffset start, BarUnit unit) => unit switch
+    {
+        BarUnit.Week => Format(K.StatsFrom, Day(start)),
+        BarUnit.Month => TimeZoneInfo.ConvertTime(start, zone).ToString("Y", Culture),
+        _ => BarLabel(start, unit),
+    };
+
+    /// <summary>"07.12." or "12/07": the short date of the user's format without its year.</summary>
+    private string DayAndMonth(DateTimeOffset local)
+    {
+        var date = Culture.DateTimeFormat;
+        var parts = date.ShortDatePattern.Split(date.DateSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var pattern = string.Join(date.DateSeparator, parts.Where(p => !p.Contains('y')).Select(p => p.Trim().StartsWith('d') ? "dd" : "MM"));
+        return local.ToString(date.DateSeparator == "." ? pattern + "." : pattern, Culture);
+    }
+
+    /// <summary>A date without the time in the user's format, e.g. "18.12.2026".</summary>
+    public string Day(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("d", Culture);
+
+    // MARK: A device's page
+
+    public string SpanName(DeviceSpan span) => span switch
+    {
+        DeviceSpan.Hour => this[K.DeviceSpanHour],
+        DeviceSpan.Day => this[K.DeviceSpanDay],
+        _ => SpanName(StatisticsSpan.SevenDays),
+    };
+
+    /// <summary>What the device has and how much of it is in use now; nothing while it is away.</summary>
+    public IReadOnlyList<(string Title, string Value, string Detail)> DeviceFigures(Device device)
+    {
+        if (!device.Online) return [];
+        var load = device.Load;
+        string Details(params string?[] parts) => string.Join(Separator, parts.OfType<string>());
+        var figures = new List<(string, string, string)>
+        {
+            (this[K.DeviceProcessor], Percent(load.CpuPercent),
+                Details(load.Cores > 0 ? Format(K.DeviceCores, load.Cores) : null, Measured("cpu_temp", load.CpuTemperature))),
+        };
+        if (load.GpuPercent is { } gpu)
+            figures.Add((this[K.DeviceGraphics], Percent(gpu), Details(Measured("gpu_temp", load.GpuTemperature), Measured("gpu_watts", load.GpuWatts))));
+        if (load.Memory.Total > 0)
+            figures.Add((this[K.DeviceMemoryFree], Bytes(load.Memory.Free), Details(Format(K.DeviceOf, Bytes(load.Memory.Total)))));
+        if (load.DiskFree > 0)
+            figures.Add((this[K.DeviceDiskFree], Bytes(load.DiskFree), Details(load.CacheUsed > 0 ? Format(K.DeviceCache, Bytes(load.CacheUsed)) : null)));
+        return figures;
+    }
+
+    private string? Measured(string sensor, double? value) => value is { } v ? SensorValue(sensor, v) : null;
+
+    /// <summary>What jobs may use of the device, one title and value per row.</summary>
+    public IReadOnlyList<(string Title, string Value)> DeviceLimits(Device device)
+    {
+        var limits = device.Limits;
+        var cores = limits.Cpus.ToString("0.#", Culture);
+        return
+        [
+            (this[K.DeviceLimitCores], device.Load.Cores > 0 ? Format(K.DeviceOfTotal, cores, device.Load.Cores) : cores),
+            (this[K.DeviceMemory], Bytes(limits.Memory)),
+            (this[K.DeviceGraphics], this[limits.Gpu ? K.DeviceYes : K.DeviceNo]),
+            (this[K.DeviceLimitJobs], JobCount(limits.MaxJobs)),
+            (this[K.NavProjects], device.Projects.Count > 0 ? string.Join(", ", device.Projects) : this[K.DeviceAllProjects]),
+        ];
+    }
+
+    /// <summary>What the hub found out about how long jobs take on the device, the strongest first.</summary>
+    public IReadOnlyList<string> DeviceSlows(Device device, DeviceMeasurements measured)
+    {
+        var lines = new List<string>();
+        // These lines wrap; a number stays together with its unit.
+        static string Whole(string value) => value.Replace(' ', '\u00a0');
+        // A device that takes one job at a time never has two side by side.
+        if (device.Limits.MaxJobs != 1 && measured is { Runs: > 0, Slowdown: >= 0.05 }) lines.Add(Format(K.DeviceBeside, Whole(Percent(100 * measured.Slowdown))));
+        lines.AddRange(measured.Influences.Where(i => Math.Abs(i.Effect) >= 0.01).OrderByDescending(i => Math.Abs(i.Effect)).Take(3).Select(i =>
+            Format(i.Effect > 0 ? K.DeviceLonger : K.DeviceShorter, SensorName(i.Sensor),
+                Whole(SensorValue(i.Sensor, i.Mean + i.Spread)), Whole(SensorValue(i.Sensor, i.Mean)), Whole(Percent(100 * Math.Abs(i.Effect))))));
+        if (lines.Count == 0) lines.Add(Format(K.DeviceNothingSlows, measured.Runs));
+        return lines;
+    }
+
+    /// <summary>A measured value in words; one this version does not know keeps the hub's name.</summary>
+    public string SensorName(string sensor)
+    {
+        var key = "Sensor_" + sensor;
+        var name = this[key];
+        return name == key ? sensor.Replace('_', ' ') : name;
+    }
+
+    /// <summary>A measured value with the unit its name implies.</summary>
+    public string SensorValue(string sensor, double value)
+    {
+        string Whole() => Math.Round(value, MidpointRounding.AwayFromZero).ToString("N0", Culture);
+        if (sensor.EndsWith("_percent", StringComparison.Ordinal)) return Percent(value);
+        if (sensor.EndsWith("_temp", StringComparison.Ordinal)) return Format(K.DeviceCelsius, Whole());
+        if (sensor.EndsWith("_mhz", StringComparison.Ordinal)) return Format(K.DeviceMegahertz, Whole());
+        if (sensor.EndsWith("_watts", StringComparison.Ordinal)) return Format(K.DeviceWatts, Whole());
+        return sensor switch
+        {
+            "disk_read" or "disk_write" or "net_in" or "net_out" or "swap_io" => Format(K.DevicePerSecond, Bytes((long)value)),
+            "mem_free" or "mem_cached" or "host_mem_free" or "swap_used" or "disk_free" or "gpu_mem_used" => Bytes((long)value),
+            _ => value.ToString("0.#", Culture),
+        };
+    }
+
+    /// <summary>The name of a curve in the legend.</summary>
+    public string CurveName(string sensor) =>
+        sensor == DevicePage.Memory ? this[K.DeviceMemory] : sensor.StartsWith("gpu", StringComparison.Ordinal) ? "GPU" : "CPU";
+
+    public string CurveTick(DeviceSpan span, DateTimeOffset at) => span == DeviceSpan.Week ? BarLabel(at, BarUnit.Weekday) : TimeOfDay(at);
+
+    /// <summary>One step of the curves, for the pointer: "14:20: CPU 24 % · GPU 100 %". Null where nothing was measured.</summary>
+    public string? CurveTip(DeviceCurves curves, IReadOnlyList<Curve> lines, int step)
+    {
+        var parts = lines.Where(l => l.Points[step] is not null)
+            .Select(l => CurveName(l.Sensor) + " " + (l.Sensor == DevicePage.Memory ? Percent(l.Points[step]!.Value) : SensorValue(l.Sensor, l.Points[step]!.Value))).ToList();
+        if (parts.Count == 0) return null;
+        var at = curves.Start + curves.Step * step;
+        return (curves.Span == DeviceSpan.Week ? BarLabel(at, BarUnit.Weekday) + " " : "") + TimeOfDay(at) + ": " + string.Join(Separator, parts);
+    }
+
+    // MARK: Statistics
+
+    public string SpanName(StatisticsSpan span) => span switch
+    {
+        StatisticsSpan.Today => this[K.PeriodToday],
+        StatisticsSpan.All => this[K.SpanAll],
+        _ => Format(K.SpanDays, Statistics.DaysOf(span) ?? 0),
+    };
+
+    public string JobCount(int count) => count == 1 ? this[K.StatsOneJob] : Format(K.StatsJobCount, count.ToString("N0", Culture));
+
+    /// <summary>"Compute time today", "… in the last 7 days" or "… since 17.12.2026".</summary>
+    public string StatisticsTitle(StatisticsModel model) => model.Span switch
+    {
+        StatisticsSpan.Today => this[K.ChartToday],
+        StatisticsSpan.All => model.Since is { } since ? Format(K.StatsChartSince, Day(since)) : this[K.KpiComputed],
+        _ => Format(K.StatsChartDays, model.Days),
+    };
+
+    /// <summary>The day, or today the hour, that computed most; null while nothing has.</summary>
+    public string? Busiest(StatisticsModel model) => model.Busiest is not { } bar ? null
+        : model.Span == StatisticsSpan.Today
+            ? Format(K.StatsBusiestHour, TimeOfDay(bar.Start), Length(bar.Total))
+            : Format(K.StatsBusiestDay, Day(bar.Start), Length(bar.Total));
+
+    /// <summary>"12.5 per active day"; today, on how many of the devices.</summary>
+    public string JobsDetail(StatisticsModel model)
+    {
+        if (model.Jobs == 0) return this[K.KpiNoJobs];
+        if (model.Span == StatisticsSpan.Today) return Format(K.StatsDevicesUsed, model.Devices.Count(d => d.Jobs > 0), model.Devices.Count);
+        return Format(K.StatsPerActiveDay, ((double)model.Jobs / Math.Max(1, model.ActiveDays)).ToString("#,0.#", Culture));
+    }
+
+    /// <summary>"on 5 of 7 days"; "not used" without a job; nothing for a single day.</summary>
+    public string UsageDetail(Usage usage, StatisticsModel model) =>
+        usage.Jobs == 0 ? this[K.StatsUnused] : model.Days > 1 ? Format(K.StatsActiveDays, usage.ActiveDays, model.Days) : "";
+
     /// <summary>A date with the time of day in the user's format, e.g. "18.12.2026 14:32".</summary>
     public string DateAndTime(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone).ToString("g", Culture);
 
+    /// <summary>The same for lists: without the year while it is the current one, e.g. "18.12. 14:32".</summary>
+    public string DateAndTime(DateTimeOffset time, DateTimeOffset now)
+    {
+        var local = TimeZoneInfo.ConvertTime(time, zone);
+        if (local.Year != TimeZoneInfo.ConvertTime(now, zone).Year) return DateAndTime(time);
+        var day = Culture.DateTimeFormat.ShortDatePattern.Replace("y", "").Trim('/', '-', ' ').TrimStart('.', ' ');
+        return local.ToString(day, Culture) + " " + local.ToString("t", Culture);
+    }
+
+    /// <summary>
+    /// A version as people say it: "0.3.0", and between two versions with the commit that tells
+    /// builds apart, "0.3.0 (1a2b3c4)". What is no version, such as a bare commit, stays as it is.
+    /// </summary>
+    public static string Version(string version)
+    {
+        var m = Described().Match(version);
+        if (!m.Success) return version;
+        var notes = new[] { m.Groups["commit"], m.Groups["dirty"] }.Where(g => g.Success).Select(g => g.Value).ToList();
+        return m.Groups["number"].Value + (notes.Count > 0 ? " (" + string.Join(", ", notes) + ")" : "");
+    }
+
+    [GeneratedRegex(@"^v?(?<number>\d+\.\d+(\.\d+)?)(-\d+-g(?<commit>[0-9a-f]+))?(-(?<dirty>dirty))?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Described();
+
+    /// <summary>"21 to 40 of 147"; "of more than 1,000" while the hub has rows that were not asked for yet.</summary>
+    public string PageRange(int page, int size, int rows, bool more) =>
+        Format(more ? K.PageRangeMore : K.PageRange, ((page - 1) * size + 1).ToString("N0", Culture),
+            Math.Min(page * size, rows).ToString("N0", Culture), rows.ToString("N0", Culture));
+
+    /// <summary>Under "No active jobs": the job that finished last, or how to start the first one.</summary>
+    public string JobsNone(IReadOnlyList<Job> jobs, DateTimeOffset now) =>
+        jobs.Where(j => j.State.IsTerminal() && j.Finished is not null).MaxBy(j => j.Finished) is { } last
+            ? Format(K.JobsLast, JobName(last), Ago(last.Finished!.Value, now)) : this[K.JobsNoneYet];
+
+    /// <summary>A line without the detail in brackets at its end, for a place too narrow for both.</summary>
+    public static string Brief(string text) =>
+        text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var at ? text[..at] : text;
+
     /// <summary>When a job ended: the time of day for today, with the date for an earlier day.</summary>
     public string FinishedAt(DateTimeOffset time, DateTimeOffset now) =>
-        TimeZoneInfo.ConvertTime(time, zone).Date == TimeZoneInfo.ConvertTime(now, zone).Date ? TimeOfDay(time) : DateAndTime(time);
+        TimeZoneInfo.ConvertTime(time, zone).Date == TimeZoneInfo.ConvertTime(now, zone).Date ? TimeOfDay(time) : DateAndTime(time, now);
 
     public string QueuedJobDetail(Job job) =>
         job.Spec.Gpu ? Format(K.NeedsGpu, job.Spec.Project) : job.Spec.Project;
@@ -371,7 +582,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
     public string AgentInfo(LocalStatus me)
     {
         var parts = new List<string> { me.Device };
-        if (me.AgentVersion is { } version) parts.Add(Format(K.AgentVersion, version));
+        if (me.AgentVersion is { } version) parts.Add(Format(K.AgentVersion, Version(version)));
         if (me.CacheLimit > 0) parts.Add(Format(K.Cache, Bytes(me.CacheUsed), Bytes(me.CacheLimit)));
         return string.Join(Separator, parts.Where(p => p.Length > 0));
     }
@@ -428,7 +639,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         string? text = reason.Code switch
         {
             "other" => Reason(Arg("text") ?? fallback),
-            "process" or "gpu_busy" or "runtime_down" => Named("Code_" + reason.Code, reason.Args),
+            "process" or "gpu_busy" or "cpu_busy" or "runtime_down" => Named("Code_" + reason.Code, reason.Args),
             "disk_low" => Named(K.CodeDiskLow, new Dictionary<string, string>
             {
                 ["free"] = HumanBytes(Arg("free")),

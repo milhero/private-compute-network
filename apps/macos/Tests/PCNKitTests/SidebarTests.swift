@@ -17,8 +17,8 @@ struct SidebarTests {
 
     @Test func thisDeviceComesFirstAndCurvesKeepGaps() throws {
         let load = LoadHistory(minutes: 60, devices: ["pc": [
-            LoadPoint(at: Make.now.addingTimeInterval(-180), cpuPercent: 40),
-            LoadPoint(at: Make.now.addingTimeInterval(-60), cpuPercent: 56),
+            LoadPoint(at: Make.now.addingTimeInterval(-180), percent: 40),
+            LoadPoint(at: Make.now.addingTimeInterval(-60), percent: 56),
         ]])
         let s = Sidebar.build(devices: [Make.device("alpha", color: "blue"), Make.device("pc", color: "purple", cpu: 56)],
                               jobs: [], thisDevice: "pc", load: load, now: Make.now)

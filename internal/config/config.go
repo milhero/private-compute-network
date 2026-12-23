@@ -140,7 +140,7 @@ type Agent struct {
 // Presence holds the rules for a machine that people also use, such as a gaming PC.
 type Presence struct {
 	// GPUPercent blocks new jobs while the GPU is busier than this, not counting pcn's own GPU
-	// jobs. 0 turns the check off. Needs nvidia-smi.
+	// jobs. 0 turns the check off. Read with nvidia-smi, on a Mac with ioreg.
 	GPUPercent int `yaml:"gpu_percent"`
 	// Processes block new jobs while any of them runs: a program name such as "train.py" or
 	// "blender.exe", compared without case.
@@ -172,6 +172,14 @@ const (
 	WhileActiveAway   = "away"
 )
 
+// defaultGPUPercent is higher on a Mac, where the same GPU draws the screen and is never quite idle.
+func defaultGPUPercent() int {
+	if goruntime.GOOS == "darwin" {
+		return 70
+	}
+	return 40
+}
+
 // AgentDefaults are used for every field agent.yml leaves out.
 func AgentDefaults() Agent {
 	// A job asks for 2 CPUs unless it says otherwise, so a small machine offers those too.
@@ -189,7 +197,7 @@ func AgentDefaults() Agent {
 		LocalAPI:      "127.0.0.1:7444",
 		Heartbeat:     api.Duration(10 * time.Second),
 		Presence: Presence{
-			GPUPercent:   40,
+			GPUPercent:   defaultGPUPercent(),
 			Fullscreen:   true,
 			ThrottleCPUs: 2,
 			Calm:         api.Duration(2 * time.Minute),

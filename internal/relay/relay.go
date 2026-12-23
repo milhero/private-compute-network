@@ -19,6 +19,7 @@ import (
 // decides on each whether this device may.
 var routes = []string{
 	"GET /v1/devices",
+	"GET /v1/devices/{name}/measurements",
 	"GET /v1/jobs",
 	"GET /v1/jobs/{id}",
 	"GET /v1/jobs/{id}/logs",

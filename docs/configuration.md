@@ -30,7 +30,7 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `local_api` | `127.0.0.1:7444` | address for the desktop apps; `off` turns it off |
 | `heartbeat` | `10s` | how often the device reports to the hub |
 | `probes` | false | let the hub ask this device to check open ports from outside ([surface.md](surface.md)); only for the server |
-| `presence.gpu_percent` | 40 | no new jobs while the GPU is busier than this, pcn's own GPU jobs not counted; `0` off |
+| `presence.gpu_percent` | 40, on a Mac 70 | no new jobs while the GPU is busier than this, pcn's own GPU jobs not counted; `0` off |
 | `presence.processes` | none | no new jobs while one of these programs runs, e.g. `blender.exe` |
 | `presence.fullscreen` | true | no new jobs while a full-screen program is in front (reported by the desktop app) |
 | `presence.throttle_cpus` | 2 | CPUs a running job keeps while the machine is in use; `0` leaves it alone |
@@ -64,4 +64,5 @@ Next to `agent.yml`. The agent writes it when the desktop app changes a setting 
 | `result_retention` | `168h` | how long job results stay |
 | `log_retention` | `720h` | how long job logs stay |
 | `surface` | no targets | the attack surface report, see [surface.md](surface.md) |
+| `busy_percent` | 85 | a device gets no new jobs while other programs keep its processor busier than this for half a minute; it does again a minute after the load fell 15 points below. Jobs that can run nowhere else (`vps-only` or pinned) go there all the same, others after ten minutes of waiting. `0` off |
 | `stats.baseline_tag` | `vps` | devices with this tag are what the statistics count saved time against ([api.md](api.md#statistics)) |

@@ -61,7 +61,30 @@ func New(st *store.Store, bl *blobs.Store, ca *pki.CA, log *slog.Logger) *Server
 	s.Sched.BlobSize = bl.Size
 	s.Sched.WakeDevice = s.autoWake
 	s.Surface = s.newSurface()
+	s.recallLoad()
 	return s
+}
+
+// recallLoad fills the load curves from the stored measurements, so that they do not start empty
+// each time the hub does.
+func (s *Server) recallLoad() {
+	devices, err := s.Store.Devices()
+	if err != nil {
+		s.Log.Warn("cannot read the last load", "err", err)
+		return
+	}
+	for _, d := range devices {
+		points, err := s.Store.Measurements(d.Name, time.Minute, s.Store.Now().Add(-time.Hour))
+		if err != nil {
+			s.Log.Warn("cannot read the last load", "device", d.Name, "err", err)
+			continue
+		}
+		for _, p := range points {
+			if cpu, ok := p.Values[api.SensorCPU]; ok {
+				s.Load.Add(d.Name, p.At, cpu.Mean, max(cpu.Mean, p.Values[api.SensorGPU].Mean))
+			}
+		}
+	}
 }
 
 // Stop ends waiting lease requests, event streams and followed logs, so that a shutdown does not

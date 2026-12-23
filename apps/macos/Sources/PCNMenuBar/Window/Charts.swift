@@ -6,7 +6,7 @@ import SwiftUI
 /// bar tells its time per device.
 struct StackedBars: View {
     let chart: ComputeChart
-    let month: Bool
+    let unit: BarUnit
     @Environment(\.texts) private var texts
     @Environment(\.fontScale) private var scale
     @State private var hovered: Int?
@@ -32,7 +32,7 @@ struct StackedBars: View {
             ForEach(Array(chart.bars.enumerated()), id: \.offset) { index, bar in
                 ForEach(bar.segments, id: \.device) { segment in
                     BarMark(x: .value("Bucket", String(index)), y: .value("Time", segment.time),
-                            width: .fixed(month ? 9 : 22))
+                            width: .fixed(chart.bars.count > 24 ? 9 : 22))
                         .foregroundStyle(Palette.device(segment.color, device: segment.device))
                         .cornerRadius(2)
                 }
@@ -53,7 +53,7 @@ struct StackedBars: View {
             AxisMarks(values: chart.bars.indices.map(String.init)) { value in
                 if let index = value.as(String.self).flatMap(Int.init), showsLabel(index) {
                     AxisValueLabel(centered: true) {
-                        Text(texts.barLabel(chart.bars[index].start, bucket: chart.bucket, month: month))
+                        Text(texts.barLabel(chart.bars[index].start, unit: unit))
                             .scaled(11.5)
                             .foregroundStyle(chart.bars[index].isCurrent ? Palette.text : Palette.tertiaryText)
                     }
@@ -73,16 +73,20 @@ struct StackedBars: View {
         .frame(minHeight: Self.height + 20 * scale, idealHeight: Self.height + 20 * scale, maxHeight: .infinity)
     }
 
-    /// A month has too many bars to label each: the 1st and every 5th day; a day every third hour.
+    /// Many bars leave no room to label each: the 1st and every 5th day; a day every third hour.
     private func showsLabel(_ index: Int) -> Bool {
-        let text = texts.barLabel(chart.bars[index].start, bucket: chart.bucket, month: month)
-        if chart.bucket == .hour { return index % 3 == 0 }
-        guard month, let day = Int(text) else { return true }
-        return day == 1 || day % 5 == 0
+        switch unit {
+        case .hour: return index % 3 == 0
+        case .weekday: return true
+        case .day:
+            let day = Int(texts.barLabel(chart.bars[index].start, unit: unit)) ?? 1
+            return chart.bars.count <= 10 || day == 1 || day % 5 == 0
+        case .week, .month: return index % ((chart.bars.count - 1) / 12 + 1) == 0
+        }
     }
 
     private func tip(_ bar: ChartBar) -> String {
-        texts.barLabel(bar.start, bucket: chart.bucket, month: month) + ": "
+        texts.barSpan(bar.start, unit: unit) + ": "
             + bar.segments.map { $0.device + " " + texts.length($0.time) }.joined(separator: Texts.separator)
     }
 

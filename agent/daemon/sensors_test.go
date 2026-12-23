@@ -77,7 +77,4 @@ func TestMacTools(t *testing.T) {
 	if v, ok := parseSwapUsage("total = 6144.00M  used = 5000.75M  free = 1143.25M  (encrypted)"); !ok || v != 5000.75*float64(api.MiB) {
 		t.Fatal(v, ok)
 	}
-	if v, ok := parseDeviceUtilization(`"PerformanceStatistics" = {"Device Utilization %"=26,"x"=1}`); !ok || v != 26 {
-		t.Fatal(v, ok)
-	}
 }

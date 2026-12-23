@@ -151,3 +151,63 @@ func TestMeasuredRunsMakeRoom(t *testing.T) {
 		t.Fatalf("%d jobs side by side, want 4 (12 cores asked of 11)", n)
 	}
 }
+
+func TestABusyServerTakesOnlyWhatMustRunThere(t *testing.T) {
+	busy := func(d *api.Device) {
+		d.Tags, d.BlockedReason, d.Blocked = []string{api.TagVPS}, api.ReasonCPUBusy(93), "processor busy (93 %)"
+	}
+	vps := dev("vps", busy)
+	for _, c := range []struct {
+		name string
+		job  func(*store.JobRow)
+		ok   bool
+	}{
+		{"a job that could run elsewhere", func(*store.JobRow) {}, false},
+		{"a deploy step", func(j *store.JobRow) { j.Spec.Locality = api.LocalityVPSOnly }, true},
+		{"pinned to it", func(j *store.JobRow) { j.Pinned = "vps" }, true},
+		{"waited a while", func(j *store.JobRow) { j.Waited = BusyHold - time.Second }, false},
+		{"waited long enough", func(j *store.JobRow) { j.Waited = BusyHold }, true},
+	} {
+		j := job(nil)
+		c.job(&j)
+		_, reason, ok := Pick(j, []api.Device{vps}, nil)
+		if ok != c.ok || (!ok && reason.Code != api.ReasonCodeCPUBusy) {
+			t.Errorf("%s: ok=%v %+v", c.name, ok, reason)
+		}
+	}
+	// Any other block holds for every job.
+	j := job(func(s *api.JobSpec) { s.Locality = api.LocalityVPSOnly })
+	j.Waited = time.Hour
+	if _, _, ok := Pick(j, []api.Device{dev("vps", func(d *api.Device) { busy(d); d.BlockedReason = api.ReasonGaming() })}, nil); ok {
+		t.Error("ran beside a game")
+	}
+	if name, _, _ := Pick(job(nil), []api.Device{vps, dev("mac", nil)}, nil); name != "mac" {
+		t.Errorf("went to %q", name)
+	}
+}
+
+// A busy server stays in the comparison: a sleeping device is woken for a long job, not for a short one.
+func TestABusyServerDoesNotWakeAnotherDeviceForLittle(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "hub.db"), bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sch := New(s, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	vps := dev("vps", func(d *api.Device) { d.Tags, d.Score, d.BlockedReason = []string{api.TagVPS}, 1, api.ReasonCPUBusy(95) })
+	pc := dev("pc", func(d *api.Device) {
+		d.Online, d.Score = false, 2
+		d.Wake = &api.Wake{Auto: true, BootTime: api.Duration(40 * time.Second)}
+	})
+	for _, c := range []struct {
+		run  time.Duration
+		wake string
+	}{{30 * time.Second, ""}, {20 * time.Minute, "pc"}} {
+		j := job(nil)
+		history := []store.Run{{Device: "vps", State: api.JobSucceeded, Timings: api.Timings{Run: api.Duration(c.run)}}}
+		est := sch.estimateWith(j, 0, []api.Device{vps, pc}, nil, nil, history)
+		if d := decide(est, time.Minute); d.device != "" || d.wake != c.wake {
+			t.Errorf("%v: %+v", c.run, d)
+		}
+	}
+}

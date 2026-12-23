@@ -133,7 +133,7 @@ private struct RunRow: View {
                 Line(texts.place(job), size: 12, color: Palette.secondaryText, mono: true)
                     .frame(maxWidth: 160, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
-                Text(job.finished.map(texts.dateAndTime) ?? "")
+                Text(job.finished.map { texts.dateAndTime($0, now: .now) } ?? "")
                     .scaled(12)
                     .foregroundStyle(Palette.tertiaryText)
                     .lineLimit(1)

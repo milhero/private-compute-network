@@ -167,6 +167,10 @@ public partial class App : Application, IAppActions
 
     public void ShowLog(Job job) => window.ShowLog(job);
 
+    public void ShowHistory(HistoryFilter filter) => window.ShowHistory(filter);
+
+    public void ShowDevice(string device) => window.ShowDevice(device);
+
     /// <summary>Applies a change of language, look or font size to everything on screen.</summary>
     public void Restyle()
     {

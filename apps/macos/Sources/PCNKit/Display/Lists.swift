@@ -30,7 +30,18 @@ public enum JobsPage {
 }
 
 public enum HistoryRange: String, Sendable, CaseIterable, Codable {
-    case today, week, month, all
+    case today, threeDays, week, month, all
+
+    /// The range that covers a span of the statistics.
+    public init(_ span: StatisticsSpan) {
+        self = switch span {
+        case .today: .today
+        case .threeDays: .threeDays
+        case .sevenDays: .week
+        case .thirtyDays: .month
+        case .all: .all
+        }
+    }
 }
 
 /// The filters above the history table.
@@ -53,6 +64,7 @@ public struct HistoryFilter: Sendable, Hashable {
         let today = Zones.utc.startOfDay(for: Zones.wall(now, zone: zone))
         let since: Date? = switch range {
         case .today: Zones.instant(wall: today, zone: zone)
+        case .threeDays: Zones.instant(wall: today.adding(days: -2), zone: zone)
         case .week: Zones.instant(wall: today.adding(days: -6), zone: zone)
         case .month: Zones.instant(wall: today.adding(days: -29), zone: zone)
         case .all: nil
@@ -78,6 +90,20 @@ public enum HistoryPage {
     /// The job the next page continues after; nil when this page was the last.
     public static func nextBefore(_ page: [Job], pageSize: Int) -> String? {
         page.count >= pageSize && !page.isEmpty ? page.last?.id : nil
+    }
+}
+
+/// The pages of a long list, numbered from 1.
+public enum Pages {
+    public static func count(rows: Int, size: Int) -> Int { max(1, (rows + size - 1) / size) }
+
+    /// The numbers to offer, nil for a gap: the first and the last page and the ones around the
+    /// open page. Always seven when there are more, so the row does not move under the pointer.
+    public static func numbers(_ page: Int, of count: Int) -> [Int?] {
+        if count <= 7 { return Array(1...count) }
+        if page <= 4 { return [1, 2, 3, 4, 5, nil, count] }
+        if page >= count - 3 { return [1, nil, count - 4, count - 3, count - 2, count - 1, count] }
+        return [1, nil, page - 1, page, page + 1, nil, count]
     }
 }
 

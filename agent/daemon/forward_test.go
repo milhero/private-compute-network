@@ -75,7 +75,7 @@ func TestPresenceRefusesImpossibleLoad(t *testing.T) {
 
 func TestForwardsStatsAndLoad(t *testing.T) {
 	_, _, call := localAgent(t)
-	for _, p := range []string{"/v1/stats?group=project&bucket=hour", "/v1/load?minutes=5"} {
+	for _, p := range []string{"/v1/stats?group=project&bucket=hour", "/v1/load?minutes=5", "/v1/devices/desk/measurements?hours=24&values=cpu_percent"} {
 		if code, body := call("GET", p, ""); code != 200 {
 			t.Errorf("%s: %d %s", p, code, body)
 		}
