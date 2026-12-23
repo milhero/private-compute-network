@@ -19,13 +19,13 @@ Linux and WSL2: `/etc/pcn/agent.yml`. Mac: `~/Library/Application Support/Privat
 | `limits.memory` | half the memory | memory all jobs together may use; `pcn-agent join` writes the value for this machine into a new `agent.yml`, `4G` where the line is missing |
 | `limits.gpu` | false | the device offers its GPU; video jobs then use it |
 | `cache_limit` | `20G` | size of the dependency caches; the oldest are removed beyond it |
-| `min_disk_free` | `5G` | below this much free space the device trims its cache and then takes no new jobs; below half of it, running jobs are stopped; `0` turns the check off |
+| `min_disk_free` | `5G` | below this much free space the device trims its cache, deletes the images it fetched and then takes no new jobs; below half of it, running jobs are stopped; `0` turns the check off |
 | `data_dir` | `/var/lib/pcn`, on a Mac next to the config | job folders and caches |
 | `runtime` | `docker`, on a Mac `apple` | container engine |
 | `network_pool` | `10.213.0.0/16` | addresses for job networks; the isolation firewall uses the same range |
 | `network_pool_v6` | `fd00:7063:6e00::/48` | IPv6 range for job networks on a Mac |
 | `dns` | the device's own | resolvers inside jobs; `pcn-agent join` sets public ones when jobs cannot reach the device's own, for example a router |
-| `registries` | none | hosts that service images may come from |
+| `registries` | six public ones | hosts that images of jobs and services may come from, see [project-file.md](project-file.md#public-images) |
 | `probe_image`, `probe_targets` | busybox, none | the isolation check: a probe container must fail to reach the hub and each target |
 | `local_api` | `127.0.0.1:7444` | address for the desktop apps; `off` turns it off |
 | `heartbeat` | `10s` | how often the device reports to the hub |

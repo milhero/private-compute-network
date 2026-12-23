@@ -295,7 +295,8 @@ func load() (*setup, error) {
 		JobsDir: filepath.Join(p.Data, "jobs"),
 		User:    user,
 		DNS:     cfg.DNS, Registries: cfg.Registries,
-		Log: log,
+		ImageLog: runner.ImageLogIn(p.Data),
+		Log:      log,
 	}
 	r.SetGPU(cfg.Limits.GPU)
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {

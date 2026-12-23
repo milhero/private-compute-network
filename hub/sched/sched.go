@@ -91,6 +91,8 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return api.ReasonOther(d.Blocked)
 	case d.Wake != nil && !d.Wake.ShutdownAt.IsZero():
 		return because(api.ReasonCodeShuttingDown)
+	case slices.ContainsFunc(spec.Features(), func(f string) bool { return !slices.Contains(d.Features, f) }):
+		return because(api.ReasonCodeAgentOutdated)
 	case len(spec.Arch) > 0 && !slices.Contains(spec.Arch, d.Arch):
 		return because(api.ReasonCodeArch)
 	case spec.Locality == api.LocalityVPSOnly && !slices.Contains(d.Tags, api.TagVPS):

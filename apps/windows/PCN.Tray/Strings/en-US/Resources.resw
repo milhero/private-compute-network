@@ -394,6 +394,9 @@
   <data name="Code_busy" xml:space="preserve">
     <value>All devices busy</value>
   </data>
+  <data name="Code_agent_outdated" xml:space="preserve">
+    <value>Agent needs an update</value>
+  </data>
   <data name="Code_too_few_cpus" xml:space="preserve">
     <value>Too few CPUs</value>
   </data>

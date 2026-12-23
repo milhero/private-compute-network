@@ -545,6 +545,22 @@
         }
       }
     },
+    "Code_agent_outdated": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent muss aktualisiert werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent needs an update"
+          }
+        }
+      }
+    },
     "Code_arch": {
       "localizations": {
         "de": {

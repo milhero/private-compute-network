@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,6 +69,45 @@ func (a *Apple) PullImage(ctx context.Context, ref string) error {
 		return err
 	}
 	return a.CLI(ctx, nil, nil, "image", "pull", "--progress", "none", ref)
+}
+
+func (a *Apple) InspectImage(ctx context.Context, ref string) (Image, error) {
+	out, err := a.out(ctx, "image", "inspect", ref)
+	if err != nil {
+		return Image{}, err
+	}
+	digests, err := appleDigests(out)
+	return Image{ID: ref, Digests: digests}, err
+}
+
+// appleDigests reads the digest of the image itself. Where it stands differs between tool versions. For
+// an image that its registry has for one platform only, the tool makes up an index of its own; the
+// registry knows such an image by the digest of its only variant.
+func appleDigests(inspect string) ([]string, error) {
+	type descriptor struct {
+		Digest string `json:"digest"`
+	}
+	var images []struct {
+		Index         descriptor `json:"index"`
+		Descriptor    descriptor `json:"descriptor"`
+		Configuration struct {
+			Descriptor descriptor `json:"descriptor"`
+		} `json:"configuration"`
+		Variants []descriptor `json:"variants"`
+	}
+	if err := json.Unmarshal([]byte(inspect), &images); err != nil {
+		return nil, err
+	}
+	for _, i := range images {
+		if d := cmp.Or(i.Index.Digest, i.Descriptor.Digest, i.Configuration.Descriptor.Digest); d != "" {
+			digests := []string{d}
+			if len(i.Variants) == 1 && i.Variants[0].Digest != "" {
+				digests = append(digests, i.Variants[0].Digest)
+			}
+			return digests, nil
+		}
+	}
+	return nil, errors.New("no digest in the answer of container image inspect")
 }
 
 // LoadImage copies the archive to a private file first: the tool only loads from a path.
@@ -307,6 +347,9 @@ func AppleRunArgs(s RunSpec) []string {
 	}
 	if s.EnvFile != "" {
 		args = append(args, "--env-file", s.EnvFile)
+	}
+	if s.Entrypoint != "" {
+		args = append(args, "--entrypoint", s.Entrypoint)
 	}
 	args = append(args, s.Image)
 	return append(args, s.Command...)

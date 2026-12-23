@@ -44,20 +44,38 @@ func TestParseProjectFileDefaults(t *testing.T) {
 	}
 }
 
+func TestImageTakesThePlaceOfTheToolbox(t *testing.T) {
+	p, err := ParseProjectFile([]byte("version: 1\njobs: {a: {run: x, image: 'ghcr.io/astral-sh/uv:python3.14-bookworm'}, b: {run: x}}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := p.Job("a")
+	b, _ := p.Job("b")
+	if a.Toolbox != "" || a.RunsIn() != "ghcr.io/astral-sh/uv:python3.14-bookworm" || len(a.Features()) != 1 {
+		t.Errorf("a: %+v", a)
+	}
+	if b.Toolbox != "base" || b.RunsIn() != "base toolbox" || len(b.Features()) != 0 {
+		t.Errorf("b: %+v", b)
+	}
+}
+
 func TestParseProjectFileRejects(t *testing.T) {
 	cases := map[string]string{
-		"version":   "version: 2\njobs: {a: {run: x}}",
-		"kind":      "version: 1\njobs: {a: {run: x, kind: deploy}}",
-		"locality":  "version: 1\njobs: {a: {run: x, locality: moon}}",
-		"timeout":   "version: 1\njobs: {a: {run: x, timeout: -5m}}",
-		"service":   "version: 1\njobs: {a: {run: x, services: {db: {tmpfs: [/x]}}}}",
-		"dotdot":    "version: 1\njobs: {a: {run: x, outputs: {reports: [../x.xml]}}}",
-		"absolute":  "version: 1\njobs: {a: {run: x, outputs: {artifacts: [/etc/passwd]}}}",
-		"unknown":   "version: 1\njobs: {a: {run: x, rn: y}}",
-		"empty run": "version: 1\njobs: {a: {run: ' '}}",
-		"arch":      "version: 1\njobs: {a: {run: x, arch: [riscv]}}",
-		"no jobs":   "version: 1\n",
-		"name":      "version: 1\njobs: {A_B: {run: x}}",
+		"version":           "version: 2\njobs: {a: {run: x}}",
+		"kind":              "version: 1\njobs: {a: {run: x, kind: deploy}}",
+		"locality":          "version: 1\njobs: {a: {run: x, locality: moon}}",
+		"timeout":           "version: 1\njobs: {a: {run: x, timeout: -5m}}",
+		"service":           "version: 1\njobs: {a: {run: x, services: {db: {tmpfs: [/x]}}}}",
+		"dotdot":            "version: 1\njobs: {a: {run: x, outputs: {reports: [../x.xml]}}}",
+		"absolute":          "version: 1\njobs: {a: {run: x, outputs: {artifacts: [/etc/passwd]}}}",
+		"image and toolbox": "version: 1\njobs: {a: {run: x, image: 'node:22', toolbox: node}}",
+		"image flag":        "version: 1\njobs: {a: {run: x, image: '--privileged'}}",
+		"image at home":     "version: 1\njobs: {a: {run: x, image: 'nas.local/node:22'}}",
+		"unknown":           "version: 1\njobs: {a: {run: x, rn: y}}",
+		"empty run":         "version: 1\njobs: {a: {run: ' '}}",
+		"arch":              "version: 1\njobs: {a: {run: x, arch: [riscv]}}",
+		"no jobs":           "version: 1\n",
+		"name":              "version: 1\njobs: {A_B: {run: x}}",
 	}
 	for name, in := range cases {
 		if _, err := ParseProjectFile([]byte(in)); err == nil {

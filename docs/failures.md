@@ -55,7 +55,7 @@ ones are throttled ([power.md](power.md)).
 
 ## A disk is almost full
 
-- **Device**: below `min_disk_free` (default 5G) it trims its cache, and if that is not enough it
+- **Device**: below `min_disk_free` (default 5G) it trims its cache, then deletes the images it fetched, and if that is not enough it
   takes no new jobs. `pcn devices`, `pcn top`, the apps and Home Assistant show
   `disk almost full (… free, needs …)`. With space back it takes jobs again by itself. Below half
   of `min_disk_free` the agent also stops the jobs that run, so a job that fills the disk cannot

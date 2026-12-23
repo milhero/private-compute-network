@@ -42,7 +42,7 @@ func startAgent(t *testing.T, id config.Identity, fake *runtime.Fake, opts ...fu
 	}
 	ch, _ := cache.Open(filepath.Join(t.TempDir(), "cache"), 1<<30)
 	fake.Images["pcn-toolbox/base:local"] = true
-	r := &runner.Runner{RT: fake, Cache: ch, JobsDir: filepath.Join(t.TempDir(), "jobs"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r := &runner.Runner{RT: fake, PublicDigest: fake.PublicDigest, Cache: ch, JobsDir: filepath.Join(t.TempDir(), "jobs"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	a := &Agent{Cfg: cfg, ID: id, Client: c, Runner: r, Cache: ch, Log: r.Log, Version: "test", ConfigDir: id.Dir}
 	for _, o := range opts {
 		o(a)

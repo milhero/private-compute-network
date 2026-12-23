@@ -45,7 +45,7 @@ func newRunner(t *testing.T) (*Runner, *runtime.Fake) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{RT: fake, Cache: c, JobsDir: filepath.Join(t.TempDir(), "jobs"), User: "1000:1000"}
+	r := &Runner{RT: fake, Cache: c, JobsDir: filepath.Join(t.TempDir(), "jobs"), User: "1000:1000", PublicDigest: fake.PublicDigest}
 	r.SetIsolated(true)
 	return r, fake
 }
@@ -284,7 +284,9 @@ func TestToolboxLoadedOnce(t *testing.T) {
 	}
 
 	delete(fake.Images, "pcn-toolbox/base:1")
-	res := r.Run(context.Background(), Job{Lease: lease("j-t4"), Snapshot: archive(t, nil), Logs: io.Discard})
+	unknown := lease("j-t4")
+	unknown.Toolbox.Name = "mine"
+	res := r.Run(context.Background(), Job{Lease: unknown, Snapshot: archive(t, nil), Logs: io.Discard})
 	if res.State != api.JobFailed || !strings.Contains(res.Error, "not published") {
 		t.Fatalf("%+v", res)
 	}

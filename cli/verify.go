@@ -70,8 +70,12 @@ artifacts:
 					if strings.HasSuffix(f, ".local") {
 						how = "built here, not signed"
 					}
-					fmt.Fprintf(a.Out, "ok   %s: commit %s on %s, toolbox %s %s, %d files, %s\n",
-						label, short7(st.Commit), st.Device, st.Toolbox, st.ToolboxVersion, len(st.Files), how)
+					in := "toolbox " + st.Toolbox
+					if st.Image != "" {
+						in = "image " + st.Image
+					}
+					fmt.Fprintf(a.Out, "ok   %s: commit %s on %s, %s %s, %d files, %s\n",
+						label, short7(st.Commit), st.Device, in, st.ToolboxVersion, len(st.Files), how)
 				}
 			}
 			if asJSON {

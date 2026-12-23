@@ -49,7 +49,8 @@ func (s *Server) currentSigner() (*attest.Signer, error) {
 }
 
 // signResult lists the files of a result and signs them with what the hub knows about the job.
-// Nothing in it comes from the agent except the archive itself and the outcome it reports.
+// Nothing in it comes from the agent except the archive itself, the outcome it reports and the digest
+// of a public image.
 func (s *Server) signResult(j store.JobRow, device string, rep api.FinishReport) ([]byte, error) {
 	f, err := s.Blobs.Open(rep.ResultBlob)
 	if err != nil {
@@ -64,6 +65,10 @@ func (s *Server) signResult(j store.JobRow, device string, rep api.FinishReport)
 	if err != nil {
 		return nil, err
 	}
+	// The hub handed out no version: a public image or a released toolbox.
+	if version == api.LocalVersion && api.ValidImageDigest(rep.ImageDigest) {
+		version = rep.ImageDigest
+	}
 	sg, err := s.currentSigner()
 	if err != nil {
 		return nil, err
@@ -71,7 +76,7 @@ func (s *Server) signResult(j store.JobRow, device string, rep api.FinishReport)
 	a, err := sg.Sign(api.Statement{
 		Job: j.ID, Project: j.Spec.Project, Name: j.Spec.Name, Shard: j.Spec.Shard, Shards: j.Spec.Shards,
 		Commit: j.Commit, Dirty: j.Dirty, Device: device,
-		Toolbox: j.Spec.Toolbox, ToolboxVersion: version,
+		Toolbox: j.Spec.Toolbox, Image: j.Spec.Image, ToolboxVersion: version,
 		State: rep.State, ExitCode: rep.ExitCode,
 		Result: rep.ResultBlob, Artifacts: j.Spec.Outputs.Artifacts, Files: files,
 		Signed: attest.Now(),

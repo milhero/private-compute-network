@@ -49,8 +49,13 @@ type Runner struct {
 	User string
 	// DNS replaces the engine's resolvers in job and service containers.
 	DNS []string
-	// Registries are the hosts service images may be pulled from; empty means api.DefaultRegistries.
+	// Registries are the hosts public images may be pulled from; empty means api.DefaultRegistries.
 	Registries []string
+	// PublicDigest asks a registry, without a login, for the digest of an image. Tests replace it.
+	PublicDigest func(ctx context.Context, ref string) (string, error)
+	// ImageLog is a file with the images pcn fetched and when they were last used; empty: remember
+	// none, so none is refreshed or deleted.
+	ImageLog string
 	// MaxSnapshot and MaxResult bound unpacked snapshots and collected outputs.
 	MaxSnapshot int64
 	MaxResult   int64
@@ -60,6 +65,7 @@ type Runner struct {
 	gpu       atomic.Bool
 	imageMu   sync.Mutex
 	imageLock map[string]*sync.Mutex
+	imageUse  map[string]int
 }
 
 // SetGPU says whether this device may pass its GPU to jobs. Video jobs then get it without asking,
@@ -94,7 +100,15 @@ type Result struct {
 	Error    string
 	Outputs  string
 	Timings  api.Timings
+	// ImageDigest says which image a job with a public image ran in.
+	ImageDigest string
 }
+
+// imageShell runs a job's command in an image pcn knows nothing about: with bash where there is one,
+// else with sh, and with the programs that pip installs for a user who is not root.
+const imageShell = `export PATH="$HOME/.local/bin:$PATH"
+if command -v bash >/dev/null 2>&1; then exec bash --noprofile --norc -eo pipefail -c "$1"; fi
+exec sh -ec "$1"`
 
 type countingReader struct {
 	r io.Reader
@@ -175,9 +189,23 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	if spec.Network != api.NetworkNone && !r.Isolated() {
 		return fail(errors.New("this device has no verified network isolation, so only jobs with network: none may run here"))
 	}
-	if err := r.ensureToolbox(ctx, j, status); err != nil {
+	image, public := r.jobImage(ctx, j.Lease)
+	entrypoint, command := "", []string{"bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", spec.Run}
+	if spec.Image != "" {
+		entrypoint, command = "sh", []string{"-c", imageShell, "sh", spec.Run}
+	}
+	needs := map[string]bool{image: true}
+	for _, svc := range spec.Services {
+		needs[svc.Image] = true
+	}
+	for ref := range needs {
+		defer r.holdImage(ref)()
+	}
+	imageID, digest, err := r.ensureImage(ctx, j, image, public, status)
+	if err != nil {
 		return fail(err)
 	}
+	res.ImageDigest = digest
 	netw, err := r.RT.CreateNetwork(ctx, runtime.JobRef{ID: job.ID, Project: spec.Project, Name: spec.Label()}, spec.Network == api.NetworkNone)
 	if err != nil {
 		return fail(fmt.Errorf("create network: %w", err))
@@ -261,20 +289,21 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	defer cancel()
 	status("running on %s (attempt %d)", r.RT.Name(), job.Attempt)
 	code, runErr := r.RT.Run(runCtx, runtime.RunSpec{
-		JobID:   job.ID,
-		Project: spec.Project,
-		Job:     spec.Label(),
-		Image:   j.Lease.Toolbox.Image(),
-		Command: []string{"bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", spec.Run},
-		WorkDir: WorkDir,
-		EnvFile: envFile,
-		Mounts:  mounts,
-		User:    r.User,
-		CPUs:    spec.Resources.CPUs,
-		Memory:  int64(spec.Resources.Memory),
-		GPU:     r.UsesGPU(spec),
-		Network: netw.Name,
-		DNS:     r.DNS,
+		JobID:      job.ID,
+		Project:    spec.Project,
+		Job:        spec.Label(),
+		Image:      imageID,
+		Entrypoint: entrypoint,
+		Command:    command,
+		WorkDir:    WorkDir,
+		EnvFile:    envFile,
+		Mounts:     mounts,
+		User:       r.User,
+		CPUs:       spec.Resources.CPUs,
+		Memory:     int64(spec.Resources.Memory),
+		GPU:        r.UsesGPU(spec),
+		Network:    netw.Name,
+		DNS:        r.DNS,
 	}, logs)
 	res.Timings.Run = api.Duration(time.Since(t2))
 
@@ -358,27 +387,46 @@ func (r *Runner) collect(work string, paths []string, out string, status func(st
 	return err
 }
 
+// jobImage is the image a job runs in and whether it comes from a public registry: the job's own, or
+// the released toolbox when neither the hub nor this device has one.
+func (r *Runner) jobImage(ctx context.Context, l api.Lease) (ref string, public bool) {
+	if l.Job.Spec.Image != "" {
+		return l.Job.Spec.Image, true
+	}
+	ref = l.Toolbox.Image()
+	if l.Toolbox.Blob == "" && !r.RT.HasImage(ctx, ref) {
+		if released, ok := api.PublicToolbox(l.Toolbox.Name); ok {
+			return released, true
+		}
+	}
+	return ref, false
+}
+
+func (r *Runner) ensureImage(ctx context.Context, j Job, ref string, public bool, status func(string, ...any)) (id, digest string, err error) {
+	if !public {
+		return ref, "", r.ensureToolbox(ctx, j, ref, status)
+	}
+	id, digest, err = r.ensurePublic(ctx, ref, status)
+	if err != nil && j.Lease.Job.Spec.Image == "" {
+		return "", "", fmt.Errorf("this network has no %s toolbox for %s and the released one is out of reach: %w", j.Lease.Toolbox.Name, j.Lease.Toolbox.Arch, err)
+	}
+	return id, digest, err
+}
+
 // ensureToolbox loads the toolbox image once per device, also when several jobs need it at once.
-func (r *Runner) ensureToolbox(ctx context.Context, j Job, status func(string, ...any)) error {
-	ref := j.Lease.Toolbox.Image()
-	r.imageMu.Lock()
-	if r.imageLock == nil {
-		r.imageLock = map[string]*sync.Mutex{}
-	}
-	mu := r.imageLock[ref]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		r.imageLock[ref] = mu
-	}
-	r.imageMu.Unlock()
+func (r *Runner) ensureToolbox(ctx context.Context, j Job, ref string, status func(string, ...any)) error {
+	mu := r.imageMutex(ref)
 	mu.Lock()
 	defer mu.Unlock()
-
+	if j.Lease.Toolbox.Blob != "" {
+		// The hub has it, so it may be deleted here once no job needs it.
+		defer r.noteImages(func(m map[string]imageNote) { m[ref] = imageNote{Own: true, Used: time.Now()} })
+	}
 	if r.RT.HasImage(ctx, ref) {
 		return nil
 	}
 	if j.Lease.Toolbox.Blob == "" || j.Toolbox == nil {
-		return fmt.Errorf("toolbox %s is not published for %s", ref, j.Lease.Toolbox.Arch)
+		return fmt.Errorf("toolbox %s is not published for %s (pcn toolbox publish); a job can also name a public image, such as image: node:22", j.Lease.Toolbox.Name, j.Lease.Toolbox.Arch)
 	}
 	status("loading toolbox %s", ref)
 	rc, err := j.Toolbox(ctx)
@@ -454,18 +502,9 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 	sort.Strings(names)
 	for _, name := range names {
 		svc := spec.Services[name]
-		allowed := r.Registries
-		if len(allowed) == 0 {
-			allowed = api.DefaultRegistries
-		}
-		if !api.RegistryAllowed(svc.Image, allowed) {
-			return fmt.Errorf("service %s: registry %s is not allowed on this device (registries in agent.yml)", name, api.ImageRegistry(svc.Image))
-		}
-		if !r.RT.HasImage(ctx, svc.Image) {
-			status("pulling %s", svc.Image)
-			if err := r.RT.PullImage(ctx, svc.Image); err != nil {
-				return fmt.Errorf("service %s: pull %s: %w", name, svc.Image, err)
-			}
+		imageID, _, err := r.ensurePublic(ctx, svc.Image, status)
+		if err != nil {
+			return fmt.Errorf("service %s: %w", name, err)
 		}
 		envFile := ""
 		if len(svc.Env) > 0 {
@@ -478,7 +517,7 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 		if mem <= 0 {
 			mem = int64(defaultServiceMemory)
 		}
-		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Project: spec.Project, Job: spec.Label(), Name: name, Image: svc.Image, Command: svc.Command,
+		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Project: spec.Project, Job: spec.Label(), Name: name, Image: imageID, Command: svc.Command,
 			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Network: network, DNS: r.DNS})
 		if err != nil {
 			return fmt.Errorf("service %s: %w", name, err)
@@ -534,6 +573,14 @@ func cacheEnv(kind, dir string) map[string]string {
 		return map[string]string{"GOMODCACHE": dir + "/mod", "GOCACHE": dir + "/build"}
 	case "playwright":
 		return map[string]string{"PLAYWRIGHT_BROWSERS_PATH": dir}
+	case "yarn":
+		return map[string]string{"YARN_CACHE_FOLDER": dir + "/classic", "YARN_GLOBAL_FOLDER": dir + "/berry"}
+	case "bun":
+		return map[string]string{"BUN_INSTALL_CACHE_DIR": dir}
+	case "cargo":
+		return map[string]string{"CARGO_HOME": dir}
+	case "nuget":
+		return map[string]string{"NUGET_PACKAGES": dir}
 	}
 	return nil
 }

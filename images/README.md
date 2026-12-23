@@ -1,8 +1,12 @@
 # Toolboxes
 
-A toolbox is the container image a job runs in. Toolboxes are versioned, built here for amd64 and
-arm64, published to the hub, and kept on the devices: an agent loads the version the hub names the
-first time a job needs it.
+A toolbox is a container image made for jobs. Every release publishes the toolboxes below as
+`ghcr.io/milhero/pcn-toolbox-<name>` for amd64 and arm64, and a device takes them from there when
+its network has none of its own. A job that needs no toolbox can name any public image instead
+([project-file.md](../docs/project-file.md#public-images)).
+
+A network can also build its own, for example with more programs in them, and publish them to its hub:
+an agent then loads the version the hub names the first time a job needs it.
 
 | Toolbox | Contents |
 |---|---|

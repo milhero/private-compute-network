@@ -29,6 +29,16 @@ type Mount struct {
 	ReadOnly bool
 }
 
+// Image is a local image.
+type Image struct {
+	// ID is what to run: it stays the same image when a tag moves on. An engine without such names
+	// gives the reference.
+	ID string
+	// Digests (sha256:...) are the names this version may have in the registry of the reference. That
+	// the engine lists one does not mean the registry knows it.
+	Digests []string
+}
+
 // RunSpec describes the main job container.
 type RunSpec struct {
 	JobID string
@@ -36,8 +46,10 @@ type RunSpec struct {
 	Project string
 	Job     string
 	Image   string
-	Command []string
-	WorkDir string
+	// Entrypoint replaces the image's own; empty keeps it.
+	Entrypoint string
+	Command    []string
+	WorkDir    string
 	// EnvFile holds KEY=VALUE lines; a file keeps secrets out of process listings.
 	EnvFile string
 	Mounts  []Mount
@@ -95,8 +107,10 @@ type Runtime interface {
 	Ready(ctx context.Context) error
 	// HasImage reports whether an image reference exists locally.
 	HasImage(ctx context.Context, ref string) bool
-	// PullImage fetches a public image (helper services).
+	// PullImage fetches a public image.
 	PullImage(ctx context.Context, ref string) error
+	// InspectImage returns a local image.
+	InspectImage(ctx context.Context, ref string) (Image, error)
 	// LoadImage imports an uncompressed image archive.
 	LoadImage(ctx context.Context, r io.Reader) error
 	// CreateNetwork creates the job's network; internal networks have no route outside.

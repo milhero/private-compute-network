@@ -40,6 +40,21 @@ func TestPickSkipsUnisolatedForInternetJobs(t *testing.T) {
 	}
 }
 
+func TestPickSkipsAgentsThatDoNotKnowImages(t *testing.T) {
+	old := dev("old", nil)
+	current := dev("pc", func(d *api.Device) { d.Features = api.AgentFeatures() })
+	inImage := job(func(s *api.JobSpec) { s.Toolbox, s.Image = "", "node:22" })
+	if _, reason, ok := Pick(inImage, []api.Device{old}, nil); ok || reason.Code != api.ReasonCodeAgentOutdated {
+		t.Fatalf("ok=%v reason=%+v", ok, reason)
+	}
+	if name, _, ok := Pick(inImage, []api.Device{old, current}, nil); !ok || name != "pc" {
+		t.Fatalf("got %q", name)
+	}
+	if name, _, ok := Pick(job(nil), []api.Device{old}, nil); !ok || name != "old" {
+		t.Fatal("a job in a toolbox runs on an older agent")
+	}
+}
+
 func TestPickVPSOnly(t *testing.T) {
 	devs := []api.Device{dev("pc", nil), dev("vps", func(d *api.Device) { d.Tags = []string{api.TagVPS} })}
 	name, _, ok := Pick(job(func(s *api.JobSpec) { s.Locality = api.LocalityVPSOnly }), devs, nil)

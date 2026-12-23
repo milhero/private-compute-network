@@ -6,18 +6,21 @@ import "time"
 const StatementVersion = 1
 
 // Statement is what the hub vouches for when a job's result comes back: which files, from which
-// commit, built where and with which toolbox. It is signed exactly as encoded.
+// commit, built where and in which toolbox or image. It is signed exactly as encoded.
 type Statement struct {
-	Version        int            `json:"v"`
-	Job            string         `json:"job"`
-	Project        string         `json:"project"`
-	Name           string         `json:"name"`
-	Shard          int            `json:"shard,omitempty"`
-	Shards         int            `json:"shards,omitempty"`
-	Commit         string         `json:"commit,omitempty"`
-	Dirty          bool           `json:"dirty,omitempty"`
-	Device         string         `json:"device"`
-	Toolbox        string         `json:"toolbox"`
+	Version int    `json:"v"`
+	Job     string `json:"job"`
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Shard   int    `json:"shard,omitempty"`
+	Shards  int    `json:"shards,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	Dirty   bool   `json:"dirty,omitempty"`
+	Device  string `json:"device"`
+	Toolbox string `json:"toolbox"`
+	// Image is set instead of Toolbox for a job with a public image.
+	Image string `json:"image,omitempty"`
+	// ToolboxVersion is the toolbox's version, or the image's digest as the device reported it.
 	ToolboxVersion string         `json:"toolbox_version"`
 	State          JobState       `json:"state"`
 	ExitCode       *int           `json:"exit_code,omitempty"`

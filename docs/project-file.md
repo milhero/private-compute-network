@@ -10,7 +10,8 @@ project: web-shop            # lowercase name; defaults to the folder name
 jobs:
   test-without-db:
     kind: test               # test | build | video                         [test]
-    toolbox: node            # pcn-toolbox/<name>, see images/                [base]
+    toolbox: node            # base, node, python, java, browser, video or your own, see images/ [base]
+    # image: node:22         # or a public image instead of a toolbox, see below
     run: |                   # bash -eo pipefail, started in the project root
       pnpm install --frozen-lockfile
       pnpm -r test
@@ -22,7 +23,7 @@ jobs:
       gpu: false
     network: internet        # internet | none                              [internet]
     locality: anywhere       # anywhere | home (no vps or away) | vps-only  [anywhere]
-    cache: [pnpm]            # pnpm, npm, maven, gradle, pip, uv, go, playwright
+    cache: [pnpm]            # npm, pnpm, yarn, bun, pip, uv, go, cargo, maven, gradle, nuget, playwright
     time_zone: Europe/Berlin # local time in the job               [the zone of the machine running pcn run]
     env:
       NODE_OPTIONS: --max-old-space-size=4096
@@ -70,9 +71,39 @@ network, private address ranges or other jobs. With `network: none` it cannot re
 services share the job's private network and nothing else. They may start as root, as database images
 do, but keep only the capabilities needed to set up their data directory and switch users (CHOWN,
 SETUID, SETGID, DAC_OVERRIDE, FOWNER), get one CPU unless `cpus` says otherwise, and their `tmpfs`
-paths are mounted without exec, setuid or device files. Service images come from public registries
-only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com, public.ecr.aws and
-registry.gitlab.com (`registries` in agent.yml changes the list).
+paths are mounted without exec, setuid or device files.
+
+## Public images
+
+A job that needs no toolbox names an image instead, and services always do:
+
+```yaml
+jobs:
+  test:
+    image: node:22
+    run: |
+      npm ci
+      npm test
+    cache: [npm]
+```
+
+Each device pulls the image itself. `run` starts with bash where the image has it and with `sh -e`
+otherwise. The job runs as the same unprivileged user as in a toolbox, so `apt-get install` does not
+work in it: choose an image that has what the job needs. `pip install` puts its programs into
+`~/.local/bin`, which is on the `PATH`.
+
+Images come from public registries only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com,
+public.ecr.aws and registry.gitlab.com (`registries` in agent.yml changes the list). A device looks
+once a day whether a tag it pulled has moved on, keeps what it has when the registry does not answer,
+and deletes an image 30 days after its last job. To get the same image everywhere and forever, name its
+digest: `node:22@sha256:...`. The signed result says which digest a job ran in.
+
+Before a device uses an image it asks the registry for it without a login. An image that only your own
+login can pull, or that somebody built on the device, is refused: a job could otherwise read the files
+of another project in it. Images that were on the device before pcn are never replaced or deleted.
+
+A device whose agent is older than this key gets no such job; the reason reads "pcn-agent needs an
+update".
 
 ## Commands a job stands for
 

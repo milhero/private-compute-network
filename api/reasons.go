@@ -42,6 +42,7 @@ const (
 	ReasonCodeBusy            = "busy"
 	ReasonCodeTooFewCPUs      = "too_few_cpus"
 	ReasonCodeTooLittleMemory = "too_little_memory"
+	ReasonCodeAgentOutdated   = "agent_outdated"
 	ReasonCodeNoDevice        = "no_device"
 )
 
@@ -64,6 +65,7 @@ var plainTexts = map[string]string{
 	ReasonCodeNoGPU:           "no GPU",
 	ReasonCodeTooFewCPUs:      "too few CPUs",
 	ReasonCodeTooLittleMemory: "too little memory",
+	ReasonCodeAgentOutdated:   "pcn-agent needs an update",
 	ReasonCodeNoDevice:        "no device runs jobs yet",
 	ReasonCodeInUse:           "in use",
 }

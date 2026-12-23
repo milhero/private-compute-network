@@ -394,6 +394,9 @@
   <data name="Code_busy" xml:space="preserve">
     <value>Alle Geräte ausgelastet</value>
   </data>
+  <data name="Code_agent_outdated" xml:space="preserve">
+    <value>Agent muss aktualisiert werden</value>
+  </data>
   <data name="Code_too_few_cpus" xml:space="preserve">
     <value>Zu wenige Kerne</value>
   </data>

@@ -284,7 +284,7 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 	// Tags fixed at enrollment stay, whatever the device reports.
 	reported := strings.Join(hb.Tags, ",")
 	now := ms(s.Now())
-	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?,
+	_, err := s.db.Exec(`UPDATE devices SET os=?, arch=?, runtime=?, version=?, features=?,
 		tags = CASE WHEN fixed_tags = '' THEN ? WHEN ? = '' THEN fixed_tags ELSE fixed_tags || ',' || ? END,
 		isolated=?, blocked=?, blocked_reason=?, limits=?, load=?, last_seen=?,
 		score = CASE WHEN ? > 0 THEN ? ELSE score END,
@@ -294,7 +294,7 @@ func (s *Store) ApplyHeartbeat(name string, hb api.Heartbeat) error {
 		wake_by_hub = CASE WHEN ? THEN 0 ELSE wake_by_hub END,
 		wake_shutdown = CASE WHEN ? OR ? THEN 0 ELSE wake_shutdown END
 		WHERE name=?`,
-		hb.OS, hb.Arch, hb.Runtime, hb.Version, reported, reported, reported, hb.Isolated, hb.Blocked, reason, string(limits), string(load), now,
+		hb.OS, hb.Arch, hb.Runtime, hb.Version, strings.Join(hb.Features, ","), reported, reported, reported, hb.Isolated, hb.Blocked, reason, string(limits), string(load), now,
 		hb.Score, hb.Score,
 		now, MaxBoot.Milliseconds(), now,
 		len(hb.Running) > 0, now,
@@ -426,7 +426,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 }
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
-	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score, color,
+	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, features, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score, color,
 		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at, wake_paused_until FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
@@ -436,12 +436,12 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 	now := s.Now()
 	for rows.Next() {
 		var d api.Device
-		var roles, projects, tags, reason, paused, limits, load string
+		var roles, projects, tags, features, reason, paused, limits, load string
 		var lastSeen int64
 		var mac string
 		var w api.Wake
 		var boot, idleOff, lastWake, shutdownAt, busyAt, pausedUntil int64
-		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score, &d.Color,
+		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &features, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score, &d.Color,
 			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt, &pausedUntil); err != nil {
 			return nil, err
 		}
@@ -464,6 +464,7 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		}
 		d.Roles = splitList[api.Role](roles)
 		d.Projects = splitList[string](projects)
+		d.Features = splitList[string](features)
 		d.Tags = slices.Compact(slices.Sorted(slices.Values(splitList[string](tags))))
 		d.Paused = api.PauseMode(paused)
 		if reason != "" {

@@ -292,8 +292,17 @@ func (c *Client) Events(ctx context.Context) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
+// Submit creates a job. A hub from before images would drop the field and run the job in a toolbox,
+// so such a job is taken back.
 func (c *Client) Submit(ctx context.Context, req api.SubmitRequest) (j api.Job, err error) {
-	return j, c.call(ctx, http.MethodPost, "/v1/jobs", req, &j)
+	if err := c.call(ctx, http.MethodPost, "/v1/jobs", req, &j); err != nil {
+		return j, err
+	}
+	if j.Spec.Image != req.Spec.Image {
+		_, _ = c.Cancel(ctx, j.ID)
+		return j, fmt.Errorf("the hub is too old to run jobs in an image such as %s; update pcn-hub first", req.Spec.Image)
+	}
+	return j, nil
 }
 
 // Estimate asks where a job would finish first, without submitting it.

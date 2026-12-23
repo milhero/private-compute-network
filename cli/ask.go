@@ -187,7 +187,7 @@ func (a *App) pickProjectJob(cmd *cobra.Command, args []string, title string) (n
 		if err != nil {
 			return "", false, err
 		}
-		detail := fmt.Sprintf("%s, %s toolbox, at most %s", spec.Kind, spec.Toolbox, shortLimit(spec.Timeout.D()))
+		detail := fmt.Sprintf("%s, %s, at most %s", spec.Kind, spec.RunsIn(), shortLimit(spec.Timeout.D()))
 		if spec.Shards > 1 {
 			detail += fmt.Sprintf(", %d parts", spec.Shards)
 		}

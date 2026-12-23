@@ -11,7 +11,7 @@ signs a statement with:
 - job, project, job name and part
 - the commit the snapshot was taken from, and whether the working tree had uncommitted changes
 - the device that ran it and the toolbox version the hub handed out (`local` if the device used its
-  own image)
+  own image), or the public image and its digest as the device reported it
 - the outcome (state, exit code)
 - the SHA-256 of the archive and of every file in it, and the declared artifact paths
 - the time of signing

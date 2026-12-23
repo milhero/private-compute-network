@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -52,9 +53,11 @@ func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec
 	if err := rt.Ready(ctx); err != nil {
 		return nil, fmt.Errorf("cannot run locally, %s is not ready: %w", rt.Name(), err)
 	}
-	tb, err := localToolbox(ctx, rt, specs[0].Toolbox)
-	if err != nil {
-		return nil, err
+	var tb api.ToolboxRef
+	if specs[0].Image == "" {
+		if tb, err = localToolbox(ctx, rt, specs[0].Toolbox); err != nil {
+			return nil, err
+		}
 	}
 	secrets := map[string]string{}
 	for _, name := range specs[0].Secrets {
@@ -72,7 +75,8 @@ func (a *App) runLocalParts(ctx context.Context, p *project, specs []api.JobSpec
 	if goruntime.GOOS == "linux" {
 		user = strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
 	}
-	r := &runner.Runner{RT: rt, Cache: ch, JobsDir: filepath.Join(a.Paths.Data, "local-jobs"), User: user, DNS: cfg.DNS, Registries: cfg.Registries}
+	r := &runner.Runner{RT: rt, Cache: ch, JobsDir: filepath.Join(a.Paths.Data, "local-jobs"), User: user, DNS: cfg.DNS, Registries: cfg.Registries,
+		ImageLog: runner.ImageLogIn(a.Paths.Data)}
 	// This is the user's own machine running the user's own code, as it would without pcn.
 	r.SetIsolated(true)
 	if err := os.MkdirAll(r.JobsDir, 0o700); err != nil {
@@ -134,7 +138,7 @@ func (a *App) runLocalPart(ctx context.Context, r *runner.Runner, tb api.Toolbox
 		os.Remove(res.Outputs)
 	}
 	if job.State == api.JobSucceeded && len(spec.Outputs.Artifacts) > 0 {
-		if err := a.recordLocal(p, job); err != nil {
+		if err := a.recordLocal(p, job, cmp.Or(res.ImageDigest, api.LocalVersion)); err != nil {
 			fmt.Fprintf(a.Err, "pcn: could not record the local result for pcn verify: %v\n", err)
 		}
 	}
@@ -163,7 +167,8 @@ func localToolbox(ctx context.Context, rt runtime.Runtime, name string) (api.Too
 		}
 	}
 	if len(versions) == 0 {
-		return api.ToolboxRef{}, fmt.Errorf("toolbox %q is not available on this machine; build it with images/build.sh or run once through the hub", name)
+		// The runner falls back to the released toolbox.
+		return api.ToolboxRef{Name: name, Arch: goruntime.GOARCH}, nil
 	}
 	sort.Slice(versions, func(i, j int) bool { return versionLess(versions[i], versions[j]) })
 	return api.ToolboxRef{Name: name, Version: versions[len(versions)-1], Arch: goruntime.GOARCH}, nil
@@ -187,14 +192,14 @@ func versionLess(a, b string) bool {
 
 // recordLocal keeps an unsigned statement of a result built on this device, so pcn verify
 // --allow-local can still check that nothing changed since.
-func (a *App) recordLocal(p *project, job api.Job) error {
+func (a *App) recordLocal(p *project, job api.Job, version string) error {
 	files, err := attest.TreeFiles(p.Root, job.Spec.Outputs.Artifacts)
 	if err != nil {
 		return err
 	}
 	st := api.Statement{
 		Version: api.StatementVersion, Job: job.ID, Project: p.Name, Name: job.Spec.Name, Shard: job.Spec.Shard, Shards: job.Spec.Shards,
-		Commit: job.Commit, Dirty: job.Dirty, Device: job.Device, Toolbox: job.Spec.Toolbox, ToolboxVersion: api.LocalVersion,
+		Commit: job.Commit, Dirty: job.Dirty, Device: job.Device, Toolbox: job.Spec.Toolbox, Image: job.Spec.Image, ToolboxVersion: version,
 		State: job.State, ExitCode: job.ExitCode, Artifacts: job.Spec.Outputs.Artifacts, Files: files, Signed: job.Finished,
 	}
 	b, err := json.MarshalIndent(st, "", "  ")

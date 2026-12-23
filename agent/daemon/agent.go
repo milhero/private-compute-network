@@ -195,7 +195,7 @@ func (a *Agent) blockReason() *api.Reason {
 
 // checkDisk stops taking jobs while the disk that holds the job folders is almost full. It trims
 // the cache first, by as much as is missing.
-func (a *Agent) checkDisk() {
+func (a *Agent) checkDisk(ctx context.Context) {
 	floor := int64(a.Cfg.MinDiskFree)
 	if floor <= 0 {
 		return
@@ -210,6 +210,14 @@ func (a *Agent) checkDisk() {
 			a.Log.Info("cache trimmed, disk almost full", "freed", api.Bytes(freed).String(), "err", err)
 			free, _ = diskFree(a.Runner.JobsDir)
 		}
+	}
+	if int64(free) < floor {
+		ictx, cancel := context.WithTimeout(ctx, 15*time.Second) // the heartbeat waits for this
+		if n := a.Runner.TrimImages(ictx, 0); n > 0 {
+			a.Log.Info("images deleted, disk almost full", "images", n)
+			free, _ = diskFree(a.Runner.JobsDir)
+		}
+		cancel()
 	}
 	var reason *api.Reason
 	if int64(free) < floor {
@@ -235,6 +243,9 @@ func (a *Agent) checkDisk() {
 	a.diskLow = reason
 	a.mu.Unlock()
 }
+
+// imagesKept is how long an image pcn fetched stays after its last job.
+const imagesKept = 30 * 24 * time.Hour
 
 // diskFree measures free space; tests replace it.
 var diskFree = fsutil.DiskFree
@@ -344,7 +355,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 
 func (a *Agent) heartbeat(ctx context.Context) {
 	a.checkPresence(ctx)
-	a.checkDisk()
+	a.checkDisk(ctx)
 	a.checkAwake() // the power cord may have been pulled or plugged in
 	a.mu.Lock()
 	running := make(map[string]int64, len(a.running))
@@ -372,7 +383,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	hb := api.Heartbeat{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, Runtime: a.Runner.RT.Name(), Tags: a.Cfg.Tags,
 		Isolated: a.Runner.Isolated(), Blocked: blocked.Text(), BlockedReason: blocked, Limits: limits, Load: load,
-		Running: running, Version: a.Version, Score: a.Score, InUse: inUse,
+		Running: running, Version: a.Version, Score: a.Score, InUse: inUse, Features: api.AgentFeatures(),
 	}
 	resp, err := a.Client.Heartbeat(ctx, hb)
 	if err != nil {
@@ -533,6 +544,9 @@ func (a *Agent) startTask(ctx context.Context, l *api.Lease) {
 			if freed, err := a.Cache.Enforce(); err != nil || freed > 0 {
 				a.Log.Info("cache trimmed", "freed", api.Bytes(freed).String(), "err", err)
 			}
+			if n := a.Runner.TrimImages(ctx, imagesKept); n > 0 {
+				a.Log.Info("unused images deleted", "images", n)
+			}
 			a.signal()
 		}()
 		a.runTask(ctx, jobCtx, cancel, l)
@@ -578,7 +592,7 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 		res.State, res.Error = api.JobFailed, t.stopped
 	}
 	a.mu.Unlock()
-	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings}
+	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings, ImageDigest: res.ImageDigest}
 	if res.Outputs != "" {
 		var sha string
 		err := a.whileUnreachable(agentCtx, log, "upload outputs", func() (err error) {

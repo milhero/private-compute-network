@@ -301,7 +301,7 @@ func startAgent(t *testing.T, h *testhub.Hub, name string, fake *runtime.Fake, t
 	}
 	ch, _ := cache.Open(filepath.Join(t.TempDir(), "cache"), 1<<30)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	r := &runner.Runner{RT: fake, Cache: ch, JobsDir: filepath.Join(t.TempDir(), "jobs"), Log: log}
+	r := &runner.Runner{RT: fake, PublicDigest: fake.PublicDigest, Cache: ch, JobsDir: filepath.Join(t.TempDir(), "jobs"), Log: log}
 	a := &daemon.Agent{Cfg: cfg, ID: id, Client: c, Runner: r, Cache: ch, Log: log, Version: "test", ConfigDir: id.Dir}
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup

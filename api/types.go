@@ -103,10 +103,12 @@ type Outputs struct {
 
 // JobSpec describes one job as declared in .pcn.yml, after defaults are applied.
 type JobSpec struct {
-	Project    string             `json:"project" yaml:"-"`
-	Name       string             `json:"name" yaml:"-"`
-	Kind       Kind               `json:"kind" yaml:"kind"`
-	Toolbox    string             `json:"toolbox" yaml:"toolbox"`
+	Project string `json:"project" yaml:"-"`
+	Name    string `json:"name" yaml:"-"`
+	Kind    Kind   `json:"kind" yaml:"kind"`
+	Toolbox string `json:"toolbox" yaml:"toolbox"`
+	// Image is a public image the job runs in instead of a toolbox, such as node:22.
+	Image      string             `json:"image,omitempty" yaml:"image"`
 	Run        string             `json:"run" yaml:"run"`
 	Timeout    Duration           `json:"timeout" yaml:"timeout"`
 	Resources  Resources          `json:"resources" yaml:"resources"`
@@ -145,6 +147,14 @@ func (s JobSpec) Label() string {
 		return fmt.Sprintf("%s %d/%d", s.Name, s.Shard, s.Shards)
 	}
 	return s.Name
+}
+
+// RunsIn names what the job runs in for people: "node toolbox" or an image such as "node:22".
+func (s JobSpec) RunsIn() string {
+	if s.Image != "" {
+		return s.Image
+	}
+	return s.Toolbox + " toolbox"
 }
 
 // MaxShards is the most parts a job may be split into.
@@ -262,6 +272,8 @@ type Device struct {
 	Load          Load     `json:"load"`
 	Running       []string `json:"running,omitempty"`
 	Version       string   `json:"version,omitempty"`
+	// Features is what the agent can do, see AgentFeatures.
+	Features []string `json:"features,omitempty"`
 	// Score is the device's benchmark (SHA-256 MB/s on one core), used to convert run times.
 	Score    float64   `json:"score,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
@@ -328,6 +340,23 @@ type Heartbeat struct {
 	// InUse is set while someone works or plays at the machine. A device the hub woke then
 	// belongs to its user and is not shut down by the hub.
 	InUse bool `json:"in_use,omitempty"`
+	// Features lists what the agent can do that older ones cannot, see AgentFeatures.
+	Features []string `json:"features,omitempty"`
+}
+
+// FeatureImages: the agent runs jobs in a public image. An older one would ignore the field and run
+// them in a toolbox.
+const FeatureImages = "images"
+
+// AgentFeatures is what agents of this version report.
+func AgentFeatures() []string { return []string{FeatureImages} }
+
+// Features lists what an agent must be able to do to run the job.
+func (s JobSpec) Features() []string {
+	if s.Image != "" {
+		return []string{FeatureImages}
+	}
+	return nil
 }
 
 // HeartbeatResponse tells the agent what to do besides leasing.
@@ -392,6 +421,8 @@ type FinishReport struct {
 	Error      string   `json:"error,omitempty"`
 	ResultBlob string   `json:"result_blob,omitempty"`
 	Timings    Timings  `json:"timings"`
+	// ImageDigest (sha256:...) is what the device's copy of the job's Image is; a tag may move.
+	ImageDigest string `json:"image_digest,omitempty"`
 	// Attestation is filled in by the hub, never taken from the agent.
 	Attestation []byte `json:"-"`
 }

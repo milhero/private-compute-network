@@ -155,6 +155,7 @@ public static class TextKeys
     public const string CodeBusy = "Code_busy";
     public const string CodeTooFewCpus = "Code_too_few_cpus";
     public const string CodeTooLittleMemory = "Code_too_little_memory";
+    public const string CodeAgentOutdated = "Code_agent_outdated";
     public const string CodeNoDevice = "Code_no_device";
     public const string CodeRunsHereOne = "Code_runs_here_one";
     public const string CodeRunsHere = "Code_runs_here";

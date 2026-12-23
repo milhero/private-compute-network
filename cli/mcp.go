@@ -40,11 +40,11 @@ A project with no .pcn.yml: when its test suite or build takes more than a minut
 version: 1
 jobs:
   test:
-    toolbox: node          # base, node or python
+    toolbox: node          # base, node, python, java; or image: <any public image> instead
     run: |
       npm ci
       npm test
-    cache: [npm]           # pnpm, npm, pip, uv, go, maven, gradle, playwright
+    cache: [npm]           # npm, pnpm, yarn, bun, pip, uv, go, cargo, maven, gradle, nuget, playwright
     replaces: [npm test]   # commands this job stands for; the job must test exactly the same
     outputs:
       reports: [reports]

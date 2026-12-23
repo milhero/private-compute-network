@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/milhero/private-compute-network/api"
 )
 
 // Executor runs the engine's command line tool. Tests replace it. The tool's error output is kept
@@ -115,6 +117,26 @@ func (d *Docker) PullImage(ctx context.Context, ref string) error {
 		return err
 	}
 	return d.CLI(ctx, nil, nil, "pull", "--quiet", ref)
+}
+
+// InspectImage takes digests only from the repository the reference names: a reference can also be
+// the ID of any image on the machine.
+func (d *Docker) InspectImage(ctx context.Context, ref string) (Image, error) {
+	out, err := d.out(ctx, "image", "inspect", "--format", "{{.Id}}\n{{join .RepoDigests \"\\n\"}}", ref)
+	if err != nil {
+		return Image{}, err
+	}
+	lines := strings.Fields(out)
+	if len(lines) == 0 {
+		return Image{}, fmt.Errorf("docker says nothing about image %s", ref)
+	}
+	img := Image{ID: lines[0]}
+	for _, l := range lines[1:] {
+		if _, digest, _ := strings.Cut(l, "@"); api.ImageRepository(l) == api.ImageRepository(ref) {
+			img.Digests = append(img.Digests, digest)
+		}
+	}
+	return img, nil
 }
 
 func (d *Docker) LoadImage(ctx context.Context, r io.Reader) error {
@@ -273,6 +295,9 @@ func RunArgs(s RunSpec) []string {
 	}
 	if s.EnvFile != "" {
 		args = append(args, "--env-file", s.EnvFile)
+	}
+	if s.Entrypoint != "" {
+		args = append(args, "--entrypoint", s.Entrypoint)
 	}
 	args = append(args, s.Image)
 	return append(args, s.Command...)

@@ -37,6 +37,7 @@ public enum TextKey: String, Sendable, CaseIterable {
     case closeWindow = "CloseWindow"
     case closeWindowQuit = "CloseWindow_Quit"
     case closeWindowTray = "CloseWindow_Tray"
+    case codeAgentOutdated = "Code_agent_outdated"
     case codeArch = "Code_arch"
     case codeAvoided = "Code_avoided"
     case codeAwayFromHome = "Code_away_from_home"

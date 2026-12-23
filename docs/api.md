@@ -108,7 +108,7 @@ on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `b
 `reason` and `basis` in estimates. A code is `{code, args}`; the text fields keep their wording.
 
 - Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `other` (`text`, from an agent without codes).
-- Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus`, `too_little_memory`, `no_device`, and the device codes above.
+- Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus`, `too_little_memory`, `agent_outdated` (the job needs a feature the device's agent lacks), `no_device`, and the device codes above.
 - Estimate basis: `runs_here` (`runs`), `runs_elsewhere` (`runs`), `no_history` (`kind`), each with `busy_percent` when the run time was stretched for the device's load.
 
 ## Control
@@ -160,7 +160,7 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | GET | `/v1/local/status` | `LocalStatus` |
 | GET | `/v1/local/settings` | `LocalSettings`: `while_active`, the `modes` this device supports, `limits` (`cpus`, `memory`, `gpu`), `cache_limit` and the `hardware` that bounds them |
 | PUT | `/v1/local/settings` | `LocalSettings`; body `LocalSettingsUpdate`, every field optional. All or nothing: a field out of bounds changes nothing and answers `400` with a message per field in `fields`. Bounds: CPUs 1 to the cores, memory 1 GiB to the memory minus 2 GiB, cache at least 2 GiB, GPU only when one is found. Saved to `agent.local.yml`; limits reach the hub with the next heartbeat and apply to the next job |
-| POST | `/v1/local/cache/clear` | `{"freed": bytes}`; `409 busy` while a job runs |
+| POST | `/v1/local/cache/clear` | `{"freed": bytes}`; also deletes the images the agent fetched; `409 busy` while a job runs |
 | GET | `/v1/devices` | `[]Device` (forwarded) |
 | GET | `/v1/jobs?state=&project=&device=&since=&until=&before=&limit=` | `[]Job` (forwarded) |
 | GET | `/v1/jobs/{id}` | `Job` (forwarded) |

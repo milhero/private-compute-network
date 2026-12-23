@@ -64,6 +64,7 @@ func TestWaitingReasonTexts(t *testing.T) {
 		ReasonCodeBusy:            "busy",
 		ReasonCodeTooFewCPUs:      "too few CPUs",
 		ReasonCodeTooLittleMemory: "too little memory",
+		ReasonCodeAgentOutdated:   "pcn-agent needs an update",
 		ReasonCodeNoDevice:        "no device runs jobs yet",
 	}
 	for code, text := range want {

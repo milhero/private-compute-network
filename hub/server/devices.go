@@ -151,10 +151,13 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
 // buildLease resolves toolbox and secrets. A job whose secrets are missing fails at once.
 func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
 	dev, _ := s.Store.Device(j.Device)
-	tb, err := s.Store.CurrentToolbox(j.Spec.Toolbox, dev.Arch)
-	if err != nil {
-		// Not published on the hub: the agent may have a local image for it, or fails the job itself.
-		tb = api.ToolboxRef{Name: j.Spec.Toolbox, Arch: dev.Arch}
+	var tb api.ToolboxRef // none for a job with a public image, which the device pulls itself
+	var err error
+	if j.Spec.Image == "" {
+		if tb, err = s.Store.CurrentToolbox(j.Spec.Toolbox, dev.Arch); err != nil {
+			// Not published on the hub: the agent may have a local image for it, or fails the job itself.
+			tb = api.ToolboxRef{Name: j.Spec.Toolbox, Arch: dev.Arch}
+		}
 	}
 	if !projectAllowed(dev, j.Spec.Project) {
 		// The scheduler never assigns such a job; refuse anyway, so a bug there cannot leak secrets.

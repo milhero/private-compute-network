@@ -4,11 +4,13 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -82,6 +84,22 @@ func (f *Fake) PullImage(ctx context.Context, ref string) error {
 	f.Images[ref] = true
 	f.mu.Unlock()
 	return nil
+}
+
+// InspectImage makes the digest from the name, so an image has the same one on every fake device.
+func (f *Fake) InspectImage(ctx context.Context, ref string) (Image, error) {
+	return Image{ID: ref, Digests: []string{FakeDigest(ref)}}, nil
+}
+
+// FakeDigest is the digest a Fake gives an image.
+func FakeDigest(ref string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(ref))) }
+
+// PublicDigest is a registry that knows every image of a Fake.
+func (f *Fake) PublicDigest(ctx context.Context, ref string) (string, error) {
+	if _, digest, ok := strings.Cut(ref, "@"); ok {
+		return digest, nil
+	}
+	return FakeDigest(ref), nil
 }
 
 // LoadImage adds every name in the archive's manifest.json, as docker load does.

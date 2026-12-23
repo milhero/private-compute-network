@@ -38,7 +38,8 @@ var (
 	imagePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	knownArch     = map[string]bool{"amd64": true, "arm64": true}
-	knownCacheDir = map[string]bool{"pnpm": true, "npm": true, "maven": true, "gradle": true, "pip": true, "uv": true, "go": true, "playwright": true}
+	knownCacheDir = map[string]bool{"pnpm": true, "npm": true, "maven": true, "gradle": true, "pip": true, "uv": true, "go": true, "playwright": true,
+		"yarn": true, "bun": true, "cargo": true, "nuget": true}
 )
 
 // ParseProjectFile parses and validates a .pcn.yml. Unknown keys are rejected so typos surface early.
@@ -96,7 +97,7 @@ func (s *JobSpec) ApplyDefaults() {
 	if s.Kind == "" {
 		s.Kind = KindTest
 	}
-	if s.Toolbox == "" {
+	if s.Toolbox == "" && s.Image == "" {
 		s.Toolbox = DefaultToolbox
 	}
 	if s.Timeout == 0 {
@@ -144,7 +145,14 @@ func (s *JobSpec) Validate() error {
 	default:
 		add("unknown kind %q (test, build, video)", s.Kind)
 	}
-	if !namePattern.MatchString(s.Toolbox) {
+	switch {
+	case s.Image != "" && s.Toolbox != "":
+		add("a job runs in a toolbox or in an image, not in both")
+	case s.Image != "":
+		if err := CheckImage(s.Image); err != nil {
+			add("%v", err)
+		}
+	case !namePattern.MatchString(s.Toolbox):
 		add("invalid toolbox %q", s.Toolbox)
 	}
 	if s.TimeZone != "" && !ValidTimeZone(s.TimeZone) {
@@ -189,9 +197,7 @@ func (s *JobSpec) Validate() error {
 		if !namePattern.MatchString(n) {
 			add("invalid service name %q", n)
 		}
-		if !imagePattern.MatchString(svc.Image) {
-			add("service %q: invalid image %q", n, svc.Image)
-		} else if err := CheckRegistryHost(ImageRegistry(svc.Image)); err != nil {
+		if err := CheckImage(svc.Image); err != nil {
 			add("service %q: %v", n, err)
 		}
 		for k, v := range svc.Env {

@@ -195,7 +195,7 @@ func merge(l *config.Local, u api.LocalSettingsUpdate) []string {
 	return changed
 }
 
-// clearCache empties the cache while no job runs.
+// clearCache empties the cache and deletes the images pcn fetched while no job runs.
 func (a *Agent) clearCache(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	busy := len(a.running) > 0
@@ -204,10 +204,17 @@ func (a *Agent) clearCache(w http.ResponseWriter, r *http.Request) {
 		localError(w, http.StatusConflict, api.ErrCodeBusy, "a job is running; clear the cache when it is done")
 		return
 	}
+	before, _ := diskFree(a.Runner.JobsDir)
 	freed, err := a.Cache.TrimTo(0)
 	if err != nil {
 		localError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
 		return
+	}
+	// Images share layers, so what the disk gained says more than their sizes.
+	if a.Runner.TrimImages(r.Context(), 0) > 0 {
+		if after, ok := diskFree(a.Runner.JobsDir); ok && after > before {
+			freed = max(freed, int64(after-before))
+		}
 	}
 	a.Log.Info("cache cleared from the desktop app", "freed", api.Bytes(freed).Human())
 	writeLocal(w, http.StatusOK, api.CacheCleared{Freed: api.Bytes(freed)})

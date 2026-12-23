@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/hub/surface"
 	"github.com/milhero/private-compute-network/internal/pki"
+	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
 type env struct {
@@ -110,7 +112,11 @@ func do(t *testing.T, c *http.Client, method, url string, body, out any) int {
 }
 
 func uploadSnapshot(t *testing.T, e *env, c *http.Client) string {
-	data := []byte("snapshot")
+	return upload(t, e, c, []byte("snapshot"))
+}
+
+func upload(t *testing.T, e *env, c *http.Client, data []byte) string {
+	t.Helper()
 	h := sha256.Sum256(data)
 	sha := hex.EncodeToString(h[:])
 	if st := do(t, c, "PUT", e.ts.URL+"/v1/blobs/"+sha, data, nil); st != 201 {
@@ -176,6 +182,52 @@ func TestEnrollAndAuthorization(t *testing.T) {
 	}
 	if st := do(t, client, "GET", e.ts.URL+"/v1/devices", nil, nil); st != 401 {
 		t.Fatalf("revoked: %d", st)
+	}
+}
+
+func TestJobInAnImage(t *testing.T) {
+	e := newEnv(t)
+	vps := e.enroll(t, "vps", api.RoleClient)
+	pc := e.enroll(t, "pc", api.RoleAgent)
+	do(t, pc, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64", Isolated: true, Features: api.AgentFeatures(),
+		Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}}, nil)
+	var devs []api.Device
+	do(t, vps, "GET", e.ts.URL+"/v1/devices", nil, &devs)
+	if i := slices.IndexFunc(devs, func(d api.Device) bool { return d.Name == "pc" }); i < 0 || !slices.Equal(devs[i].Features, api.AgentFeatures()) {
+		t.Fatalf("devices %+v", devs)
+	}
+
+	sha := uploadSnapshot(t, e, vps)
+	s := spec()
+	s.Toolbox, s.Image = "", "node:22"
+	s.Outputs.Artifacts = []string{"app.js"}
+	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: s, SnapshotBlob: sha}, nil); st != 201 {
+		t.Fatalf("submit: %d", st)
+	}
+	var lease api.Lease
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/agent/lease", nil, &lease); st != 200 || lease.Job.Spec.Image != "node:22" || lease.Toolbox != (api.ToolboxRef{}) {
+		t.Fatalf("lease: %d %+v", st, lease)
+	}
+	do(t, pc, "POST", e.ts.URL+"/v1/jobs/"+lease.Job.ID+"/start", leaseRef{LeaseGen: lease.LeaseGen}, nil)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app.js"), []byte("built"), 0o644)
+	var result bytes.Buffer
+	if _, err := snapshot.Pack(dir, []string{"app.js"}, &result, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	digest := "sha256:" + strings.Repeat("a", 64)
+	rep := api.FinishReport{LeaseGen: lease.LeaseGen, State: api.JobSucceeded, ExitCode: &zero, ResultBlob: upload(t, e, pc, result.Bytes()), ImageDigest: digest}
+	if st := do(t, pc, "POST", e.ts.URL+"/v1/jobs/"+lease.Job.ID+"/finish", rep, nil); st != 204 {
+		t.Fatalf("finish: %d", st)
+	}
+	var a api.Attestation
+	var signed api.Statement
+	if st := do(t, vps, "GET", e.ts.URL+"/v1/jobs/"+lease.Job.ID+"/attestation", nil, &a); st != 200 || json.Unmarshal(a.Statement, &signed) != nil {
+		t.Fatalf("attestation: %d", st)
+	}
+	if signed.Image != "node:22" || signed.ToolboxVersion != digest || signed.Toolbox != "" {
+		t.Errorf("signed %+v", signed)
 	}
 }
 
