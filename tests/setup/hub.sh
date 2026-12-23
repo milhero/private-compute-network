@@ -7,7 +7,8 @@
 set -euo pipefail
 
 [[ "${CI:-}" == true ]] || { echo "this changes the machine it runs on; see the first lines of $0" >&2; exit 2; }
-export PATH="$(cd "$1" && pwd):$PATH"
+bin="$(cd "$1" && pwd)"
+export PATH="$bin:$PATH"
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
 
 restart() {
@@ -17,6 +18,11 @@ restart() {
 		powershell -NoProfile -Command "Stop-ScheduledTask -TaskName 'pcn hub'; Start-ScheduledTask -TaskName 'pcn hub'"
 	fi
 }
+
+if [[ "$(uname)" != Darwin ]]; then
+	# The hub answers on private networks only, and Windows calls a new one public.
+	powershell -NoProfile -Command "Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private"
+fi
 
 step "first computer"
 pcn setup --new --for send --name box | tee "$work/box.log"

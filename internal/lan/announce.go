@@ -61,6 +61,8 @@ func (a *Announcer) serve(ctx context.Context) error {
 	defer conn.Close()
 	pc := ipv4.NewPacketConn(conn)
 	if group.IP.IsMulticast() {
+		// Go turns this off. Then a program on the hub's own machine gets no answer on Windows.
+		_ = pc.SetMulticastLoopback(true)
 		done := make(chan struct{})
 		defer close(done)
 		go joinAll(pc, done)

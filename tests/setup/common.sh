@@ -11,6 +11,13 @@ fail() {
 	elif [[ -n "${hublog:-}" ]]; then
 		tail -n 30 "$hublog" >&2 || true
 	fi
+	if [[ "$(uname)" == Darwin ]]; then
+		name="$(sed -n 's/.*name=\(pcn-.*\)/\1/p' "$hublog" | tail -n1)"
+		echo "what the system's own resolver finds for $name:" >&2
+		dns-sd -G v4 "$name" >&2 & sleep 4; kill $! || true
+		echo "as root:" >&2
+		sudo "$bin/pcn" setup AAAA-AAAA-AAAA-AAAA --name x >&2 || true
+	fi
 	exit 1
 }
 
