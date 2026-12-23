@@ -55,6 +55,15 @@ sudo systemctl restart pcn-agent
 systemctl --user restart pcn-hub
 pcn hello box
 
+step "other addresses for the jobs"
+sudo sed -i 's|^network_pool: .*|network_pool: 10.214.0.0/16|' /etc/pcn/agent.yml
+sudo pcn-agent service install
+sudo nft list table inet pcn_isolation | grep -q "ip saddr 10.214.0.0/16" || fail "the firewall does not follow agent.yml"
+sudo pcn-agent service install --pool 10.215.0.0/16 && fail "the firewall would cover other addresses than the jobs use"
+sudo systemctl restart pcn-agent
+pcn hello box
+(cd "$work/project" && pcn run reach --wait --no-fallback) || fail "a job reaches too much or too little on other addresses"
+
 step "removal"
 docker run -d --label pcn.managed=true debian:stable-slim sleep 600 # as if a job had been cut off
 sudo pcn-agent service uninstall

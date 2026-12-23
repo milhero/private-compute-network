@@ -7,11 +7,12 @@
 # DIR holds pcn-agent and pcn for this machine (make build puts them in dist/linux-<arch>/). They are
 # copied to /usr/local/bin; with --in-place the service uses them where they are, for example where a
 # package put them. Joining a network is a separate step, see docs/setup.md.
+# Without --pool the firewall covers the job networks from agent.yml, or 10.213.0.0/16 before there is one.
 set -euo pipefail
 
 bin=""
 target=/usr/local/bin
-pool="10.213.0.0/16"
+pool=""
 dry=false
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -24,8 +25,15 @@ while [[ $# -gt 0 ]]; do
 done
 here="$(cd "$(dirname "$0")" && pwd)"
 [[ -n "$bin" && -x "$bin/pcn-agent" && -x "$bin/pcn" ]] || { echo "--bin must point at pcn-agent and pcn" >&2; exit 2; }
-[[ "$pool" =~ ^10\.[0-9]{1,3}\.0\.0/16$ ]] || { echo "--pool must be a 10.x.0.0/16 network" >&2; exit 2; }
 $dry || [[ $EUID -eq 0 ]] || { echo "run as root (or with --dry-run)" >&2; exit 1; }
+# The firewall holds back only what comes from the range it was made for, so both have to agree.
+used="$(sed -n "s/^network_pool: *[\"']\{0,1\}\([0-9./]*\).*/\1/p" /etc/pcn/agent.yml 2>/dev/null || true)"
+if [[ -n "$pool" && -n "$used" && "$pool" != "$used" ]]; then
+	echo "job networks are in $used; to move them, change network_pool in /etc/pcn/agent.yml to $pool first" >&2
+	exit 1
+fi
+pool="${pool:-${used:-10.213.0.0/16}}"
+[[ "$pool" =~ ^10\.[0-9]{1,3}\.0\.0/16$ ]] || { echo "job networks must be in a 10.x.0.0/16 range, not $pool" >&2; exit 2; }
 
 run() {
 	if $dry; then echo "would run: $*"; else "$@"; fi

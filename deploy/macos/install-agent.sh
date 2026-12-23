@@ -10,15 +10,15 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="" pool="10.213.0.0/16" pool6="fd00:7063:6e00::/48" prefix="/usr/local/bin" copy=true dry=false
+bin="" pool="" pool6="" prefix="/usr/local/bin" copy=true dry=false
 
 usage() {
 	cat <<USAGE
 usage: $0 --bin DIR [--in-place] [--pool CIDR] [--pool6 CIDR] [--dry-run]
   --bin DIR     folder with pcn and pcn-agent built for darwin/arm64
   --in-place    use them where they are, for example where Homebrew put them
-  --pool CIDR   IPv4 range for job networks, /16 to /24 (default $pool); must match agent.yml
-  --pool6 CIDR  IPv6 range for job networks (default $pool6); must match agent.yml
+  --pool CIDR   IPv4 range for job networks, /16 to /24 (from agent.yml, or 10.213.0.0/16)
+  --pool6 CIDR  IPv6 range for job networks (from agent.yml, or fd00:7063:6e00::/48)
   --dry-run     show what would be done
 USAGE
 	exit 2
@@ -36,6 +36,21 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$bin" ]] || usage
 [[ "$(id -u)" != 0 ]] || { echo "run this as your own user, not with sudo" >&2; exit 1; }
+
+# The firewall holds back only what comes from the ranges it was made for, so both have to agree.
+settings="${PCN_HOME:-$HOME/Library/Application Support/Private Compute Network}/config/agent.yml"
+range() { # range KEY GIVEN DEFAULT
+	local used
+	used="$(sed -n "s/^$1: *[\"']\{0,1\}\([0-9a-fA-F:./]*\).*/\1/p" "$settings" 2>/dev/null || true)"
+	if [[ -n "$2" && -n "$used" && "$2" != "$used" ]]; then
+		echo "job networks are in $used; to move them, change $1 in $settings to $2 first" >&2
+		exit 1
+	fi
+	used="${2:-$used}"
+	echo "${used:-$3}"
+}
+pool="$(range network_pool "$pool" 10.213.0.0/16)"
+pool6="$(range network_pool_v6 "$pool6" fd00:7063:6e00::/48)"
 
 run() {
 	if $dry; then echo "would run: $*"; else "$@"; fi

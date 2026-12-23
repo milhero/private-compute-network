@@ -275,7 +275,7 @@ with `network: none` only, and `pcn devices` shows `isolated: no`.
 | finding the hub | 5353/udp, multicast on the local network | `discovery` in `hub.yml` |
 | tunnel | 51820/udp on the server | `setup-vps.sh --wg-port`, `install-hub.sh --vps-endpoint` |
 | tunnel addresses | 10.86.0.1 hub, 10.86.0.2 server | `--wg-ip`, `--hub-wg-ip`, `--vps-wg-ip` |
-| job networks | 10.213.0.0/16, one /24 per job | `--pool` of `pcn-agent service install` and of `pcn-agent join` (both must match), `network_pool` in `agent.yml` |
+| job networks | 10.213.0.0/16, one /24 per job | `network_pool` in `agent.yml`, then `pcn-agent service install` again for the firewall. Before the device is in a network: `--pool` of `pcn-agent service install` and of `pcn-agent join` |
 | local API for desktop apps | 127.0.0.1:7444 | `local_api` in `agent.yml` |
 | pages of `pcn ui` | 127.0.0.1, a free port | `pcn ui --port` |
 | job networks on a Mac (IPv6) | fd00:7063:6e00::/48, one /64 per job | `--pool6` and `network_pool_v6` in `agent.yml` |

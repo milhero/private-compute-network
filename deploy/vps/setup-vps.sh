@@ -19,7 +19,7 @@
 #   --wg-ip IP            this server's tunnel address [10.86.0.2]
 #   --hub-wg-ip IP        the hub's tunnel address [10.86.0.1]
 #   --hub-port PORT       the hub's API port [7443]
-#   --pool CIDR           network pool for job containers [10.213.0.0/16]
+#   --pool CIDR           network pool for job containers [from agent.yml, or 10.213.0.0/16]
 #   --admin USER          user allowed to update and restart the agent [$SUDO_USER]
 #   --dry-run             only show what would change
 set -euo pipefail
@@ -31,7 +31,7 @@ wg_port=51820
 wg_ip=10.86.0.2
 hub_ip=10.86.0.1
 hub_port=7443
-pool=10.213.0.0/16
+pool=()
 admin="${SUDO_USER:-}"
 dry=false
 while [[ $# -gt 0 ]]; do
@@ -42,7 +42,7 @@ while [[ $# -gt 0 ]]; do
 		--wg-ip) wg_ip="$2"; shift 2 ;;
 		--hub-wg-ip) hub_ip="$2"; shift 2 ;;
 		--hub-port) hub_port="$2"; shift 2 ;;
-		--pool) pool="$2"; shift 2 ;;
+		--pool) pool=(--pool "$2"); shift 2 ;;
 		--admin) admin="$2"; shift 2 ;;
 		--dry-run) dry=true; shift ;;
 		-h | --help) sed -n '2,25p' "$0"; exit 0 ;;
@@ -83,7 +83,7 @@ put() { # put DEST MODE: writes stdin to DEST if it differs, returns 1 when unch
 echo "== 1. agent"
 dryflag=()
 $dry && dryflag=(--dry-run)
-"$here/../linux/install-agent.sh" --bin "$bin" --pool "$pool" "${dryflag[@]}"
+"$here/../linux/install-agent.sh" --bin "$bin" "${pool[@]}" "${dryflag[@]}"
 
 echo "== 2. tunnel"
 if ! command -v wg >/dev/null; then
