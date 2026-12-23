@@ -3,6 +3,7 @@ package ui_test
 import (
 	"context"
 	"encoding/json"
+	"mime"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -155,6 +156,9 @@ func TestThePagesLoadNothingFromElsewhere(t *testing.T) {
 		t.Fatal(err, files)
 	}
 	kinds := map[string]string{".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+	for ext := range kinds {
+		mime.AddExtensionType(ext, "text/plain") // as some programs leave it on Windows
+	}
 	for _, f := range files {
 		name := filepath.Base(f)
 		if name == "index.html" {

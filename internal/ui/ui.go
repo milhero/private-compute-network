@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path"
 	"strings"
 	"sync"
 
@@ -67,7 +68,7 @@ func New(hub *client.Client, info Info, beforeManaging func(context.Context)) *S
 	private.HandleFunc("GET /info", func(w http.ResponseWriter, r *http.Request) { answer(w, info) })
 
 	mux := http.NewServeMux()
-	mux.Handle("/", http.FileServerFS(web))
+	mux.Handle("/", typed(http.FileServerFS(web)))
 	mux.HandleFunc("POST /session", s.session)
 	mux.Handle("/info", s.protected(private))
 	mux.Handle("/v1/", s.protected(private))
@@ -81,6 +82,24 @@ func New(hub *client.Client, info Info, beforeManaging func(context.Context)) *S
 	}
 	s.handler = headers(mux)
 	return s
+}
+
+// types of the files. Go asks Windows for them, where some programs leave text/plain for scripts, and a
+// browser does not run a script of that type.
+var types = map[string]string{
+	"":     "text/html; charset=utf-8",
+	".css": "text/css; charset=utf-8",
+	".js":  "text/javascript; charset=utf-8",
+	".svg": "image/svg+xml",
+}
+
+func typed(files http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if t, ok := types[path.Ext(r.URL.Path)]; ok {
+			w.Header().Set("Content-Type", t)
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 func secret() string {
