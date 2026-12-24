@@ -14,13 +14,20 @@
 AppId={{6B0C5B0E-6E0D-4C0B-9E0B-3C1D2A7F5E41}
 AppName={#Name}
 AppVersion={#Version}
+; Without the version, which the list of installed apps shows next to it.
+AppVerName={#Name}
 AppPublisher=Milan Ronnenberg
 AppPublisherURL=https://github.com/milhero/private-compute-network
 PrivilegesRequired=lowest
 ; Where build.ps1 -Install puts the app, too.
 DefaultDirName={localappdata}\Programs\{#Name}
+; One page before the installation: what gets installed, and the button for it.
+DisableWelcomePage=no
 DisableProgramGroupPage=yes
 DisableDirPage=yes
+DisableReadyPage=yes
+; It speaks the language of Windows.
+ShowLanguageDialog=no
 #if Arch == "arm64"
 ArchitecturesAllowed=arm64
 ArchitecturesInstallIn64BitMode=arm64
@@ -33,6 +40,11 @@ MinVersion=10.0.19041
 ChangesEnvironment=yes
 CloseApplications=no
 WizardStyle=modern dynamic
+WizardSizePercent=100
+WizardImageFile=PCN.Tray\Assets\AppIcon.png
+WizardImageFileDynamicDark=PCN.Tray\Assets\AppIcon.png
+WizardSmallImageFile=PCN.Tray\Assets\AppIcon.png
+WizardSmallImageFileDynamicDark=PCN.Tray\Assets\AppIcon.png
 SetupIconFile=PCN.Tray\Assets\AppIcon.ico
 UninstallDisplayIcon={app}\PCN.Tray.exe
 Compression=lzma2/max
@@ -44,7 +56,28 @@ OutputBaseFilename=Private-Compute-Network-Setup{#Suffix}
 Name: en; MessagesFile: "compiler:Default.isl"
 Name: de; MessagesFile: "compiler:Languages\German.isl"
 
+[Messages]
+SetupWindowTitle=%1
+en.WizardPreparing=Installing
+en.PreparingDesc=This takes a moment.
+en.WizardInstalling=Installing
+en.InstallingLabel=This takes a moment.
+de.WizardPreparing=Installation
+de.PreparingDesc=Das dauert einen Moment.
+de.WizardInstalling=Installation
+de.InstallingLabel=Das dauert einen Moment.
+
 [CustomMessages]
+en.About=Installs the app and the command pcn for your Windows account.
+de.About=Installiert die App und den Befehl pcn für dein Windows-Konto.
+en.Done=Installed
+de.Done=Installiert
+en.Open=&Open app
+de.Open=App ö&ffnen
+en.Close=&Close
+de.Close=&Schließen
+en.Next=Go on in the app with “Set up…”.
+de.Next=Weiter geht es in der App mit „Einrichten …“.
 en.UpdatingAgent=Updating the agent in WSL...
 de.UpdatingAgent=Der Agent in WSL wird aktualisiert …
 en.InUse=%1 is in use and cannot be replaced.
@@ -80,7 +113,65 @@ const
   AgentTask = 'pcn agent';
 
 var
-  WasRunning: Boolean;
+  WasRunning, KnownHere: Boolean;
+  CloseButton: TNewButton;
+
+{ The icon, a heading and a line of text below each other, in place of a picture along the side. }
+procedure Arrange(Page: TNewNotebookPage; Icon: TBitmapImage; Heading, Line: TNewStaticText);
+var
+  Left, Width: Integer;
+begin
+  Left := ScaleX(40);
+  Width := Page.Width - 2 * Left;
+  Icon.Anchors := [akLeft, akTop];
+  Icon.SetBounds(Left, ScaleY(36), ScaleX(64), ScaleY(64));
+  Heading.Font.Size := 16;
+  Heading.AutoSize := False;
+  Heading.SetBounds(Left, ScaleY(116), Width, ScaleY(32));
+  Line.AutoSize := False;
+  Line.SetBounds(Left, ScaleY(152), Width, ScaleY(48));
+end;
+
+procedure InitializeWizard;
+begin
+  KnownHere := DirExists(ExpandConstant('{localappdata}\{#Name}'));
+  WizardForm.ClientHeight := WizardForm.ClientHeight - ScaleY(50);
+  Arrange(WizardForm.WelcomePage, WizardForm.WizardBitmapImage, WizardForm.WelcomeLabel1, WizardForm.WelcomeLabel2);
+  WizardForm.WelcomeLabel1.Caption := '{#Name}';
+  WizardForm.WelcomeLabel2.Caption := CustomMessage('About') + #13#10 + 'Version {#Version}';
+  Arrange(WizardForm.FinishedPage, WizardForm.WizardBitmapImage2, WizardForm.FinishedHeadingLabel, WizardForm.FinishedLabel);
+  WizardForm.PageNameLabel.Left := WizardForm.PageDescriptionLabel.Left;
+  WizardForm.PageNameLabel.Width := WizardForm.PageDescriptionLabel.Width - ScaleX(40);
+  WizardForm.PageDescriptionLabel.Width := WizardForm.PageNameLabel.Width;
+  WizardForm.WizardSmallBitmapImage.SetBounds(WizardForm.MainPanel.Width - ScaleX(80), ScaleY(12), ScaleX(40), ScaleY(40));
+  WizardForm.FilenameLabel.Visible := False;
+end;
+
+procedure CloseWithoutOpening(Sender: TObject);
+begin
+  if WizardForm.RunList.Items.Count > 0 then WizardForm.RunList.Checked[0] := False;
+  WizardForm.NextButton.OnClick(WizardForm.NextButton);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpWelcome then WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  if CurPageID <> wpFinished then exit;
+  WizardForm.FinishedHeadingLabel.Caption := CustomMessage('Done');
+  WizardForm.FinishedLabel.Caption := '';
+  if not KnownHere then WizardForm.FinishedLabel.Caption := CustomMessage('Next');
+  { Two buttons say what a box to tick would. }
+  WizardForm.RunList.Visible := False;
+  WizardForm.NextButton.Caption := CustomMessage('Open');
+  CloseButton := TNewButton.Create(WizardForm);
+  CloseButton.Parent := WizardForm;
+  CloseButton.SetBounds(WizardForm.CancelButton.Left, WizardForm.CancelButton.Top, WizardForm.CancelButton.Width, WizardForm.CancelButton.Height);
+  CloseButton.Anchors := WizardForm.CancelButton.Anchors;
+  CloseButton.Caption := CustomMessage('Close');
+  CloseButton.Cancel := True;
+  CloseButton.OnClick := @CloseWithoutOpening;
+  WizardForm.ActiveControl := WizardForm.NextButton;
+end;
 
 function AppWasRunning: Boolean;
 begin
@@ -102,6 +193,8 @@ end;
 { Ends the program at this path, not others of the same name. False when it did not run. }
 function Stop(Path: String): Boolean;
 begin
+  Result := False;
+  if not FileExists(Path) then exit;
   StringChangeEx(Path, '''', '''''', True);
   Result := Quiet('powershell.exe', '-NoProfile -NonInteractive -Command "$p = Get-Process | Where-Object Path -eq ''' + Path +
     '''; if (-not $p) { exit 1 }; $p | Stop-Process -Force; $p | Wait-Process -Timeout 10"');
