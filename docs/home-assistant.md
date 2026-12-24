@@ -101,7 +101,7 @@ so a German one has `sensor.pcn_pc_zustand` for `sensor.pcn_pc_state`; the entit
 | `sensor.pcn_pc_current_job` | `project/job` of the first running job (`job 2/4` for a part), `none` when idle. Attributes: job ID, project, job, kind, attempt, started |
 | `sensor.pcn_pc_cpu_load` | CPU load in %, unknown while offline |
 | `binary_sensor.pcn_pc_blocked` | on while the device refuses work; attribute `reason` (e.g. `gaming`, `on battery`) |
-| `switch.pcn_pc_pause` | on: finish the current job, then take no new one (`after-job`); off: take work again. Also on after "Pause now" |
+| `switch.pcn_pc_pause` | on: finish the current job, then take no new one (`after-job`); off: take work again. Also on after "Pause now". Attributes: `mode`, and `extended_until` and `extended_by` while an exception lasts |
 | `button.pcn_pc_pause_now` | pause at once; the hub hands running jobs to other devices |
 | `button.pcn_pc_wake` | send Wake-on-LAN through the hub. Only for devices with a MAC address on the hub |
 | `switch.pcn_pc_wake_automatically` | let the hub wake the device when queued work finishes clearly sooner there. Attributes: woken by hub, boot time, idle time before shutdown, last wake, `paused_until` while a pause lasts. Only for wakeable devices |
@@ -123,6 +123,19 @@ target:
   entity_id: switch.pcn_pc_wake_automatically
 data:
   duration: {hours: 3}
+```
+
+The action `pcn.extend` lets a device compute until a time, or for a while, whatever pauses it meanwhile
+([more](power.md#an-exception-for-once)). An automation that turns `switch.pcn_pc_pause` on every evening needs
+no change: during an exception the switch shows that a pause was asked for, and it takes effect when the time
+is up. A duration of zero ends the exception.
+
+```yaml
+action: pcn.extend
+target:
+  entity_id: switch.pcn_pc_pause
+data:
+  until: "02:00:00"
 ```
 
 While the hub is unreachable every entity except `binary_sensor.pcn_hub_reachable` is unavailable.

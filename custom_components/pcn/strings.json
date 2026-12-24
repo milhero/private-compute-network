@@ -149,6 +149,9 @@
     },
     "not_wake_switch": {
       "message": "Pick the switch for waking automatically."
+    },
+    "not_pause_switch": {
+      "message": "Pick the switch for pausing."
     }
   },
   "services": {
@@ -159,6 +162,20 @@
         "duration": {
           "name": "Duration",
           "description": "How long from now, at most 31 days. Zero ends the pause."
+        }
+      }
+    },
+    "extend": {
+      "name": "Compute for longer",
+      "description": "Lets a device take jobs until a time, whatever pauses it meanwhile. A pause that comes before then takes effect when the time is up. Name a time or a duration.",
+      "fields": {
+        "until": {
+          "name": "Until",
+          "description": "The next time the clock shows this."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long from now, at most 24 hours. Zero ends the exception."
         }
       }
     }

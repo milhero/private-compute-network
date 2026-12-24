@@ -28,6 +28,7 @@ RENEW_BEFORE = timedelta(days=30)
 RENEW_RETRY = timedelta(hours=1)
 
 SERVICE_PAUSE_WAKING = "pause_waking"
+SERVICE_EXTEND = "extend"
 
 EVENT_JOB_FINISHED = "pcn_job_finished"
 EVENT_JOB_FAILED = "pcn_job_failed"

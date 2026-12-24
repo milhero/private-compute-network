@@ -4,10 +4,12 @@ the local TLS hub."""
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
+import voluptuous as vol
 from fakehub import FakeHub
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
@@ -20,6 +22,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.pcn import pki
 from custom_components.pcn.const import DOMAIN
+from custom_components.pcn.switch import end_of
 
 T0 = "2026-12-17T10:00:00Z"
 
@@ -76,6 +79,21 @@ def populate(hub: FakeHub) -> None:
         job("j0", "failed", device="mac", exit_code=1, started=T0, finished="2026-12-17T10:01:00Z"),
     ]
     hub.health = {"version": "0.4.0", "queued": 3, "running": 1, "blobs_used": 0, "blob_quota": 0}
+
+
+def test_an_extension_ends_the_next_time_the_clock_shows_it() -> None:
+    evening = datetime(2026, 12, 24, 23, 30, tzinfo=UTC)
+    assert end_of(time(2), None, evening) == datetime(2026, 12, 25, 2, tzinfo=UTC)
+    assert end_of(time(23, 45), None, evening) == datetime(2026, 12, 24, 23, 45, tzinfo=UTC)
+    assert end_of(None, timedelta(hours=1), evening) == evening + timedelta(hours=1)
+    assert end_of(None, timedelta(0), evening) is None
+
+
+def test_two_hours_are_two_hours_when_summer_time_begins() -> None:
+    before = datetime(2026, 3, 29, 1, tzinfo=ZoneInfo("Europe/Berlin"))
+    end = end_of(None, timedelta(hours=2), before)
+    assert end is not None
+    assert end.astimezone(UTC) - before.astimezone(UTC) == timedelta(hours=2)
 
 
 async def enroll(hass: HomeAssistant, hub: FakeHub, roles: list[str] | None = None) -> ConfigEntry:
@@ -173,6 +191,32 @@ async def test_entities_controls_and_events(
     )
     assert hub.requests[-1][:3] == ("PUT", "/v1/devices/pc/wake", {"auto": True})
     assert state(hass, "switch.pcn_pc_wake_automatically") == STATE_ON
+    extend = {"entity_id": "switch.pcn_pc_pause", "duration": {"hours": 2}}
+    await hass.services.async_call("pcn", "extend", extend, blocking=True)
+    assert hub.requests[-1][:2] == ("PUT", "/v1/devices/pc/extension")
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.pcn_pc_pause"}, blocking=True
+    )
+    # The switch keeps what the automation asked for; the device goes on.
+    assert state(hass, "switch.pcn_pc_pause") == STATE_ON
+    assert state(hass, "sensor.pcn_pc_state") != "paused"
+    assert hass.states.get("switch.pcn_pc_pause").attributes["extended_until"]
+    for bad in ({}, {"until": "02:00", "duration": {"hours": 1}}):
+        with pytest.raises(vol.Invalid):
+            await hass.services.async_call(
+                "pcn", "extend", {"entity_id": "switch.pcn_pc_pause", **bad}, blocking=True
+            )
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "pcn",
+            "extend",
+            {**extend, "entity_id": "switch.pcn_pc_wake_automatically"},
+            blocking=True,
+        )
+    await hass.services.async_call(
+        "pcn", "extend", {**extend, "duration": {"hours": 0}}, blocking=True
+    )
+    assert hub.requests[-1][:2] == ("DELETE", "/v1/devices/pc/extension")
     pause = {"entity_id": "switch.pcn_pc_wake_automatically", "duration": {"hours": 3}}
     await hass.services.async_call("pcn", "pause_waking", pause, blocking=True)
     assert hub.requests[-1][:3] == ("PUT", "/v1/devices/pc/wake", {"pause_for": "10800s"})
