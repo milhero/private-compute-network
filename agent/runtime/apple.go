@@ -60,6 +60,13 @@ func (a *Apple) Ready(ctx context.Context) error {
 	return err
 }
 
+// Start registers and starts the tool's services for the signed-in user. The kernel option keeps the
+// command from asking a question nobody can answer.
+func (a *Apple) Start(ctx context.Context) error {
+	_, err := a.out(ctx, "system", "start", "--enable-kernel-install")
+	return err
+}
+
 func (a *Apple) HasImage(ctx context.Context, ref string) bool {
 	return a.CLI(ctx, nil, nil, "image", "inspect", ref) == nil
 }

@@ -131,6 +131,10 @@ public struct LocalAPIBackend: Backend {
         return (try? JSONDecoder.pcn().decode(Freed.self, from: data))?.freed ?? .zero
     }
 
+    public func startRuntime() async throws {
+        _ = try await send("POST", "/v1/local/runtime/start")
+    }
+
     public func setColor(device: String, color: String) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["color": color])
         _ = try await send("PUT", "/v1/devices/\(Self.escape(device))/appearance", body: body)

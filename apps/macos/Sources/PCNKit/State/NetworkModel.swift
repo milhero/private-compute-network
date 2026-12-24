@@ -22,6 +22,7 @@ public final class NetworkModel {
     public private(set) var isLive = false
     public private(set) var pauseRequest: ActionState = .idle
     public private(set) var wakeRequest: ActionState = .idle
+    public private(set) var runtimeStartRequest: ActionState = .idle
     /// The agent does not offer the wake route (it arrives with a later stage).
     public private(set) var wakeUnavailable = false
 
@@ -296,6 +297,22 @@ public final class NetworkModel {
     public func cancel(job id: String) async throws {
         try await backend.cancel(job: id)
         await refresh()
+    }
+
+    /// This Mac's container runtime is down, so it takes no jobs.
+    public var runtimeDown: Bool { thisMac?.blockedReason?.code == "runtime_down" }
+
+    /// Asks the agent to start the container runtime; needs no hub.
+    public func startRuntime() async {
+        guard connection == .connected, runtimeStartRequest != .sending else { return }
+        runtimeStartRequest = .sending
+        do {
+            try await backend.startRuntime()
+            runtimeStartRequest = .idle
+            await refresh()
+        } catch {
+            runtimeStartRequest = .failed
+        }
     }
 
     /// Asks the hub to wake a device. A missing route marks the feature unavailable for this session.

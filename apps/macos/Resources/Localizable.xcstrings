@@ -5921,6 +5921,70 @@
         }
       }
     },
+    "Runtime_Start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "apple-container starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start apple-container"
+          }
+        }
+      }
+    },
+    "Runtime_Start_Failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start fehlgeschlagen. Siehe Agent-Log."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start. See the agent log."
+          }
+        }
+      }
+    },
+    "Runtime_Start_Hint": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne ihn nimmt dieser Mac keine Jobs an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac takes no jobs without it."
+          }
+        }
+      }
+    },
+    "Runtime_Starting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird gestartet …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting …"
+          }
+        }
+      }
+    },
     "Sensor_busiest_core_percent": {
       "localizations": {
         "de": {

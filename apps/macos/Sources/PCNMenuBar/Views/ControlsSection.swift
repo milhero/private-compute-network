@@ -9,6 +9,7 @@ struct ControlsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if model.runtimeDown { RuntimeRow() }
             pauseControls
             WakeRow()
         }
@@ -86,6 +87,41 @@ struct ControlsSection: View {
         // The header already says "Paused"; only the pending case needs a word here.
         if currentMode == .afterJob, !(model.thisMac?.running.isEmpty ?? true) { return texts[.pausesAfterCurrentJob] }
         return nil
+    }
+}
+
+/// Starts the container runtime by hand. The agent also tries by itself; this is for not waiting.
+private struct RuntimeRow: View {
+    @Environment(NetworkModel.self) private var model
+    @Environment(\.texts) private var texts
+
+    var body: some View {
+        Button {
+            Task { await model.startRuntime() }
+        } label: {
+            HStack(spacing: 10) {
+                RowIcon(systemName: "play.circle")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(texts[.runtimeStart])
+                        .font(.system(size: 13))
+                    Text(texts[hint])
+                        .font(.system(size: 11))
+                        .foregroundStyle(model.runtimeStartRequest == .failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .buttonStyle(MenuRowStyle())
+        .disabled(model.runtimeStartRequest == .sending)
+    }
+
+    private var hint: TextKey {
+        switch model.runtimeStartRequest {
+        case .sending: .runtimeStarting
+        case .failed: .runtimeStartFailed
+        case .idle, .done: .runtimeStartHint
+        }
     }
 }
 

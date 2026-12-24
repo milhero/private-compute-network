@@ -99,6 +99,12 @@ type Network struct {
 	Subnet string
 }
 
+// Starter is an engine the agent can start itself. Apple container does not come back on its own
+// after a reboot.
+type Starter interface {
+	Start(ctx context.Context) error
+}
+
 // Runtime is a container engine.
 type Runtime interface {
 	// Name identifies the engine, e.g. "docker".

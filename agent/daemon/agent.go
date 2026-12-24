@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -84,6 +85,8 @@ type Agent struct {
 	gentleLogged bool
 	// settingsMu orders changes to agent.local.yml.
 	settingsMu sync.Mutex
+	// runtimeMu keeps checks and starts of the engine apart.
+	runtimeMu sync.Mutex
 	// gpu is whether GPUProbe found a GPU when it last looked, at gpuChecked.
 	gpuMu      sync.Mutex
 	gpu        bool
@@ -134,14 +137,22 @@ func (a *Agent) signal() {
 	}
 }
 
+// An engine that is down is tried again after runtimeRetryEvery; one start may take up to
+// runtimeStartTimeout.
+const (
+	runtimeRetryEvery   = 30 * time.Second
+	runtimeStartTimeout = 2 * time.Minute
+)
+
 // Run works until ctx ends. Jobs still running then are stopped and cleaned up without a final
 // report, so the hub hands them to another device.
 func (a *Agent) Run(ctx context.Context) error {
 	a.init()
+	// The engine comes first: sweeping leftovers needs it.
+	a.checkRuntime(ctx)
 	if err := a.Runner.Sweep(ctx); err != nil {
 		a.Log.Warn("startup sweep", "err", err)
 	}
-	a.checkRuntime(ctx)
 	a.checkIsolation(ctx)
 	a.heartbeat(ctx)
 
@@ -154,6 +165,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start(a.leaseLoop)
 	start(a.isolationLoop)
 	start(a.every(renewEvery, a.renew))
+	start(a.every(runtimeRetryEvery, a.retryRuntime))
 	if a.Cfg.LocalAPI != "off" && a.Cfg.LocalAPI != "" {
 		start(a.serveLocal)
 	}
@@ -252,7 +264,37 @@ const imagesKept = 30 * 24 * time.Hour
 var diskFree = fsutil.DiskFree
 
 func (a *Agent) checkRuntime(ctx context.Context) {
+	a.runtimeMu.Lock()
+	defer a.runtimeMu.Unlock()
 	err := a.Runner.RT.Ready(ctx)
+	a.mu.Lock()
+	paused := a.paused != ""
+	a.mu.Unlock()
+	// A paused device keeps a stopped engine stopped: its owner may have stopped it on purpose.
+	if err != nil && !paused {
+		if _, ok := a.Runner.RT.(runtime.Starter); ok {
+			err = a.startRuntime(ctx)
+		}
+	}
+	a.setRuntimeState(err)
+}
+
+// startRuntime starts the engine and checks that it answers. The caller holds runtimeMu.
+func (a *Agent) startRuntime(ctx context.Context) error {
+	s, ok := a.Runner.RT.(runtime.Starter)
+	if !ok {
+		return errors.New("this engine cannot be started by the agent")
+	}
+	ctx, cancel := context.WithTimeout(ctx, runtimeStartTimeout)
+	defer cancel()
+	a.Log.Info("starting container runtime", "runtime", a.Runner.RT.Name())
+	if err := s.Start(ctx); err != nil {
+		return fmt.Errorf("start %s: %w", a.Runner.RT.Name(), err)
+	}
+	return a.Runner.RT.Ready(ctx)
+}
+
+func (a *Agent) setRuntimeState(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil {
@@ -263,6 +305,24 @@ func (a *Agent) checkRuntime(ctx context.Context) {
 		return
 	}
 	a.blocked = nil
+}
+
+// retryRuntime looks again soon while the engine is down, instead of waiting for the next
+// isolation check, and verifies isolation once it is back.
+func (a *Agent) retryRuntime(ctx context.Context) {
+	if !a.runtimeDown() {
+		return
+	}
+	a.checkRuntime(ctx)
+	if !a.runtimeDown() {
+		a.checkIsolation(ctx)
+	}
+}
+
+func (a *Agent) runtimeDown() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.blocked != nil
 }
 
 // ProbeTargets are the configured targets plus the hub itself, which every device must reach and

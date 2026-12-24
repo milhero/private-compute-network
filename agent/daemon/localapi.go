@@ -97,6 +97,7 @@ func (a *Agent) localHandler(token string) http.Handler {
 	mux.HandleFunc("GET /v1/local/settings", a.getSettings)
 	mux.HandleFunc("PUT /v1/local/settings", a.putSettings)
 	mux.HandleFunc("POST /v1/local/cache/clear", a.clearCache)
+	mux.HandleFunc("POST /v1/local/runtime/start", a.localStartRuntime)
 	relay.Add(mux, a.Client)
 	want := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +145,25 @@ func (a *Agent) localStatus(w http.ResponseWriter, r *http.Request) {
 	st.CacheLimit = api.Bytes(a.Cache.Limit())
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(st)
+}
+
+// localStartRuntime starts the engine because the person at the device asked, paused or not.
+func (a *Agent) localStartRuntime(w http.ResponseWriter, r *http.Request) {
+	a.runtimeMu.Lock()
+	err := a.Runner.RT.Ready(r.Context())
+	if err != nil {
+		// The start goes on when the app stops waiting for the answer.
+		err = a.startRuntime(context.WithoutCancel(r.Context()))
+	}
+	a.setRuntimeState(err)
+	a.runtimeMu.Unlock()
+	if err != nil {
+		a.Log.Warn("start container runtime", "err", err)
+		relay.Error(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+	go a.checkIsolation(context.WithoutCancel(r.Context()))
 }
 
 // localPresence takes the desktop app's report about the signed-in user's session.

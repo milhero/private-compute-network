@@ -38,6 +38,8 @@ public protocol Backend: Sendable {
     func putSettings(_ update: LocalSettingsUpdate) async throws -> LocalSettings
     /// Empties the image and toolbox cache; throws `BackendError.busy` while a job runs. Returns the bytes freed.
     func clearCache() async throws -> ByteCount
+    /// Starts this device's container runtime.
+    func startRuntime() async throws
     /// Sets a device's color, a name from the device palette, for every device in the network.
     func setColor(device: String, color: String) async throws
     func setAutoWake(device: String, enabled: Bool) async throws
@@ -70,6 +72,7 @@ extension Backend {
     public func settings() async throws -> LocalSettings { throw BackendError.unavailable }
     public func putSettings(_ update: LocalSettingsUpdate) async throws -> LocalSettings { throw BackendError.unavailable }
     public func clearCache() async throws -> ByteCount { throw BackendError.unavailable }
+    public func startRuntime() async throws { throw BackendError.unavailable }
     public func setColor(device: String, color: String) async throws { throw BackendError.unavailable }
     public func setAutoWake(device: String, enabled: Bool) async throws { throw BackendError.unavailable }
     public func invite(roles: [String]) async throws -> Invitation { throw BackendError.unavailable }
