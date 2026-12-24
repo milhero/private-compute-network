@@ -436,9 +436,14 @@ func (a *App) doctorCmd() *cobra.Command {
 			if err != nil {
 				report("identity", err.Error(), false)
 			} else {
-				status := fmt.Sprintf("%s (%s) for %s", id.Name, id.Role, id.Hub)
+				status := fmt.Sprintf("%s for %s", id.Name, id.Hub)
 				if b, err := os.ReadFile(id.CertPath()); err == nil {
 					if cert, err := pki.ParseCert(b); err == nil {
+						var roles []string
+						for _, r := range pki.RolesFromCert(cert) {
+							roles = append(roles, string(r))
+						}
+						status = fmt.Sprintf("%s (%s) for %s", id.Name, strings.Join(roles, ", "), id.Hub)
 						status += fmt.Sprintf(", certificate valid until %s", cert.NotAfter.Local().Format(time.DateOnly))
 						if pki.NeedsRenewal(cert, time.Now()) {
 							status += " (renewal due)"

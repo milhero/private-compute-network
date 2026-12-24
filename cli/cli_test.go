@@ -84,6 +84,19 @@ func (ta *testApp) enroll(t *testing.T, h *testhub.Hub, hubURL string) {
 	}
 }
 
+func TestDoctorShowsTheRolesOfTheCertificate(t *testing.T) {
+	h := testhub.New(t)
+	app := newApp(t, gitRepo(t))
+	id := h.EnrollGrant(t, app.Paths.Config, "server", h.URL, store.Grant{Roles: []api.Role{api.RoleSubmit}, Projects: []string{"website"}})
+	if err := config.SaveClient(id); err != nil {
+		t.Fatal(err)
+	}
+	app.call("doctor")
+	if out := app.out.String(); !strings.Contains(out, "server (submit) for "+h.URL) {
+		t.Errorf("doctor says %s", out)
+	}
+}
+
 func writeReport(s runtime.RunSpec, body string) {
 	dir := filepath.Join(s.Mounts[0].Source, "reports")
 	os.MkdirAll(dir, 0o755)
