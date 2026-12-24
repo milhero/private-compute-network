@@ -27,11 +27,24 @@ export const isEnded = job => ended.has(job.state);
 
 function readEstimate(e) {
   return {
-    device: e.device ?? '', eligible: Boolean(e.eligible), busy: Boolean(e.busy),
+    device: e.device ?? '', eligible: Boolean(e.eligible), busy: Boolean(e.busy), canForce: Boolean(e.can_force),
     finish: e.finish ? seconds(e.finish) : null, wait: e.wait ? seconds(e.wait) : null,
     wake: e.wake ? seconds(e.wake) : null, run: e.run ? seconds(e.run) : null,
     reason: e.reason ?? '', reasonCode: e.reason_code ?? null, basisCode: e.basis_code ?? null,
+    // What the run takes there when nothing else goes on, and what makes it longer now, or shorter.
+    usual: e.usual ? seconds(e.usual) : null,
+    factors: list(e.factors).filter(f => f.code).map(f => ({code: f.code, args: f.args ?? {}, extra: seconds(f.extra)})),
+    // What the job gets there when that is less than it asks for, else 0.
+    cpus: e.cpus ?? 0, memory: e.memory ?? 0,
   };
+}
+
+// What the hub plans with for a job, going by earlier runs, and what the job asks for.
+const readNeeds = u => u ? {cpus: u.cpus ?? 0, memory: u.memory ?? 0, asksCpus: u.asks_cpus ?? 0, asksMemory: u.asks_memory ?? 0} : null;
+
+// Where a person sent a job. One that says nothing is the same as none.
+function readPlacement(p) {
+  return p?.device || p?.first ? {device: p.device || null, force: Boolean(p.force), first: Boolean(p.first), by: p.by || null} : null;
 }
 
 export function readJob(j) {
@@ -40,10 +53,13 @@ export function readJob(j) {
   return {
     id: j.id, project: spec.project ?? '', name,
     title: name === '' ? j.id : spec.shards > 1 && spec.shard > 0 ? `${name} ${spec.shard}/${spec.shards}` : name,
-    timeout: seconds(spec.timeout) || null,
-    state: j.state ?? '', device: j.device || null, reused: j.reused || null, exitCode: j.exit_code ?? null,
-    waiting: j.waiting ?? '', waitingReason: j.waiting_reason ?? null,
+    timeout: seconds(spec.timeout) || null, cpus: spec.resources?.cpus ?? 0, memory: spec.resources?.memory ?? 0,
+    state: j.state ?? '', device: j.device || null, reused: j.reused || null, exitCode: j.exit_code ?? null, error: j.error ?? '',
+    waiting: j.waiting ?? '', waitingReason: j.waiting_reason ?? null, waitingDevice: j.waiting_device || null,
+    placement: readPlacement(j.placement), needs: readNeeds(j.uses),
     created: time(j.created), started: time(j.started), finished: time(j.finished),
+    // When a running job will likely be done, and at the latest in nine of ten cases.
+    ends: time(j.ends), endsLate: time(j.ends_late),
     forecast: seconds(j.forecast) || null, run: j.timings?.run ? seconds(j.timings.run) : null,
     estimates: list(j.estimates).map(readEstimate), comparison: list(j.comparison).map(readEstimate),
   };
@@ -51,8 +67,12 @@ export function readJob(j) {
 
 export function readDevice(d) {
   return {
-    name: d.name, roles: list(d.roles), color: d.color || null, online: Boolean(d.online), paused: Boolean(d.paused),
+    // How it is paused: not at all (''), now or after-job. An extension says until when it computes all the same.
+    name: d.name, roles: list(d.roles), online: Boolean(d.online), paused: d.paused || '',
+    extension: d.extension ? {until: time(d.extension.until), by: d.extension.by || null, then: d.extension.then || ''} : null,
     blocked: d.blocked || null, blockedReason: d.blocked_reason ?? null, running: list(d.running),
+    // Set while it has no room for another job.
+    busyUntil: time(d.busy_until),
     lastSeen: time(d.last_seen), wakeable: Boolean(d.wake), projects: list(d.projects), ...readLimits(d.limits ?? {}), ...readNow(d.load ?? {}),
   };
 }
@@ -63,7 +83,7 @@ function readNow(l) {
   // In WSL the memory of Windows around it counts.
   const host = l.host_mem_total > 0;
   return {
-    cpu: l.cpu_percent ?? 0, usage: l.jobs ?? {}, cores: l.cores ?? 0, sensors: l.sensors ?? {},
+    cpu: l.cpu_percent ?? 0, gpu: l.sensors?.gpu_percent ?? null, usage: l.jobs ?? {}, cores: l.cores ?? 0, sensors: l.sensors ?? {},
     memory: {free: (host ? l.host_mem_free : l.mem_free) ?? 0, total: (host ? l.host_mem_total : l.mem_total) ?? 0, sensor: host ? 'host_mem_free' : 'mem_free'},
     disk: {free: l.disk_free ?? 0, cache: l.cache_used ?? 0},
   };
@@ -82,11 +102,6 @@ export function readStats(s) {
   };
 }
 
-export function readLoad(l) {
-  return Object.fromEntries(Object.entries(l.devices ?? {}).map(([name, points]) =>
-    [name, list(points).map(p => ({at: time(p.at), cpu: p.cpu_percent ?? 0}))]));
-}
-
 // What a device measured over time, and what the hub learned from it.
 export function readMeasured(m) {
   return {
@@ -100,4 +115,13 @@ export function readMeasured(m) {
 export function elapsed(job, now) {
   if (job.started === null || job.reused) return null;
   return Math.max(0, ((job.finished ?? now) - job.started) / 1000);
+}
+
+// How long a running job likely still takes: as the hub says, which goes by earlier runs that took as long as
+// this one already does, else what is left of the forecast. 0 once that is over, null when nobody can tell.
+export function remaining(job, now) {
+  const ran = elapsed(job, now);
+  if (ran === null) return null;
+  if (job.ends !== null && isActive(job)) return Math.max(0, (job.ends - now) / 1000);
+  return job.forecast ? Math.max(0, job.forecast - ran) : null;
 }

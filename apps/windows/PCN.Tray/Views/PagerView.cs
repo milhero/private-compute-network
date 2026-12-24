@@ -33,7 +33,7 @@ internal sealed class PagerView : Grid
         var count = Pages.Count(rows, size);
         Visibility = count > 1 || more ? Visibility.Visible : Visibility.Collapsed;
         if (Visibility == Visibility.Collapsed) return;
-        if (!narrow) Children.Add(Parts.Text(texts.PageRange(page, size, rows, more), 12, brush: palette.TertiaryText));
+        if (!narrow) Children.Add(Parts.Text(texts.PageRange(page, size, rows, more), 12, brush: palette.SecondaryText));
         var numbers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 }.At(1);
         numbers.Children.Add(Arrow(Glyphs.Left, TextKeys.PagePrevious, page - 1, page > 1));
         foreach (var number in Pages.Numbers(page, count)) numbers.Children.Add(number is { } n ? Number(n, n == page) : Gap());
@@ -54,7 +54,7 @@ internal sealed class PagerView : Grid
     private FlatButton Number(int page, bool open)
     {
         var text = page.ToString("N0", texts.Culture);
-        var button = Button(Parts.Text(text, 12.5, brush: open ? palette.Text : palette.SecondaryText), string.Format(texts.Culture, texts[TextKeys.PageNumber], text), page);
+        var button = Button(Parts.Text(text, 13, brush: open ? palette.Text : palette.SecondaryText), string.Format(texts.Culture, texts[TextKeys.PageNumber], text), page);
         if (open) button.Selected = palette.Selection;
         return button;
     }
@@ -70,7 +70,7 @@ internal sealed class PagerView : Grid
 
     private TextBlock Gap()
     {
-        var gap = Parts.Text("…", 12.5, brush: palette.TertiaryText);
+        var gap = Parts.Text("…", 13, brush: palette.SecondaryText);
         gap.Width = 30 * Ui.Scale;
         gap.TextAlignment = TextAlignment.Center;
         return gap;

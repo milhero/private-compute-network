@@ -247,6 +247,8 @@ class FakeHub:
         app.router.add_get("/v1/jobs", self._list_jobs)
         app.router.add_get("/v1/jobs/{id}", self._get_job)
         app.router.add_post("/v1/devices/{name}/pause", self._pause)
+        app.router.add_put("/v1/devices/{name}/extension", self._extend)
+        app.router.add_delete("/v1/devices/{name}/extension", self._end_extension)
         app.router.add_post("/v1/devices/{name}/wake", self._wake)
         app.router.add_put("/v1/devices/{name}/wake", self._wake_settings)
         app.router.add_get("/v1/surface", self._surface)
@@ -379,10 +381,29 @@ class FakeHub:
         if dev is None:
             return _err(404, "not_found", "not found")
         mode = (await request.json()).get("mode", "")
-        if mode:
+        dev.pop("paused", None)
+        if mode == "now":
+            dev.pop("extension", None)
+        if "extension" in dev:
+            dev["extension"]["then"] = mode
+        elif mode:
             dev["paused"] = mode
-        else:
-            dev.pop("paused", None)
+        return web.json_response(dev)
+
+    async def _extend(self, request: web.Request) -> web.Response:
+        dev = self._device(request.match_info["name"])
+        if dev is None:
+            return _err(404, "not_found", "not found")
+        until = (await request.json())["until"]
+        dev["extension"] = {"until": until, "by": "homeassistant", "then": dev.pop("paused", "")}
+        return web.json_response(dev)
+
+    async def _end_extension(self, request: web.Request) -> web.Response:
+        dev = self._device(request.match_info["name"])
+        if dev is None:
+            return _err(404, "not_found", "not found")
+        if then := dev.pop("extension", {}).get("then"):
+            dev["paused"] = then
         return web.json_response(dev)
 
     async def _wake(self, request: web.Request) -> web.Response:

@@ -74,6 +74,11 @@ if (Test-Path $Output) {
     $earlier = Test-Path (Join-Path $Output 'PCN.Tray.exe')
     $empty = -not (Get-ChildItem $Output -Force | Select-Object -First 1)
     if (-not ($earlier -or $empty)) { throw "$Output is not empty and holds no earlier build. Pick another -Output." }
+    # A running copy keeps its files open: clearing the folder would stop halfway and leave an app that cannot start.
+    $folder = (Resolve-Path $Output).Path.TrimEnd('\') + '\'
+    $open = Get-Process -Name 'PCN.Tray' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and $_.Path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) }
+    if ($open) { throw "The app is running from $Output. Quit it and build again." }
     Remove-Item $Output -Recurse -Force
 }
 Invoke-Dotnet publish (Join-Path $root 'PCN.Tray\PCN.Tray.csproj') `

@@ -84,12 +84,12 @@ struct MenuBarStateTests {
 
 @Suite("The menu bar icon")
 struct MenuBarIconTests {
-    /// Hollow when ready, filled while computing, faded while not taking jobs, "!" on a problem.
+    /// Paused and blocked look the same: this Mac takes no jobs.
     @Test func everyStateHasItsImage() {
         #expect(MenuBarState.idle.iconName == "idle")
         #expect(MenuBarState.computing.iconName == "computing")
-        #expect(MenuBarState.paused.iconName == "dimmed")
-        #expect(MenuBarState.blocked.iconName == "dimmed")
+        #expect(MenuBarState.paused.iconName == "paused")
+        #expect(MenuBarState.blocked.iconName == "paused")
         #expect(MenuBarState.hubUnreachable.iconName == "problem")
         #expect(MenuBarState.agentNotRunning.iconName == "problem")
     }

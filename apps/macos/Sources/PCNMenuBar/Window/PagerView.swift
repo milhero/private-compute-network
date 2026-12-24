@@ -20,7 +20,7 @@ struct PagerView: View {
             // The numbers stand in the middle of the table, whatever the text beside them says.
             ZStack {
                 if !narrow {
-                    Line(texts.pageRange(page, size: size, rows: rows, more: more), size: 12, color: Palette.tertiaryText)
+                    Line(texts.pageRange(page, size: size, rows: rows, more: more), size: 12, color: Palette.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: 2) {
@@ -40,7 +40,7 @@ struct PagerView: View {
     private func button(_ number: Int) -> some View {
         let text = number.formatted(.number.locale(texts.locale))
         return Button { open(number) } label: {
-            Text(text).scaled(12.5).foregroundStyle(number == page ? Palette.text : Palette.secondaryText)
+            Text(text).scaled(13).foregroundStyle(number == page ? Palette.text : Palette.secondaryText)
         }
         .buttonStyle(PageButtonStyle(open: number == page))
         .accessibilityLabel(texts.format(.pageNumber, text))
@@ -59,7 +59,7 @@ struct PagerView: View {
     }
 
     private var gap: some View {
-        Text("…").scaled(12.5).foregroundStyle(Palette.tertiaryText).frame(width: 30)
+        Text("…").scaled(13).foregroundStyle(Palette.secondaryText).frame(width: 30)
     }
 }
 
@@ -83,7 +83,7 @@ private struct PageButtonStyle: ButtonStyle {
                 .frame(minWidth: 30 * scale, minHeight: 30 * scale)
                 .contentShape(Rectangle())
                 .background(open || configuration.isPressed ? Palette.selection : hovering && isEnabled ? Palette.hover : .clear,
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Ui.controlRadius, style: .continuous))
                 .onHover { hovering = $0 }
         }
     }

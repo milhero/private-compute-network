@@ -154,7 +154,7 @@ func TestThrottleAndRestore(t *testing.T) {
 	d.CLI = func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
 		calls = append(calls, strings.Join(args, " "))
 		if args[0] == "ps" {
-			io.WriteString(stdout, "aaa 6\nbbb 1\nccc 0\n")
+			io.WriteString(stdout, "aaa 6 4096\nbbb 1 1024\nccc 0\n") // the last one from an older agent
 		}
 		return nil
 	}
@@ -167,11 +167,17 @@ func TestThrottleAndRestore(t *testing.T) {
 	}
 	calls = nil
 	d.Throttle(context.Background(), "j-1", 0)
-	want = []string{"update --cpus 6 --cpu-shares 1024 aaa", "update --cpus 1 --cpu-shares 1024 bbb", "update --cpus 0 --cpu-shares 1024 ccc"}
+	want = []string{"update --cpus 6 --cpu-shares 4096 aaa", "update --cpus 1 --cpu-shares 1024 bbb", "update --cpus 0 --cpu-shares 1024 ccc"}
 	if strings.Join(calls[1:], "|") != strings.Join(want, "|") {
 		t.Fatalf("restore: %q", calls)
 	}
 	args := strings.Join(RunArgs(RunSpec{JobID: "j", Image: "x", CPUs: 6, Memory: 6 << 30}), " ")
+	if !strings.Contains(args, "--cpu-shares 1024 --label pcn.shares=1024") {
+		t.Fatalf("an ordinary job: %s", args)
+	}
+	if first := strings.Join(RunArgs(RunSpec{JobID: "j", Image: "x", Preferred: true}), " "); !strings.Contains(first, "--cpu-shares 4096 --label pcn.shares=4096") {
+		t.Fatalf("a job put first: %s", first)
+	}
 	if !strings.Contains(args, "--label pcn.cpus=6") || !strings.Contains(args, "--shm-size 1610612736") {
 		t.Fatalf("main container args: %s", args)
 	}

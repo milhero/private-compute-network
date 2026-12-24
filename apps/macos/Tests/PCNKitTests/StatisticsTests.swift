@@ -6,7 +6,7 @@ import Testing
 struct StatisticsTests {
     private let zone = TimeZone(identifier: "Europe/Berlin")!
     private let now = Make.at("2026-12-23T19:00:00+01:00")
-    private let devices = [Make.device("mac", color: "green"), Make.device("pc", color: "purple"), Make.device("vps", color: "blue")]
+    private let devices = [Make.device("mac"), Make.device("pc"), Make.device("vps")]
 
     private func row(_ key: String, _ jobs: Int, _ compute: TimeInterval, failed: Int = 0) -> StatsRow {
         StatsRow(key: key, jobs: jobs, succeeded: jobs - failed, failed: failed, compute: compute)
@@ -46,13 +46,12 @@ struct StatisticsTests {
 
     @Test func everyDeviceIsListedAlsoAnUnusedOne() throws {
         let s = stats([[row("pc", 4, 3000), row("vps", 1, 600)], [], [row("pc", 2, 2400, failed: 1)]])
-        let m = Statistics.build(.threeDays, devices: s, projects: .empty, devices: devices, now: now, zone: zone)
+        let m = Statistics.build(.threeDays, stats: s, devices: devices, now: now, zone: zone)
         #expect(m.jobs == 7 && m.compute == 6000)
         #expect(m.devices.map(\.name) == ["pc", "vps", "mac"])
         #expect(m.devices.map(\.jobs) == [6, 1, 0])
         #expect(m.devices.map(\.activeDays) == [2, 1, 0])
         #expect(m.devices.map(\.share) == [0.9, 0.1, 0])
-        #expect(m.devices.map(\.color) == ["purple", "blue", "green"])
         #expect(m.days == 3 && m.activeDays == 2)
         #expect(m.success.succeeded == 6 && m.success.failed == 1)
         #expect(m.busiest?.total == 3600)
@@ -66,31 +65,40 @@ struct StatisticsTests {
         #expect(StatisticsSpan.allCases.map(de.spanName) == ["Heute", "3 Tage", "7 Tage", "30 Tage", "Gesamt"])
     }
 
+    @Test func aBarKnowsWhichDevicesComputed() throws {
+        let stats = try JSONDecoder.pcn().decode(Stats.self, from: try SharedFixture.data("stats.json"))
+        let model = Statistics.build(.sevenDays, stats: stats, devices: [], now: Make.now, zone: Make.berlin)
+        let bars = model.chart.bars
+        #expect(bars.count == 3)
+        #expect(bars[0].devices == [DeviceTime(device: "pc", time: 2400), DeviceTime(device: "vps", time: 750)])
+        #expect(bars[1].devices.isEmpty)
+        #expect(bars.map(\.isCurrent) == [false, false, true])
+        #expect(model.chart.max == 3723)
+    }
+
     @Test func aCommandLineIsNoDevice() {
         var cli = Make.device("vps-cli")
         cli.roles = ["submit"]
         let s = stats([[row("pc", 1, 60), row("vps-cli", 1, 0), row("gone", 1, 5)]])
-        let m = Statistics.build(.sevenDays, devices: s, projects: .empty, devices: devices + [cli], now: now, zone: zone)
+        let m = Statistics.build(.sevenDays, stats: s, devices: devices + [cli], now: now, zone: zone)
         #expect(m.devices.map(\.name) == ["pc", "gone", "mac", "vps"])
     }
 
     @Test func allBeginsWithTheFirstJob() throws {
         let s = stats(Array(repeating: [], count: 300) + [[row("pc", 1, 60)], [], [row("mac", 1, 30)]])
-        let m = Statistics.build(.all, devices: s, projects: .empty, devices: devices, now: now, zone: zone)
+        let m = Statistics.build(.all, stats: s, devices: devices, now: now, zone: zone)
         #expect(m.days == 3 && m.activeDays == 2 && m.unit == .day)
         #expect(m.since == Make.at("2026-12-21T00:00:00+01:00"))
         #expect(try Catalog.texts("de").statisticsTitle(m) == "Rechenzeit seit 21.12.2026")
     }
 
     @Test func aLongHistoryIsShownByWeekThenByMonth() {
-        let weeks = Statistics.build(.all, devices: stats(Array(repeating: [row("pc", 1, 60)], count: 60)), projects: .empty,
-                                     devices: devices, now: now, zone: zone)
+        let weeks = Statistics.build(.all, stats: stats(Array(repeating: [row("pc", 1, 60)], count: 60)), devices: devices, now: now, zone: zone)
         // 25 October is a Sunday: a week of one day, then eight whole ones and this one up to Wednesday.
         #expect(weeks.unit == .week)
         #expect(weeks.chart.bars.map(\.total) == [60] + Array(repeating: 420, count: 8) + [180])
         #expect(weeks.chart.bars.map(\.isCurrent).last == true)
-        let months = Statistics.build(.all, devices: stats(Array(repeating: [row("pc", 1, 60)], count: 400)), projects: .empty,
-                                      devices: devices, now: now, zone: zone)
+        let months = Statistics.build(.all, stats: stats(Array(repeating: [row("pc", 1, 60)], count: 400)), devices: devices, now: now, zone: zone)
         #expect(months.unit == .month && months.chart.bars.count == 14)
         #expect(months.chart.bars.last?.total == 1380.0)
         #expect(months.busiest?.total == 60)
@@ -98,8 +106,8 @@ struct StatisticsTests {
 
     @Test func withoutJobsNothingIsMadeUp() throws {
         for span in StatisticsSpan.allCases {
-            let m = Statistics.build(span, devices: .empty, projects: .empty, devices: devices, now: now, zone: zone)
-            #expect(m.jobs == 0 && m.busiest == nil && m.saved == nil && m.since == nil && m.projects.isEmpty)
+            let m = Statistics.build(span, stats: .empty, devices: devices, now: now, zone: zone)
+            #expect(m.jobs == 0 && m.busiest == nil && m.saved == nil && m.since == nil)
             #expect(m.devices.map(\.name) == ["mac", "pc", "vps"])
             #expect(try Catalog.texts("de").jobsDetail(m) == "noch keine Jobs")
         }

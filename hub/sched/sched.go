@@ -24,9 +24,7 @@ const (
 
 // Usage is what a device already runs, used for the capacity check.
 type Usage struct {
-	Jobs   int
-	CPUs   float64
-	Memory api.Bytes
+	Jobs int
 	// Expected is the memory the jobs will likely use, and Growth the part of it they do not use yet.
 	Expected, Growth api.Bytes
 	// ExpectedCPUs is the cores they will likely keep busy.
@@ -72,13 +70,15 @@ func Pick(job store.JobRow, devices []api.Device, usage map[string]Usage) (name 
 }
 
 func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
-	spec := job.Spec
+	spec, limit := job.Spec, d.Limits.Memory
 	because := api.NewReason
 	switch {
-	case job.Pinned != "" && job.Pinned != d.Name:
+	case job.Pinned() != "" && job.Pinned() != d.Name:
 		return because(api.ReasonCodePinnedElsewhere)
 	case len(d.Projects) > 0 && !slices.Contains(d.Projects, spec.Project):
 		return because(api.ReasonCodeWrongProject)
+	case job.ForcedOn(d.Name):
+		return impossible(job, d, u)
 	case slices.ContainsFunc(d.Tags, func(t string) bool { return slices.Contains(spec.AvoidTags, t) }):
 		return because(api.ReasonCodeAvoided)
 	case !d.Online:
@@ -91,6 +91,26 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return api.ReasonOther(d.Blocked)
 	case d.Wake != nil && !d.Wake.ShutdownAt.IsZero():
 		return because(api.ReasonCodeShuttingDown)
+	}
+	if r := unfit(spec, d); r != nil {
+		return r
+	}
+	switch {
+	case d.Limits.MaxJobs <= 0 || u.Jobs >= d.Limits.MaxJobs:
+		return because(api.ReasonCodeBusy)
+	case limit > 0 && declaredMemory(spec) > limit && !doesWith(job, limit):
+		// Fewer cores only make a job slower, which the forecast weighs. Too little memory ends it.
+		return because(api.ReasonCodeTooLittleMemory)
+	case noRoom(job, d, u):
+		return because(api.ReasonCodeBusy)
+	}
+	return nil
+}
+
+// unfit is why a device cannot run a job at all, whatever else it does, or nil.
+func unfit(spec api.JobSpec, d api.Device) *api.Reason {
+	because := api.NewReason
+	switch {
 	case slices.ContainsFunc(spec.Features(), func(f string) bool { return !slices.Contains(d.Features, f) }):
 		return because(api.ReasonCodeAgentOutdated)
 	case len(spec.Arch) > 0 && !slices.Contains(spec.Arch, d.Arch):
@@ -103,24 +123,54 @@ func ineligible(job store.JobRow, d api.Device, u Usage) *api.Reason {
 		return because(api.ReasonCodeNotIsolated)
 	case spec.Resources.GPU && !d.Limits.GPU:
 		return because(api.ReasonCodeNoGPU)
-	case d.Limits.MaxJobs <= 0 || u.Jobs >= d.Limits.MaxJobs:
-		return because(api.ReasonCodeBusy)
-	case d.Limits.CPUs > 0 && spec.Resources.CPUs > d.Limits.CPUs:
-		return because(api.ReasonCodeTooFewCPUs)
-	case d.Limits.Memory > 0 && declaredMemory(spec) > d.Limits.Memory:
-		return because(api.ReasonCodeTooLittleMemory)
-	case d.Limits.AutoJobs:
-		if noRoom(job, d, u) {
-			return because(api.ReasonCodeBusy)
-		}
-	case d.Limits.Memory > 0 && u.Memory+declaredMemory(spec) > d.Limits.Memory:
-		return because(api.ReasonCodeBusy)
-	case d.Limits.CPUs > 0 && u.CPUs+spec.Resources.CPUs > d.Limits.CPUs*1.5:
-		// CPU is shared rather than reserved, but a device should not be oversubscribed by far.
-		return because(api.ReasonCodeBusy)
+	case spec.Image == "" && slices.Contains(d.LacksToolboxes, spec.Toolbox):
+		return because(api.ReasonCodeNoToolbox, "toolbox", spec.Toolbox)
 	}
 	return nil
 }
+
+// impossible is why a device cannot start a job even though a person said it should, or nil. A pause, the
+// person at the device, a low battery and a full device give way. What would only make the job fail does
+// not: a device that is off, unfit, without its engine or disk space, or with less memory than the job
+// needed before.
+func impossible(job store.JobRow, d api.Device, u Usage) *api.Reason {
+	because := api.NewReason
+	refuses := d.Paused != api.PauseOff || u.Jobs >= d.Limits.MaxJobs // the agent then asks for no work by itself
+	switch {
+	case !d.Online:
+		return because(api.ReasonCodeOffline)
+	case d.BlockedReason == nil && d.Blocked != "":
+		return api.ReasonOther(d.Blocked)
+	case d.Wake != nil && !d.Wake.ShutdownAt.IsZero():
+		return because(api.ReasonCodeShuttingDown)
+	}
+	if r := d.BlockedReason; r != nil {
+		switch r.Code {
+		case api.ReasonCodeGaming, api.ReasonCodeProcess, api.ReasonCodeGPUBusy, api.ReasonCodeInUse:
+			refuses = true
+		case api.ReasonCodeCPUBusy, api.ReasonCodeOnBattery:
+		default:
+			return r
+		}
+	}
+	if r := unfit(job.Spec, d); r != nil {
+		return r
+	}
+	switch {
+	case d.Limits.MaxJobs <= 0:
+		return because(api.ReasonCodeBusy)
+	case refuses && !slices.Contains(d.Features, api.FeatureForced):
+		return because(api.ReasonCodeAgentOutdated)
+	case d.Limits.Memory > 0 && declaredMemory(job.Spec.Within(d.Limits.Memory)) > d.Limits.Memory &&
+		(job.Peak <= 0 || float64(job.Peak)*forcedMargin > float64(d.Limits.Memory)):
+		return because(api.ReasonCodeTooLittleMemory)
+	}
+	return nil
+}
+
+// forcedMargin is added to the most memory a job was seen using, when a person puts it on a device that
+// gives less than the job asks for.
+const forcedMargin = 1.1
 
 // BusyHold is the longest a job waits for a device that other programs keep busy.
 const BusyHold = 10 * time.Minute
@@ -129,7 +179,7 @@ const BusyHold = 10 * time.Minute
 // names it, and while other programs keep it busy also when the job can run nowhere else or has waited
 // long enough. Every other block holds for all jobs.
 func runsAnyway(job store.JobRow, d api.Device) bool {
-	named := job.Pinned == d.Name
+	named := job.Pinned() == d.Name
 	switch d.BlockedReason.Code {
 	case api.ReasonCodeOnBattery:
 		return named
@@ -176,6 +226,9 @@ type Scheduler struct {
 
 	bwMu    sync.Mutex
 	bwCache map[string]bwEntry
+
+	foreignMu   sync.Mutex
+	foreignKept map[string]foreignEntry
 
 	crowdMu   sync.Mutex
 	crowdKept crowd
@@ -234,91 +287,71 @@ func (s *Scheduler) Pass() error {
 	if err != nil {
 		return err
 	}
-	expect := s.expecter(devices)
-	usage := map[string]Usage{}
-	active := map[string][]forecast.Active{}
-	var queued []store.JobRow
+	kept := jobs[:0]
 	for _, j := range jobs {
-		switch j.State {
-		case api.JobQueued:
-			queued = append(queued, j)
+		if j.State == api.JobAssigned && s.since(now, j.Assigned) > PickupTimeout {
+			s.apply(s.Store.Unassign(j.ID))
 			continue
-		case api.JobAssigned:
-			if s.since(now, j.Assigned) > PickupTimeout {
-				s.apply(s.Store.Unassign(j.ID))
-				continue
-			}
 		}
-		if d, ok := byName[j.Device]; !ok || s.since(now, d.LastSeen) > LeaseTimeout {
+		if d, ok := byName[j.Device]; j.State != api.JobQueued && (!ok || s.since(now, d.LastSeen) > LeaseTimeout) {
 			s.apply(s.Store.Requeue(j.ID, "device "+j.Device+" stopped responding"))
 			continue
 		}
-		expect(&j)
-		addUsage(usage, byName[j.Device], j)
-		active[j.Device] = append(active[j.Device], activeJob(j, now))
+		kept = append(kept, j)
 	}
+	busy, queued := s.split(kept, devices)
+	b := newBoard(devices, busy)
 	wanted := map[string]bool{}
 	toWake := map[string]string{}
 	for _, j := range queued {
-		j.Spec = j.Spec.Within(mostMemory(devices))
-		var size int64
-		if s.BlobSize != nil && j.SnapshotBlob != "" {
-			size = s.BlobSize(j.SnapshotBlob)
-		}
-		history, err := s.Store.History(j.Spec.Project, j.Spec.Name, j.Spec.Shards, forecast.HistoryRuns)
+		p, err := s.plan(j, s.snapshotSize(j), b)
 		if err != nil {
 			return err
 		}
-		j.Expected, j.ExpectedCPUs = expectedMemory(j.Spec, history), s.crowd(devices).cpus(j.Spec)
-		j.Waited = now.Sub(j.Created)
-		est := s.estimateWith(j, size, devices, usage, active, history)
-		for _, d := range est.Devices {
+		for _, d := range p.est.Devices {
 			if d.Eligible {
 				wanted[d.Device] = true
 			}
 		}
-		dec := decide(est, j.Waited)
-		if dec.wake != "" {
-			if _, ok := toWake[dec.wake]; !ok {
-				toWake[dec.wake] = j.Spec.Label() + " finishes sooner there"
+		if p.wake != "" {
+			if _, ok := toWake[p.wake]; !ok {
+				toWake[p.wake] = j.Spec.Label() + " finishes sooner there"
 			}
 		}
-		if dec.device == "" {
-			continue
+		if p.device != "" {
+			var baseline time.Duration
+			if d, ok := byName[p.device]; ok && !slices.Contains(d.Tags, s.BaselineTag) {
+				baseline, _ = baselineRun(p.job, devices, s.crowd(devices).solo(p.history, devices), s.BaselineTag)
+			}
+			job, err := s.Store.Assign(j.ID, p.device, p.run, baseline, p.est.Devices)
+			s.apply(job, err)
+			if err != nil {
+				continue
+			}
 		}
-		var baseline time.Duration
-		if d, ok := byName[dec.device]; ok && !slices.Contains(d.Tags, s.BaselineTag) {
-			baseline, _ = baselineRun(j, devices, s.crowd(devices).solo(history), s.BaselineTag)
-		}
-		job, err := s.Store.Assign(j.ID, dec.device, dec.run, baseline, est.Devices)
-		s.apply(job, err)
-		if err == nil {
-			addUsage(usage, byName[dec.device], j)
-			active[dec.device] = append(active[dec.device], forecast.Active{Forecast: dec.run, CPUs: wantedCPUs(j)})
-		}
+		b.follow(p)
 	}
 	for name, reason := range toWake {
 		if d, ok := byName[name]; ok && s.WakeDevice != nil && wakeNeedsSignal(d, now) {
 			s.WakeDevice(name, reason)
 		}
 	}
-	s.power(devices, usage, wanted, now)
+	s.power(devices, b.usage, wanted, now)
 	return nil
 }
 
 func addUsage(usage map[string]Usage, d api.Device, j store.JobRow) {
-	expected := j.Expected
-	if expected <= 0 {
-		expected = declaredMemory(j.Spec)
-	}
-	u := usage[d.Name]
+	usage[d.Name] = usage[d.Name].with(d, j)
+}
+
+// with is what a device runs once a job is added to it.
+func (u Usage) with(d api.Device, j store.JobRow) Usage {
+	expected := wantedMemory(j)
 	u.Jobs++
-	u.CPUs += j.Spec.Resources.CPUs
-	u.Memory += declaredMemory(j.Spec)
 	u.Expected += expected
 	u.ExpectedCPUs += wantedCPUs(j)
 	u.Growth += max(0, expected-d.Load.Jobs[j.ID].Memory)
-	usage[d.Name] = u
+	return u
 }
 
 // deviceOf finds a device by name; a job may name one that is gone.
@@ -347,6 +380,19 @@ type decision struct {
 	device string
 	run    time.Duration
 	wake   string
+	// held is the busy device a job is kept for although free could take it at once.
+	held, free string
+}
+
+// why is what the decision to wait tells the people who wait for the job; nil when it starts.
+func (d decision) why() *api.Reason {
+	switch {
+	case d.wake != "":
+		return api.NewReason(api.ReasonCodeWaking, "device", d.wake)
+	case d.held != "":
+		return api.NewReason(api.ReasonCodeHeld, "device", d.held, "instead", d.free)
+	}
+	return nil
 }
 
 // decide picks the device for a queued job from its estimate. The job stays queued when nothing
@@ -386,7 +432,7 @@ func decide(est api.Estimate, waited time.Duration) decision {
 		return decision{}
 	}
 	if best != free && waited < HoldMax && float64(best.Cost()) < HoldShare*float64(free.Cost()) {
-		return decision{}
+		return decision{held: best.Device, free: free.Device}
 	}
 	return decision{device: free.Device, run: free.Run.D()}
 }
@@ -399,8 +445,9 @@ func wakeWindow(w *api.Wake) time.Duration {
 
 // wakeIn says whether a sleeping device can be counted on for queued work and how long until it
 // is up: a device woken a moment ago is booting, one with automatic waking can be woken now unless
-// that is paused or the job asks not to.
-func wakeIn(d api.Device, spec api.JobSpec, now time.Time) (time.Duration, bool) {
+// that is paused or the job asks not to. Where a person started the job, or allowed the device to compute
+// for longer, neither keeps it asleep.
+func wakeIn(d api.Device, job store.JobRow, now time.Time) (time.Duration, bool) {
 	w := d.Wake
 	if w == nil || d.Online {
 		return 0, false
@@ -409,7 +456,7 @@ func wakeIn(d api.Device, spec api.JobSpec, now time.Time) (time.Duration, bool)
 	if since := now.Sub(w.LastWake); !w.LastWake.IsZero() && since < wakeWindow(w) {
 		return max(boot-since, 15*time.Second), true
 	}
-	return boot, w.AutoAt(now) && !spec.NoWake
+	return boot, d.MayWake(job.Spec, now) || job.ForcedOn(d.Name)
 }
 
 // wakeNeedsSignal reports whether a device is not already booting from an earlier signal.
@@ -471,30 +518,22 @@ func (s *Scheduler) power(devices []api.Device, usage map[string]Usage, wanted m
 	}
 }
 
-// estimate builds the forecast for one job from the current state.
-func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active) (api.Estimate, error) {
-	history, err := s.Store.History(j.Spec.Project, j.Spec.Name, j.Spec.Shards, forecast.HistoryRuns)
-	if err != nil {
-		return api.Estimate{}, err
-	}
-	j.Expected, j.ExpectedCPUs = expectedMemory(j.Spec, history), s.crowd(devices).cpus(j.Spec)
-	return s.estimateWith(j, snapshotBytes, devices, usage, active, history), nil
-}
-
-// estimateWith builds the forecast for one job from the current state and its run history.
-func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []api.Device, usage map[string]Usage, active map[string][]forecast.Active, history []store.Run) api.Estimate {
+// estimate builds the forecast for one job from the current state, the jobs before it and its run history.
+func (s *Scheduler) estimate(j store.JobRow, snapshotBytes int64, b *board, history []store.Run) api.Estimate {
+	devices := b.devices
 	learned := s.crowd(devices)
-	in := forecast.Input{Spec: j.Spec, CPUs: wantedCPUs(j), History: learned.solo(history), SnapshotBytes: snapshotBytes}
+	in := forecast.Input{Spec: j.Spec, CPUs: wantedCPUs(j), History: learned.solo(history, devices), SnapshotBytes: snapshotBytes}
 	now := s.Store.Now()
 	for _, d := range devices {
-		st := forecast.DeviceState{Device: d, Active: active[d.Name], Bandwidth: s.bandwidth(d.Name), Slowdown: learned.slowdown[d.Name], Influences: learned.influences[d.Name]}
-		r := ineligible(j, d, usage[d.Name])
-		if wake, ok := wakeIn(d, j.Spec, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
-			// Judge a sleeping device by what it can do once up; its last load and block are stale.
-			up := d
-			up.Online, up.Blocked, up.BlockedReason, up.Load.CPUPercent = true, "", nil, 0
-			if ineligible(j, up, Usage{}) == nil {
+		st := forecast.DeviceState{Device: d, Active: b.active[d.Name], Turn: b.lines[d.Name].next(j, d, false), Bandwidth: s.bandwidth(d.Name), Slowdown: learned.slowdown[d.Name], Influences: learned.influences[d.Name], Now: j.ForcedOn(d.Name),
+			ForeignUsual: s.usualForeign(d.Name), Uses: j.ExpectedCPUs}
+		r := ineligible(j, d, b.usage[d.Name])
+		if wake, ok := wakeIn(d, j, now); r != nil && r.Code == api.ReasonCodeOffline && ok {
+			if up := awake(d); ineligible(j, up, Usage{}) == nil {
 				st.Device, st.Wake, r = up, wake, nil
+				// It will do the jobs it is woken for, in their order.
+				st.Turn = b.lines[d.Name].next(j, up, true)
+				st.Active, st.Busy = st.Turn.Beside, st.Turn.Wait > 0
 			}
 		}
 		switch {
@@ -509,14 +548,75 @@ func (s *Scheduler) estimateWith(j store.JobRow, snapshotBytes int64, devices []
 		if !slices.Contains(d.Roles, api.RoleAgent) {
 			continue
 		}
+		// That a device is off or paused explains nothing where the job could not run anyway.
+		if never := lasting(j, d); never != nil {
+			st.Never = true
+			if st.Reason != nil || st.Busy {
+				st.Reason, st.Busy = never, false
+			}
+		}
 		in.Devices = append(in.Devices, st)
 	}
-	return forecast.Estimate(in)
+	est := forecast.Estimate(in)
+	if b.claimed(j, &in, est) {
+		est = forecast.Estimate(in)
+	}
+	est.Uses = uses(j)
+	for i := range est.Devices {
+		if e := &est.Devices[i]; e.Eligible {
+			gets := Leased(j, deviceOf(devices, e.Device)).Resources
+			if gets.CPUs < j.Spec.Resources.CPUs {
+				e.CPUs = gets.CPUs
+			}
+			if gets.Memory < j.Spec.Resources.Memory {
+				e.Memory = gets.Memory
+			}
+		}
+	}
+	return est
+}
+
+// awake is a sleeping device as it will be once up; its last load and block are stale.
+func awake(d api.Device) api.Device {
+	d.Online, d.Blocked, d.BlockedReason, d.Load.CPUPercent = true, "", nil, 0
+	return d
+}
+
+// CanPlace says why a queued job cannot be put on a device, or nil. With force it asks whether the device
+// could start it now, or once woken; otherwise only whether the job could ever run there.
+func (s *Scheduler) CanPlace(j store.JobRow, device string, force bool) (*api.Reason, error) {
+	devices, err := s.Store.Devices()
+	if err != nil {
+		return nil, err
+	}
+	d := deviceOf(devices, device)
+	if !slices.Contains(d.Roles, api.RoleAgent) {
+		return api.NewReason(api.ReasonCodeNoDevice), nil
+	}
+	history, err := s.Store.History(j.Spec.Project, j.Spec.Name, j.Spec.Shards, forecast.HistoryRuns)
+	if err != nil {
+		return nil, err
+	}
+	s.learnedOf(&j, devices, history)
+	return placeable(j, d, force), nil
+}
+
+func placeable(j store.JobRow, d api.Device, force bool) *api.Reason {
+	j.Placement = &api.Placement{Device: d.Name, Force: force}
+	if !force {
+		d.Online, d.Paused, d.Blocked, d.BlockedReason, d.Wake = true, api.PauseOff, "", nil, nil
+		d.Limits.MaxJobs = max(d.Limits.MaxJobs, 1)
+		j.Spec = j.Spec.Within(d.Limits.Memory)
+		return ineligible(j, d, Usage{})
+	}
+	if !d.Online && d.Wake != nil {
+		d = awake(d)
+	}
+	return ineligible(j, d, Usage{})
 }
 
 // Estimate answers where a job that is not submitted yet would finish first.
 func (s *Scheduler) Estimate(req api.EstimateRequest) (api.Estimate, error) {
-	now := s.Store.Now()
 	devices, err := s.Store.Devices()
 	if err != nil {
 		return api.Estimate{}, err
@@ -525,18 +625,11 @@ func (s *Scheduler) Estimate(req api.EstimateRequest) (api.Estimate, error) {
 	if err != nil {
 		return api.Estimate{}, err
 	}
-	expect := s.expecter(devices)
-	usage := map[string]Usage{}
-	active := map[string][]forecast.Active{}
-	for _, j := range jobs {
-		if j.State == api.JobQueued {
-			continue
-		}
-		expect(&j)
-		addUsage(usage, deviceOf(devices, j.Device), j)
-		active[j.Device] = append(active[j.Device], activeJob(j, now))
-	}
-	return s.estimate(store.JobRow{Job: api.Job{Spec: req.Spec.Within(mostMemory(devices))}}, int64(req.SnapshotBytes), devices, usage, active)
+	busy, queued := s.split(jobs, devices)
+	b := newBoard(devices, busy)
+	s.serve(queued, b)
+	p, err := s.plan(store.JobRow{Job: api.Job{Spec: req.Spec, Created: s.Store.Now()}}, int64(req.SnapshotBytes), b)
+	return p.est, err
 }
 
 // bandwidth is the median snapshot download speed of a device, cached for a minute.
@@ -567,46 +660,152 @@ type bwEntry struct {
 	at time.Time
 }
 
-// Outlook reads the devices and the jobs they run once and returns a function that tells, for a
-// job that has not finished, why it waits (for a queued job; "" when a device could take it at the
-// next pass) and when it would be done on each device that runs jobs, best first, as if it started
-// there now. A running job is not counted against its own device.
-func (s *Scheduler) Outlook() func(store.JobRow) (waiting *api.Reason, estimates []api.DeviceEstimate) {
+// Outlook is what the hub expects of a job that has not finished.
+type Outlook struct {
+	// Waiting is why a queued job waits; nil when a device could take it at the next pass. Device is the one
+	// it is about, "" for all.
+	Waiting *api.Reason
+	Device  string
+	// Estimates say when it would be done on each device that runs jobs, best first, with the jobs before it
+	// in the queue. A running job is not counted against its own device.
+	Estimates []api.DeviceEstimate
+	Uses      *api.Uses
+	// Ends and EndsLate are when a job that has a device will be done, see api.Job.
+	Ends, EndsLate time.Time
+}
+
+// Outlook reads the devices and the jobs once and returns a function that tells what to expect of a job.
+func (s *Scheduler) Outlook() func(store.JobRow) Outlook {
 	devices, err := s.Store.Devices()
 	if err != nil {
-		return func(store.JobRow) (*api.Reason, []api.DeviceEstimate) { return nil, nil }
+		return func(store.JobRow) Outlook { return Outlook{} }
 	}
 	jobs, _ := s.Store.ActiveJobs()
 	now := s.Store.Now()
-	expect := s.expecter(devices)
-	return func(j store.JobRow) (*api.Reason, []api.DeviceEstimate) {
-		j.Spec = j.Spec.Within(mostMemory(devices))
-		usage := map[string]Usage{}
-		active := map[string][]forecast.Active{}
-		for _, o := range jobs {
-			if o.State == api.JobQueued || o.ID == j.ID {
-				continue
+	busy, queued := s.split(jobs, devices)
+	b := newBoard(devices, busy)
+	known := map[string]Outlook{}
+	return func(j store.JobRow) (out Outlook) {
+		if i := slices.IndexFunc(busy, func(w working) bool { return w.job.ID == j.ID }); i >= 0 {
+			likely, late := s.left(busy[i].job, devices, now)
+			out.Ends, out.EndsLate = now.Add(likely), now.Add(late)
+			// Where else it could run is asked with all it wants, not with what its device gives it.
+			if p, err := s.plan(j, s.snapshotSize(j), newBoard(devices, slices.Delete(slices.Clone(busy), i, i+1))); err == nil {
+				out.Estimates, out.Uses = p.est.Devices, p.est.Uses
 			}
-			expect(&o)
-			addUsage(usage, deviceOf(devices, o.Device), o)
-			active[o.Device] = append(active[o.Device], activeJob(o, now))
+			return out
 		}
-		var waiting *api.Reason
-		if j.State == api.JobQueued {
-			expect(&j)
-			j.Waited = now.Sub(j.Created)
-			_, waiting, _ = Pick(j, devices, usage)
+		// What a queued job can expect depends on those before it: each is looked at once, as far as needed.
+		for _, ok := known[j.ID]; !ok && len(queued) > 0; _, ok = known[j.ID] {
+			if p, err := s.plan(queued[0], s.snapshotSize(queued[0]), b); err == nil {
+				known[p.job.ID] = waiting(p, b)
+				b.follow(p)
+			}
+			queued = queued[1:]
 		}
-		var size int64
-		if s.BlobSize != nil && j.SnapshotBlob != "" {
-			size = s.BlobSize(j.SnapshotBlob)
+		out, ok := known[j.ID]
+		if !ok { // it came after the others were read
+			if p, err := s.plan(j, s.snapshotSize(j), b); err == nil {
+				out = waiting(p, b)
+			}
 		}
-		est, err := s.estimate(j, size, devices, usage, active)
-		if err != nil {
-			return waiting, nil
+		if j.State != api.JobQueued {
+			out.Waiting, out.Device = nil, ""
 		}
-		return waiting, est.Devices
+		return out
 	}
+}
+
+// waiting is what a queued job can expect.
+func waiting(p plan, b *board) Outlook {
+	out := Outlook{Estimates: p.est.Devices, Uses: p.est.Uses}
+	out.Waiting, out.Device = whyWaits(p, b)
+	for i := range p.est.Devices {
+		if e := &p.est.Devices[i]; !e.Eligible || e.Busy {
+			e.CanForce = placeable(p.job, deviceOf(b.devices, e.Device), true) == nil
+		}
+	}
+	return out
+}
+
+// whyWaits is why a queued job has no device, nil when one takes it at the next pass, and the device that is
+// about. Of several reasons the one counts that will pass and then lets the job finish soonest: that the
+// server may not run a job explains nothing while it waits for a busy desktop.
+func whyWaits(p plan, b *board) (*api.Reason, string) {
+	j, est, devices := p.job, p.est, b.devices
+	if p.device != "" {
+		return nil, ""
+	}
+	if why := p.why(); why != nil {
+		return why, why.Args["device"]
+	}
+	for _, e := range est.Devices { // best first
+		if e.Eligible {
+			if r := ineligible(j, deviceOf(devices, e.Device), b.usage[e.Device]); r != nil {
+				return r, e.Device
+			}
+			return api.NewReason(api.ReasonCodeBusy), e.Device
+		}
+	}
+	if p := j.Pinned(); p != "" {
+		for _, e := range est.Devices {
+			if e.Device == p {
+				return e.ReasonCode, p
+			}
+		}
+	}
+	var passing *api.DeviceEstimate
+	for i := range est.Devices {
+		e := &est.Devices[i]
+		if couldRun(j, deviceOf(devices, e.Device)) && e.ReasonCode.Code != api.ReasonCodeTooSlow && (passing == nil || e.Run < passing.Run) {
+			passing = e
+		}
+	}
+	if passing != nil {
+		return passing.ReasonCode, passing.Device
+	}
+	reasons := map[string]int{}
+	byText := map[string]*api.Reason{}
+	for _, e := range est.Devices {
+		reasons[e.Reason]++
+		byText[e.Reason] = e.ReasonCode
+	}
+	if len(reasons) == 0 {
+		return api.NewReason(api.ReasonCodeNoDevice), ""
+	}
+	return byText[summarize(reasons)], ""
+}
+
+// BusyUntil is for each device that has no room for another job right now when it will likely take one, after
+// those that wait for it already.
+func (s *Scheduler) BusyUntil(devices []api.Device) map[string]time.Time {
+	out := map[string]time.Time{}
+	jobs, err := s.Store.ActiveJobs()
+	if err != nil {
+		return out
+	}
+	busy, queued := s.split(jobs, devices)
+	b := newBoard(devices, busy)
+	small := func(d api.Device) store.JobRow {
+		spec := api.JobSpec{Resources: api.Resources{CPUs: 1, Memory: minExpect}}
+		if len(d.Projects) > 0 {
+			spec.Project = d.Projects[0]
+		}
+		return store.JobRow{Job: api.Job{Spec: spec}}
+	}
+	var full []api.Device
+	for _, d := range devices {
+		if u := b.usage[d.Name]; u.Jobs > 0 && (u.Jobs >= d.Limits.MaxJobs || d.Limits.AutoJobs && noRoom(small(d), d, u)) {
+			full = append(full, d)
+		}
+	}
+	if len(full) > 0 {
+		s.serve(queued, b)
+	}
+	for _, d := range full {
+		out[d.Name] = s.Store.Now().Add(b.lines[d.Name].next(small(d), d, false).Wait)
+	}
+	return out
 }
 
 func (s *Scheduler) apply(j api.Job, err error) {

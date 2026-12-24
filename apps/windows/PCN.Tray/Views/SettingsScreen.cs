@@ -4,7 +4,6 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using PCN.Core.Design;
 using PCN.Core.Display;
 using PCN.Core.LocalApi;
 using PCN.Core.Models;
@@ -17,7 +16,7 @@ namespace PCN.Tray.Views;
 /// <summary>
 /// The settings in six tabs. App settings are kept locally; this PC's limits go to the agent when
 /// a control is let go, and a refusal puts the control back with the agent's reason below it;
-/// device colours and automatic waking go to the hub and apply on every device.
+/// automatic waking goes to the hub and applies on every device.
 /// </summary>
 internal sealed class SettingsScreen : Screen
 {
@@ -49,7 +48,7 @@ internal sealed class SettingsScreen : Screen
         rows = new SettingRows(P);
         HeaderRow.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
         HeaderRow.RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-        HeaderRow.Padding = new Thickness(Ui.PagePadding, 22, Ui.PagePadding, 0);
+        HeaderRow.Padding = new Thickness(Ui.PagePadding, 24, Ui.PagePadding, 0);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(-10, 14, 0, 0) };
         AddTab(bar, Tab.General, TextKeys.SettingsGeneral);
         AddTab(bar, Tab.Appearance, TextKeys.SettingsAppearance);
@@ -73,7 +72,7 @@ internal sealed class SettingsScreen : Screen
 
     private void AddTab(StackPanel bar, Tab kind, string key)
     {
-        var label = Parts.Text(T[key], 13.5, brush: P.SecondaryText);
+        var label = Parts.Text(T[key], 13, brush: P.SecondaryText);
         var underline = new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = P.Clear, Margin = new Thickness(10, 0, 10, 0) };
         var stack = new StackPanel { Spacing = 8 };
         label.Margin = new Thickness(10, 6, 10, 0);
@@ -128,7 +127,6 @@ internal sealed class SettingsScreen : Screen
         // Each tab redraws only when what it shows changed, so a control is never replaced under the pointer.
         var key = tab + "|" + tab switch
         {
-            Tab.Appearance => string.Join(",", state.Devices.Select(d => d.Name + d.Color)),
             Tab.ThisPc => $"{state.Paused}{state.ThisDeviceName}{state.ThisDeviceEntry?.Os}{local is null}{localError}{state.RunningJobs.Count(j => j.Device == state.ThisDeviceName) > 0}",
             Tab.Network => $"{manageProblem}{state.HubReachable}{state.ThisDevice?.Hub}{state.ThisDevice?.ConnectedSince}" +
                 string.Join(",", state.Devices.Select(d => $"{d.Name}{d.Online}{d.Version}{d.Wakeable}{d.AutoWake}{d.LastSeen?.ToUnixTimeSeconds() / 60}{string.Join("+", d.Roles)}")),
@@ -141,7 +139,7 @@ internal sealed class SettingsScreen : Screen
         foreach (var part in tab switch
                  {
                      Tab.General => General(),
-                     Tab.Appearance => Appearance(state),
+                     Tab.Appearance => Appearance(),
                      Tab.ThisPc => ThisPc(state),
                      Tab.Notifications => Notifications(),
                      Tab.Network => Network(state, now),
@@ -186,14 +184,11 @@ internal sealed class SettingsScreen : Screen
 
     // MARK: Appearance
 
-    private IEnumerable<FrameworkElement> Appearance(NetworkState state)
+    private IEnumerable<FrameworkElement> Appearance()
     {
         var mode = new Segmented(P, T[TextKeys.Theme], T[TextKeys.ThemeSystem], T[TextKeys.ThemeLight], T[TextKeys.ThemeDark]);
         mode.Select((int)S.Theme, raise: false);
         mode.SelectionChanged += (_, i) => Change(s => s with { Theme = (AppTheme)i }, restyle: true);
-
-        var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var name in Tokens.AccentNames) swatches.Children.Add(Swatch(name));
 
         var size = new Segmented(P, T[TextKeys.FontSize], T[TextKeys.FontSizeSmall], T[TextKeys.FontSizeNormal], T[TextKeys.FontSizeLarge]);
         size.Select((int)S.FontSize, raise: false);
@@ -201,77 +196,7 @@ internal sealed class SettingsScreen : Screen
 
         yield return rows.Group(null,
             rows.Row(T[TextKeys.Theme], null, mode),
-            rows.Row(T[TextKeys.Accent], T.ColorName(P.AccentName), swatches),
             rows.Row(T[TextKeys.FontSize], null, size));
-
-        if (state.Devices.Count == 0) yield break;
-        var devices = state.SortedDevices.Select(DeviceColor).ToArray<FrameworkElement?>();
-        yield return rows.Group(T[TextKeys.DeviceColors], devices);
-        yield return rows.Note(T[TextKeys.DeviceColorsNote]);
-    }
-
-    private Button Swatch(string name)
-    {
-        var chosen = name == P.AccentName;
-        var fill = P.AccentOf(name);
-        var button = new FlatButton(fill, fill, fill, P.Text, hoverOpacity: 0.88)
-        {
-            Width = 26,
-            Height = 26,
-            Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(13),
-            BorderBrush = chosen ? P.Text : P.Line,
-            BorderThickness = new Thickness(chosen ? 2 : 1),
-            Content = chosen ? Parts.Glyph(Glyphs.Check, 11, Luminance(fill) > 0.6 ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White)) : null,
-        };
-        ToolTipService.SetToolTip(button, T.ColorName(name));
-        AutomationProperties.SetName(button, T.ColorName(name));
-        if (chosen) AutomationProperties.SetItemStatus(button, "selected");
-        button.Click += (_, _) => Change(s => s with { Accent = name }, restyle: true);
-        return button;
-    }
-
-    private static double Luminance(Microsoft.UI.Xaml.Media.SolidColorBrush brush) =>
-        (0.2126 * brush.Color.R + 0.7152 * brush.Color.G + 0.0722 * brush.Color.B) / 255;
-
-    private Row DeviceColor(Device device)
-    {
-        var current = device.Color is { } c && Tokens.DeviceNames.Contains(c) ? c : null;
-        var box = new ComboBox { MinWidth = 160, VerticalAlignment = VerticalAlignment.Center };
-        foreach (var name in Tokens.DeviceNames)
-        {
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            item.Children.Add(Parts.Dot(P.Device(name, device.Name), 10));
-            item.Children.Add(Parts.Text(T.ColorName(name), 13.5, brush: P.Text));
-            AutomationProperties.SetName(item, T.ColorName(name));
-            box.Items.Add(item);
-        }
-        var shownColor = current ?? Palette.StableDeviceColor(device.Name);
-        box.SelectedIndex = Tokens.DeviceNames.ToList().IndexOf(shownColor);
-        AutomationProperties.SetName(box, device.Name);
-
-        var row = rows.Row(device.Name, null, box);
-        row.Label.FontFamily = Ui.Mono;
-        var previous = box.SelectedIndex;
-        box.SelectionChanged += async (_, _) =>
-        {
-            if (box.SelectedIndex < 0 || box.SelectedIndex == previous) return;
-            var color = Tokens.DeviceNames[box.SelectedIndex];
-            row.Problem(null);
-            try
-            {
-                await Ctx.Data.Api.SetColorAsync(device.Name, color);
-                previous = box.SelectedIndex;
-                Ctx.Data.Invalidate();
-                await Ctx.Model.RefreshAsync();
-            }
-            catch (BackendException e)
-            {
-                box.SelectedIndex = previous;
-                row.Problem(string.Format(T.Culture, T[TextKeys.SettingRefused], T.LoadProblem(e)));
-            }
-        };
-        return row;
     }
 
     // MARK: This PC
@@ -300,8 +225,8 @@ internal sealed class SettingsScreen : Screen
                     GroupName = group,
                     IsChecked = mode == s.WhileActive,
                     Content = Parts.Stack(2, Orientation.Vertical,
-                        Parts.Text(T.ModeName(mode), 14, brush: P.Text),
-                        Parts.Wrapping(T.ModeDetail(mode), 12.5, P.SecondaryText)),
+                        Parts.Text(T.ModeName(mode), 13, brush: P.Text),
+                        Parts.Wrapping(T.ModeDetail(mode), 13, P.SecondaryText)),
                     Padding = new Thickness(8, 2, 0, 6),
                 };
                 radio.Checked += (_, _) =>
@@ -474,8 +399,8 @@ internal sealed class SettingsScreen : Screen
     {
         var connected = state.HubReachable;
         var status = Parts.Stack(8, Orientation.Horizontal,
-            Parts.Dot(connected ? P.Success : P.Failure),
-            Parts.Text(connected ? T[TextKeys.HubConnected] : T[TextKeys.HubNotConnected], 14, brush: P.Text));
+            new StateMark(P, connected ? Mark.Done : Mark.Failed),
+            Parts.Text(connected ? T[TextKeys.HubConnected] : T[TextKeys.HubNotConnected], 13, brush: P.Text));
         var address = Parts.Mono(state.ThisDevice?.Hub ?? T[TextKeys.Unknown], 13, P.SecondaryText);
         address.IsTextSelectionEnabled = true;
         var since = state.ThisDevice?.ConnectedSince is { } at ? T.DateAndTime(at) + " · " + T.Ago(at, now) : "–";
@@ -487,12 +412,12 @@ internal sealed class SettingsScreen : Screen
         if (state.Devices.Count > 0)
         {
             var table = new StackPanel();
-            table.Children.Add(DeviceLine(T[TextKeys.ColumnDevice], T[TextKeys.ColumnRole], T[TextKeys.ColumnVersion], T[TextKeys.ColumnLastSeen], null, header: true));
+            table.Children.Add(DeviceLine(T[TextKeys.ColumnDevice], T[TextKeys.ColumnRole], T[TextKeys.ColumnVersion], T[TextKeys.ColumnLastSeen], header: true));
             foreach (var d in state.SortedDevices)
             {
                 table.Children.Add(Parts.Hairline(P));
                 var seen = d.Online ? T[TextKeys.Online] : d.LastSeen is { } last ? T.Ago(last, now) : "–";
-                table.Children.Add(DeviceLine(d.Name, string.Join(", ", d.Roles), d.Version is { } version ? Texts.Version(version) : "–", seen, P.Device(d.Color, d.Name)));
+                table.Children.Add(DeviceLine(d.Name, string.Join(", ", d.Roles), d.Version is { } version ? Texts.Version(version) : "–", seen));
             }
             yield return rows.Group(T[TextKeys.Devices], table);
         }
@@ -598,14 +523,14 @@ internal sealed class SettingsScreen : Screen
         Render(Ctx.Model.State, DateTimeOffset.Now);
     }
 
-    private Grid DeviceLine(string name, string role, string version, string seen, Microsoft.UI.Xaml.Media.Brush? dot, bool header = false)
+    private Grid DeviceLine(string name, string role, string version, string seen, bool header = false)
     {
         var line = Parts.Columns(Parts.Stars(1.4), Parts.Stars(1.6), Parts.Star, Parts.Stars(1.2));
         line.ColumnSpacing = 12;
         line.Padding = new Thickness(0, header ? 10 : 9, 0, header ? 8 : 9);
         var size = header ? 12 : 13;
-        var brush = header ? P.TertiaryText : P.Text;
-        line.Children.Add(Parts.Dotted(dot, header ? Parts.Text(name, size, FontWeights.Medium, brush) : Parts.Mono(name, size, brush)));
+        var brush = header ? P.SecondaryText : P.Text;
+        line.Children.Add(header ? Parts.Text(name, size, FontWeights.Medium, brush) : Parts.Mono(name, size, brush));
         line.Children.Add(Parts.Text(role, size, header ? FontWeights.Medium : null, header ? brush : P.SecondaryText).At(1));
         line.Children.Add(Parts.Text(version, size, header ? FontWeights.Medium : null, header ? brush : P.SecondaryText).At(2));
         line.Children.Add(Parts.Text(seen, size, header ? FontWeights.Medium : null, header ? brush : P.SecondaryText).At(3));

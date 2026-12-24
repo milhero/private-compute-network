@@ -4,8 +4,8 @@ import SwiftUI
 
 /// The settings window (⌘,), with its tabs in the toolbar as on every Mac. App settings are kept
 /// on this Mac; this Mac's limits go to the agent when a control is let go, and a refusal puts the
-/// control back with the agent's reason below it; device colors and automatic waking go to the hub
-/// and apply on every device.
+/// control back with the agent's reason below it; automatic waking goes to the hub and applies on
+/// every device.
 struct SettingsView: View {
     @Environment(\.texts) private var texts
     @State private var tab: SettingsTab = AppLaunch.settingsTab ?? .general
@@ -74,9 +74,9 @@ private struct GeneralTab: View {
                 }
             }
             Section {
-                SettingRow(title: texts[.openAtSignIn], detail: loginDetail,
+                SettingRow(title: texts[.startWithWindows], detail: loginDetail,
                            problem: loginFailed ? texts[.startWithWindowsFailed] : nil) {
-                    Toggle(texts[.openAtSignIn], isOn: login)
+                    Toggle(texts[.startWithWindows], isOn: login)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .disabled(!loginItem.isAvailable)
@@ -109,7 +109,7 @@ private struct GeneralTab: View {
     private var loginDetail: String? {
         if !loginItem.isAvailable { return texts[.macLoginOnlyInApp] }
         if loginItem.needsApproval { return texts[.macLoginNeedsApproval] }
-        return texts[.openAtSignInDetail]
+        return texts[.startWithWindowsDetail]
     }
 }
 
@@ -118,7 +118,6 @@ private struct GeneralTab: View {
 private struct AppearanceTab: View {
     @Environment(\.texts) private var texts
     @Environment(SettingsStore.self) private var store
-    @Environment(NetworkModel.self) private var model
 
     var body: some View {
         @Bindable var store = store
@@ -130,13 +129,6 @@ private struct AppearanceTab: View {
                     Text(texts[.themeDark]).tag(AppTheme.dark)
                 }
                 .pickerStyle(.segmented)
-                SettingRow(title: texts[.accent], detail: texts.colorName(store.settings.accent)) {
-                    HStack(spacing: 8) {
-                        ForEach(Tokens.accentNames, id: \.self) { name in
-                            Swatch(name: name, chosen: name == store.settings.accent) { store.settings.accent = name }
-                        }
-                    }
-                }
                 Picker(texts[.fontSize], selection: $store.settings.fontSize) {
                     Text(texts[.fontSizeSmall]).tag(FontSize.small)
                     Text(texts[.fontSizeNormal]).tag(FontSize.normal)
@@ -144,96 +136,7 @@ private struct AppearanceTab: View {
                 }
                 .pickerStyle(.segmented)
             }
-            if !model.devices.isEmpty {
-                Section {
-                    ForEach(model.sortedDevices) { device in
-                        DeviceColorRow(device: device)
-                    }
-                } header: {
-                    Text(texts[.deviceColors])
-                } footer: {
-                    Text(texts[.deviceColorsNote])
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
-    }
-}
-
-/// One accent to pick: its color, a check when chosen, its name on hover and for VoiceOver.
-private struct Swatch: View {
-    let name: String
-    let chosen: Bool
-    let choose: () -> Void
-    @Environment(\.texts) private var texts
-
-    var body: some View {
-        Button(action: choose) {
-            Circle()
-                .fill(Palette.accent(name))
-                .frame(width: 22, height: 22)
-                .overlay {
-                    if chosen {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Palette.onAccent(name))
-                    }
-                }
-                .overlay(Circle().strokeBorder(chosen ? Palette.text : Palette.line, lineWidth: chosen ? 2 : 1))
-        }
-        .buttonStyle(.plain)
-        .help(texts.colorName(name))
-        .accessibilityLabel(texts.colorName(name))
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-/// A device's color, kept by the hub. While it is sent the new color shows; a refusal puts the
-/// old one back and says why.
-private struct DeviceColorRow: View {
-    let device: Device
-    @Environment(\.texts) private var texts
-    @Environment(NetworkModel.self) private var model
-    @Environment(PageData.self) private var data
-    @State private var sending: String?
-    @State private var problem: String?
-
-    var body: some View {
-        SettingRow(title: device.name, mono: true, problem: problem) {
-            HStack(spacing: 6) {
-                ColorDot(color: Palette.device(shown, device: device.name))
-                Picker(device.name, selection: color) {
-                    ForEach(Tokens.deviceNames, id: \.self) { name in
-                        Text(texts.colorName(name)).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-        }
-    }
-
-    private var shown: String {
-        sending ?? device.color.flatMap { Tokens.deviceNames.contains($0) ? $0 : nil } ?? Palette.stableDeviceColor(device.name)
-    }
-
-    private var color: Binding<String> {
-        Binding(get: { shown }, set: { name in
-            guard name != shown else { return }
-            sending = name
-            problem = nil
-            Task {
-                do {
-                    try await data.backend.setColor(device: device.name, color: name)
-                    data.invalidate()
-                    await model.refresh()
-                } catch {
-                    problem = texts.settingRefused(error, field: "color")
-                }
-                sending = nil
-            }
-        })
     }
 }
 
@@ -509,7 +412,7 @@ private struct NetworkTab: View {
         Section(texts[.hub]) {
             LabeledContent(texts[.hubStatus]) {
                 HStack(spacing: 6) {
-                    ColorDot(color: connected ? Palette.success : Palette.failure)
+                    StateMark(connected ? .done : .failed)
                     Text(connected ? texts[.hubConnected] : texts[.hubNotConnected])
                 }
             }
@@ -555,14 +458,12 @@ private struct DeviceTable: View {
             }
             ForEach(devices) { device in
                 WeightedColumns(weights: Self.weights) {
-                    HStack(spacing: 6) {
-                        ColorDot(color: Palette.device(device.color, device: device.name))
-                        Text(device.name)
-                            .font(.system(.body, design: .monospaced))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(device.name)
-                    }
+                    Text(device.name)
+                        .font(.system(.body, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(device.name)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     cell(device.roles.isEmpty ? "–" : device.roles.joined(separator: ", "))
                     cell(device.version.map(Texts.version) ?? "–")
                     cell(seen(device))

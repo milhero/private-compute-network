@@ -438,9 +438,26 @@ func (s *Store) ShutdownAsked(name string) bool {
 	return v > 0
 }
 
-// SetPause sets a device's pause mode.
+// SetPause sets a device's pause mode. While an extension lasts, a pause after the job waits for its end;
+// a pause now ends it.
 func (s *Store) SetPause(name string, mode api.PauseMode) error {
-	res, err := s.db.Exec(`UPDATE devices SET paused = ? WHERE name = ? AND revoked = 0`, string(mode), name)
+	return s.changeDevice(`UPDATE devices SET paused = ?, extension_until = CASE WHEN ? THEN 0 ELSE extension_until END WHERE name = ? AND revoked = 0`,
+		string(mode), mode == api.PauseNow, name)
+}
+
+// SetExtension lets a device compute until a time whatever pauses it meanwhile. A zero time ends that,
+// and the pause that waited takes effect. A device that was paused at once comes back paused after its job:
+// what it started meanwhile may finish.
+func (s *Store) SetExtension(name string, until time.Time, by string) error {
+	if until.IsZero() {
+		return s.changeDevice(`UPDATE devices SET extension_until = 0, extension_by = '' WHERE name = ? AND revoked = 0`, name)
+	}
+	return s.changeDevice(`UPDATE devices SET extension_until = ?, extension_by = ?, paused = CASE paused WHEN ? THEN ? ELSE paused END WHERE name = ? AND revoked = 0`,
+		ms(until), by, string(api.PauseNow), string(api.PauseAfterJob), name)
+}
+
+func (s *Store) changeDevice(query string, args ...any) error {
+	res, err := s.db.Exec(query, args...)
 	if err != nil {
 		return err
 	}
@@ -469,7 +486,7 @@ func (s *Store) Devices() ([]api.Device, error) {
 
 func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 	rows, err := s.db.Query(`SELECT name, roles, projects, tags, os, arch, runtime, version, features, isolated, blocked, blocked_reason, paused, limits, load, last_seen, score, color,
-		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at, wake_paused_until FROM devices `+where, args...)
+		wake_mac, wake_auto, wake_boot, wake_idle_off, wake_last, wake_by_hub, wake_shutdown, busy_at, wake_paused_until, extension_until, extension_by FROM devices `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -482,9 +499,10 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		var lastSeen int64
 		var mac string
 		var w api.Wake
-		var boot, idleOff, lastWake, shutdownAt, busyAt, pausedUntil int64
+		var boot, idleOff, lastWake, shutdownAt, busyAt, pausedUntil, extendedUntil int64
+		var extendedBy string
 		if err := rows.Scan(&d.Name, &roles, &projects, &tags, &d.OS, &d.Arch, &d.Runtime, &d.Version, &features, &d.Isolated, &d.Blocked, &reason, &paused, &limits, &load, &lastSeen, &d.Score, &d.Color,
-			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt, &pausedUntil); err != nil {
+			&mac, &w.Auto, &boot, &idleOff, &lastWake, &w.ByHub, &shutdownAt, &busyAt, &pausedUntil, &extendedUntil, &extendedBy); err != nil {
 			return nil, err
 		}
 		if mac != "" {
@@ -506,9 +524,14 @@ func (s *Store) devices(where string, args ...any) ([]api.Device, error) {
 		}
 		d.Roles = splitList[api.Role](roles)
 		d.Projects = splitList[string](projects)
-		d.Features = splitList[string](features)
+		d.Features, d.LacksToolboxes = splitList[string](features), s.lacking.of(d.Name, now)
 		d.Tags = slices.Compact(slices.Sorted(slices.Values(splitList[string](tags))))
 		d.Paused = api.PauseMode(paused)
+		if extendedUntil > ms(now) {
+			// Readers that know no extensions see what counts for them: that the device takes jobs.
+			d.Extension = &api.Extension{Until: fromMS(extendedUntil), By: extendedBy, Then: d.Paused}
+			d.Paused = api.PauseOff
+		}
 		if reason != "" {
 			d.BlockedReason = new(api.Reason)
 			_ = json.Unmarshal([]byte(reason), d.BlockedReason)

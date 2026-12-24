@@ -115,8 +115,8 @@ func (a *App) root() *cobra.Command {
 	root.SetErr(a.Err)
 	root.SetIn(a.In)
 	root.AddCommand(
-		a.setupCmd(), a.inviteCmd(), a.confirmCmd(), a.joinCmd(), a.removeCmd(), a.enrollCmd(), a.initCmd(), a.demoCmd(), a.helloCmd(), a.runCmd(), a.estimateCmd(), a.uiCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(),
-		a.pauseCmd(), a.wakeCmd(), a.sensorsCmd(), a.verifyCmd(), a.surfaceCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
+		a.setupCmd(), a.inviteCmd(), a.confirmCmd(), a.joinCmd(), a.removeCmd(), a.enrollCmd(), a.initCmd(), a.demoCmd(), a.helloCmd(), a.runCmd(), a.estimateCmd(), a.uiCmd(), a.topCmd(), a.jobsCmd(), a.jobCmd(), a.logsCmd(), a.devicesCmd(), a.cancelCmd(), a.assignCmd(),
+		a.pauseCmd(), a.extendCmd(), a.wakeCmd(), a.sensorsCmd(), a.verifyCmd(), a.surfaceCmd(), a.secretCmd(), a.toolboxCmd(), a.doctorCmd(), a.mcpCmd(),
 	)
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w; see %s --help", err, cmd.CommandPath())

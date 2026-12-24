@@ -1,8 +1,8 @@
 // What each page shows, worked out from the devices and jobs without touching the page. The rules are
 // those of the desktop apps (PCNKit/Display, PCN.Core).
-import {elapsed, isActive, isEnded, isFailure, runsJobs} from './read.js';
+import {elapsed, isActive, isEnded, isFailure, remaining, runsJobs} from './read.js';
 
-const minute = 60_000, hour = 3_600_000;
+export const minute = 60_000, hour = 3_600_000;
 
 // Days are counted in the time zone of the browser. Date works out the nights the clocks change.
 export function startOfDay(at, days = 0) {
@@ -10,37 +10,7 @@ export function startOfDay(at, days = 0) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
 }
 
-// A period and the same stretch of the one before: up to the same time of the clock, so that a morning is
-// not measured against a whole day.
-export function periodRange(period, now) {
-  const d = new Date(now);
-  const [y, m, day] = [d.getFullYear(), d.getMonth(), d.getDate()];
-  const at = (y, m, day) => new Date(y, m, day).getTime();
-  // Weeks start on Monday.
-  const monday = day - (d.getDay() + 6) % 7;
-  const [from, to, before, passed] = {
-    today: [at(y, m, day), at(y, m, day + 1), [y, m, day - 1], 0],
-    week: [at(y, m, monday), at(y, m, monday + 7), [y, m, monday - 7], day - monday],
-    month: [at(y, m, 1), at(y, m + 1, 1), [y, m - 1, 1], day - 1],
-  }[period];
-  const same = new Date(before[0], before[1], before[2] + passed, d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()).getTime();
-  return {from, to, previousFrom: at(...before), previousTo: Math.min(same, from), bucket: period === 'today' ? 'hour' : 'day'};
-}
-
 const byName = (a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'});
-const order = (a, b) => a === b ? 0 : a - b; // also for Infinity
-const oldest = (a, b) => order(a.created ?? Infinity, b.created ?? Infinity);
-const firstStarted = (a, b) => order(a.started ?? Infinity, b.started ?? Infinity) || oldest(a, b);
-
-// Each device's color by its name. A device without one gets a color by its name, the same every time.
-const colorNames = ['blue', 'purple', 'teal', 'green', 'orange', 'pink', 'indigo', 'yellow'];
-export function colorOf(devices, name) {
-  const color = devices.find(d => d.name === name)?.color;
-  if (colorNames.includes(color)) return color;
-  let sum = 0;
-  for (const c of name ?? '') sum += c.codePointAt(0);
-  return colorNames[sum % colorNames.length];
-}
 
 const sum = (stats, key) => (stats?.totals ?? []).reduce((n, row) => n + row[key], 0);
 const lengthOf = segments => segments.reduce((n, s) => n + s.time, 0);
@@ -55,27 +25,6 @@ function barsOf({buckets, bucket, to}, now) {
   });
 }
 
-export function overview({period, current, previous, jobs, now}) {
-  const count = sum(current, 'jobs'), succeeded = sum(current, 'succeeded'), failed = sum(current, 'failed');
-  const queued = jobs.filter(j => j.state === 'queued').sort(oldest);
-  return {
-    count, delta: count - sum(previous, 'jobs'), succeeded, failed, counted: succeeded + failed,
-    compute: sum(current, 'compute'),
-    computeBy: (current?.totals ?? []).filter(r => r.compute > 0).sort((a, b) => b.compute - a.compute).map(r => ({device: r.key, time: r.compute})),
-    saved: Math.max(0, current?.saved ?? 0),
-    running: jobs.filter(isActive).sort(firstStarted).map(job => progress(job, now)),
-    next: queued.slice(0, 2), waiting: queued.length,
-    chart: chartOf(current ? barsOf(current, now) : [], {today: 'hour', week: 'weekday', month: 'day'}[period]),
-    recent: jobs.filter(j => isEnded(j) && j.finished !== null).sort((a, b) => b.finished - a.finished).slice(0, 4),
-  };
-}
-
-function progress(job, now) {
-  const ran = elapsed(job, now);
-  if (!job.forecast || ran === null) return {job, share: null, over: false};
-  return {job, share: Math.min(1, ran / job.forecast), over: ran >= job.forecast};
-}
-
 // How a device is shown: ready, computing, paused, blocked, offline, or new when it never was online.
 export function show(d) {
   if (!d.online) return d.lastSeen === null ? 'new' : 'offline';
@@ -84,19 +33,24 @@ export function show(d) {
   return d.blocked ? 'blocked' : 'ready';
 }
 
-const curveMinutes = 60;
-
-export function sidebar({devices, self, load, now}) {
-  const rank = d => d.device.name === self ? 0 : d.show === 'new' ? 3 : d.show === 'offline' ? 2 : 1;
+// This device first, then the others by name, whatever they do, so that each keeps its place. Only those
+// that were never online come last. load is that of the busiest part, null while the device is away.
+export function sidebar({devices, self}) {
+  const rank = d => d.show === 'new' ? 2 : d.self ? 0 : 1;
   return devices.filter(runsJobs).map(device => {
-    const state = show(device);
-    const curve = Array(curveMinutes).fill(null);
-    for (const p of state === 'new' ? [] : load[device.name] ?? []) {
-      const i = Math.floor((p.at - (now - curveMinutes * minute)) / minute);
-      if (i >= 0 && i < curveMinutes) curve[i] = Math.min(Math.max(p.cpu, 0), 100);
-    }
-    return {device, show: state, load: state === 'offline' || state === 'new' ? null : device.cpu, curve};
+    const state = show(device), away = state === 'offline' || state === 'new';
+    return {device, show: state, self: device.name === self, load: away ? null : Math.max(device.cpu, device.gpu ?? 0)};
   }).sort((a, b) => rank(a) - rank(b) || byName(a.device.name, b.device.name));
+}
+
+// The sign in front of a device or a job. Each has a shape of its own, so that the state never hangs on
+// the color alone: computing, failed, special, done, waiting, away or paused.
+export const markOf = show => ({computing: 'computing', paused: 'paused', blocked: 'paused', offline: 'away', new: 'away'})[show] ?? 'waiting';
+
+export function markOfJob(job) {
+  if (isActive(job)) return 'computing';
+  if (isFailure(job)) return 'failed';
+  return {succeeded: 'done', cancelled: 'away'}[job.state] ?? 'waiting';
 }
 
 // The full hour at or before a time. It is worked out on the time itself, so in the hour that comes twice
@@ -107,7 +61,8 @@ function floorHour(at) {
 }
 const ceilHour = at => floorHour(at) === at ? at : floorHour(at) + hour;
 
-const leastSpan = 6 * hour;
+// More bars than this above each other would be lines; further jobs share the last lane.
+const leastSpan = 6 * hour, mostLanes = 3;
 
 // A day's jobs as bars, one row per device, between two full hours.
 export function timeline({jobs, devices, from, to, now}) {
@@ -116,8 +71,8 @@ export function timeline({jobs, devices, from, to, now}) {
     if (job.started === null || !job.device) continue;
     const end = job.finished ?? (isActive(job) ? now : job.started);
     if (job.started >= to || end < from) continue;
-    const due = isActive(job) && job.forecast ? job.started + job.forecast * 1000 : 0;
-    bars.push({job, start: Math.max(job.started, from), end: Math.min(end, to), due: due > now ? due : null});
+    const left = isActive(job) ? remaining(job, now) : null;
+    bars.push({job, start: Math.max(job.started, from), end: Math.min(end, to), due: left ? now + left * 1000 : null});
   }
   const last = bars.length ? Math.max(...bars.map(b => b.due ?? b.end)) : null;
   const today = from <= now && now < to;
@@ -137,20 +92,30 @@ export function timeline({jobs, devices, from, to, now}) {
   }
   return {
     start, end, ticks, now: start <= now && now <= end ? now : null,
-    rows: names.map(device => ({device, bars: bars.filter(b => b.job.device === device).sort((a, b) => a.start - b.start)})),
+    rows: names.map(device => ({device, bars: inLanes(bars.filter(b => b.job.device === device))})),
   };
 }
 
-// Running jobs by device, in the order of the devices, then everything that waits.
-export function jobGroups({jobs, devices}) {
-  const names = devices.map(d => d.name);
-  const rank = name => names.includes(name) ? names.indexOf(name) : Infinity;
-  const running = jobs.filter(j => isActive(j) && j.device);
-  const groups = [...new Set(running.map(j => j.device))]
-    .sort((a, b) => order(rank(a), rank(b)) || byName(a, b))
-    .map(device => ({device, jobs: running.filter(j => j.device === device).sort(firstStarted)}));
-  const waiting = jobs.filter(j => j.state === 'queued').sort(oldest);
-  return waiting.length ? [...groups, {device: null, jobs: waiting}] : groups;
+// Puts each bar in the first lane that is free when it starts, lanes counting those beside it. Once all
+// are free again, the next bar begins a group of its own and has the full height.
+function inLanes(bars) {
+  const free = [];
+  let group = [];
+  const close = () => {
+    for (const bar of group) bar.lanes = free.length;
+    group = [];
+    free.length = 0;
+  };
+  bars.sort((a, b) => a.start - b.start || a.end - b.end);
+  for (const bar of bars) {
+    if (free.every(end => end <= bar.start)) close();
+    const lane = free.findIndex(end => end <= bar.start);
+    bar.lane = lane >= 0 ? lane : Math.min(free.length, mostLanes - 1);
+    free[bar.lane] = Math.max(free[bar.lane] ?? 0, bar.due ?? bar.end);
+    group.push(bar);
+  }
+  close();
+  return bars;
 }
 
 // How far back the history and the statistics go: so many days, today included, or everything.
@@ -158,6 +123,20 @@ export const ranges = {today: 1, threeDays: 3, week: 7, month: 30, all: null};
 
 // When the jobs of a range start to count; null for all of them.
 export const rangeStart = (range, now) => ranges[range] ? startOfDay(now, 1 - ranges[range]) : null;
+
+// How a job ended, as the history filters it. It holds only what is over; what runs or waits is on the
+// page Now.
+const outcomes = {succeeded: ['succeeded'], failed: ['failed', 'timed_out', 'lost'], cancelled: ['cancelled']};
+export const statesOf = outcome => (outcome ? outcomes[outcome] : Object.values(outcomes).flat()).join(',');
+
+// The numbers under a long table, null for a gap: the first, the last and those around the open page. With
+// so many always, a number stays under the pointer while somebody turns the pages.
+export function pageNumbers(page, count) {
+  const run = (from, to) => Array.from({length: to - from + 1}, (_, i) => from + i);
+  if (count <= 7) return run(1, count);
+  if (page <= 4) return [...run(1, 5), null, count];
+  return page >= count - 3 ? [1, null, ...run(count - 4, count)] : [1, null, ...run(page - 1, page + 1), null, count];
+}
 
 // Several answers in a row as one.
 export function joined(parts) {
@@ -170,7 +149,7 @@ export function joined(parts) {
   return {...parts.at(-1), buckets: parts.flatMap(p => p.buckets), totals: [...totals.values()], saved: parts.reduce((n, p) => n + p.saved, 0)};
 }
 
-export function statistics({range, devices: stats, projects, members, now}) {
+export function statistics({range, stats, members, now}) {
   // Everything begins with the first job, not with the empty days before it.
   const first = range === 'all' ? stats.buckets.findIndex(b => b.rows.length > 0) : 0;
   const buckets = first < 0 ? [] : stats.buckets.slice(first);
@@ -185,11 +164,11 @@ export function statistics({range, devices: stats, projects, members, now}) {
     days: ranges[range] ?? buckets.length, activeDays: buckets.filter(b => b.rows.length > 0).length,
     since: range === 'all' ? buckets[0]?.start ?? null : null,
     busiest: bars.reduce((most, bar) => bar.total > (most?.total ?? 0) ? bar : most, null),
-    devices: usage([...used, ...unused], stats.buckets), projects: usage(projects.totals, projects.buckets), chart: grouped(bars, range),
+    devices: usage([...used, ...unused], stats.buckets), chart: grouped(bars, range),
   };
 }
 
-// How much of the compute time each device or project had, the busiest first.
+// How much of the compute time each device had, the busiest first.
 function usage(rows, buckets) {
   const all = lengthOf(rows.map(r => ({time: r.compute})));
   return rows.map(r => ({
@@ -255,8 +234,7 @@ export function curves({points, device, span, now}) {
   };
 }
 
-export const projectDays = 30;
-
+// Each project with how often it succeeds, how long it takes and where it runs fastest.
 export function projects(jobs) {
   const by = new Map();
   for (const job of jobs) if (job.project) by.set(job.project, [...by.get(job.project) ?? [], job]);
@@ -276,10 +254,10 @@ export function projects(jobs) {
     const succeeded = jobs.filter(j => j.state === 'succeeded').length, failed = jobs.filter(isFailure).length;
     return {
       project, succeeded, failed, compared, medians, share: succeeded + failed ? succeeded / (succeeded + failed) : null,
-      fastest: medians.length > 1 ? medians[0].device : null, last: Math.max(...jobs.map(last)),
-      runs: jobs.filter(isEnded).sort((a, b) => last(b) - last(a)).slice(0, 5),
+      typical: compared === null ? null : median([...runs.values()].flat()), fastest: medians.length > 1 ? medians[0].device : null,
+      count: jobs.filter(isEnded).length, last: Math.max(...jobs.map(last)), runs: jobs.filter(isEnded).sort((a, b) => last(b) - last(a)).slice(0, 5),
     };
-  }).sort((a, b) => b.last - a.last || byName(a.project, b.project));
+  }).filter(p => p.count > 0).sort((a, b) => b.last - a.last || byName(a.project, b.project));
 }
 
 export function median(values) {

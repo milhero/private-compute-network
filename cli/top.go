@@ -461,7 +461,7 @@ func (m topModel) cursor(area focusArea, i int) string {
 }
 
 func deviceLine(d api.Device) string {
-	status := deviceStatus(d)
+	status := deviceState(d)
 	st := stOK
 	switch {
 	case !d.Online:
@@ -475,12 +475,15 @@ func deviceLine(d api.Device) string {
 	if !d.Isolated {
 		iso = stWarn.Render("no internet jobs")
 	}
-	line := fmt.Sprintf("%-12s %s  %s", d.Name, st.Render(fmt.Sprintf("%-18s", status)), iso)
+	line := fmt.Sprintf("%-12s %s  %s", d.Name, st.Render(fmt.Sprintf("%-20s", status)), iso)
 	if d.Online {
 		line += stDim.Render(fmt.Sprintf("  cpu %3.0f%%", d.Load.CPUPercent))
 		if d.Load.MemTotal > 0 {
 			line += stDim.Render(fmt.Sprintf("  mem %s/%s", (d.Load.MemTotal - d.Load.MemFree).Human(), d.Load.MemTotal.Human()))
 		}
+	}
+	if e := extensionText(d, time.Now()); e != "" {
+		line += "  " + stOK.Render(e)
 	}
 	if len(d.Running) > 0 {
 		line += "  " + stActive.Render(strings.Join(d.Running, " "))
@@ -506,7 +509,9 @@ func jobLine(j api.Job, now time.Time) string {
 	case j.State == api.JobRunning && !j.Started.IsZero():
 		ran := now.Sub(j.Started)
 		line += stText.Render(" " + short(ran))
-		if j.Forecast > 0 {
+		if !j.Ends.IsZero() {
+			line += stDim.Render(" ~" + short(max(j.Ends.Sub(now), 0)) + " left")
+		} else if j.Forecast > 0 {
 			if left := j.Forecast.D() - ran; left > 0 {
 				line += stDim.Render(" ~" + short(left) + " left")
 			} else {

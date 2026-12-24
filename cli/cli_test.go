@@ -523,7 +523,7 @@ func TestMCPTools(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "pcn_cancel pcn_devices pcn_estimate pcn_job pcn_jobs pcn_logs pcn_run"
+	want := "pcn_assign pcn_cancel pcn_devices pcn_estimate pcn_extend pcn_job pcn_jobs pcn_logs pcn_run"
 	got := strings.Join(sortStrings(names), " ")
 	if got != want {
 		t.Fatalf("tools %s", got)
@@ -564,15 +564,8 @@ func TestMCPServerIntroducesItself(t *testing.T) {
 	if info.Name != "pcn" || info.Title != "Private Compute Network" || info.Description == "" {
 		t.Fatalf("server info %+v", info)
 	}
-	themes := map[mcp.IconTheme]bool{}
-	for _, ic := range info.Icons {
-		if !strings.HasPrefix(ic.Source, "data:image/svg+xml;base64,") || ic.MIMEType != "image/svg+xml" {
-			t.Fatalf("icon %+v", ic)
-		}
-		themes[ic.Theme] = true
-	}
-	if !themes["light"] || !themes["dark"] {
-		t.Fatalf("icons for both themes: %+v", info.Icons)
+	if len(info.Icons) != 1 || !strings.HasPrefix(info.Icons[0].Source, "data:image/svg+xml;base64,") {
+		t.Fatalf("icon: %+v", info.Icons)
 	}
 	for _, w := range []string{".pcn.yml", "pcn_run", "pcn_estimate", "no .pcn.yml"} {
 		if !strings.Contains(init.Instructions, w) {

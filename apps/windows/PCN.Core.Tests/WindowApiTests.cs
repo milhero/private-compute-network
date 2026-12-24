@@ -1,4 +1,5 @@
 using System.Net;
+using PCN.Core.Display;
 using PCN.Core.LocalApi;
 using PCN.Core.Models;
 using PCN.Core.Wire;
@@ -50,16 +51,6 @@ public class WindowApiTests
     }
 
     [Fact]
-    public void ReadsLoadHistoryWithEmptyDevices()
-    {
-        var load = WireFormat.ParseLoadHistory(Fixture.Bytes("load.json"));
-        Assert.Equal(60, load.Minutes);
-        Assert.Equal([51.5, 97.0], load.Devices["pc"].Select(p => p.Percent));
-        Assert.Empty(load.Devices["vps"]);
-        Assert.Equal(new DateTimeOffset(2026, 12, 17, 21, 17, 0, TimeSpan.Zero), load.Devices["pc"][1].At);
-    }
-
-    [Fact]
     public void ReadsLocalSettings()
     {
         var s = WireFormat.ParseLocalSettings(Fixture.Bytes("local-settings.json"));
@@ -72,13 +63,12 @@ public class WindowApiTests
     }
 
     [Fact]
-    public void ReadsReasonCodesAndColors()
+    public void ReadsReasonCodes()
     {
         var device = WireFormat.TryParseDevice("""
-            {"name":"pc","color":"purple","online":true,"blocked":"GPU busy (93 %)",
+            {"name":"pc","online":true,"blocked":"GPU busy (93 %)",
              "blocked_reason":{"code":"gpu_busy","args":{"percent":"93"}},"wake":{"auto":true,"idle_off":"0s"}}
             """u8.ToArray())!;
-        Assert.Equal("purple", device.Color);
         Assert.Equal("gpu_busy", device.BlockedReason!.Code);
         Assert.Equal("93", device.BlockedReason.Args["percent"]);
         Assert.True(device.Wakeable);
@@ -103,7 +93,6 @@ public class WindowApiTests
     public void OldAnswersStillRead()
     {
         var device = WireFormat.TryParseDevice("""{"name":"pc","blocked":"gaming"}"""u8.ToArray())!;
-        Assert.Null(device.Color);
         Assert.Null(device.BlockedReason);
         Assert.False(device.AutoWake);
         var status = WireFormat.ParseLocalStatus("""{"device":"pc","hub_reachable":true}"""u8.ToArray());
@@ -134,14 +123,14 @@ public class WindowApiTests
         {
             Project = "web shop",
             Device = "pc",
-            State = JobState.Failed,
+            States = [JobState.Failed, JobState.TimedOut],
             Since = new DateTimeOffset(2026, 12, 18, 0, 0, 0, TimeSpan.FromHours(1)),
             Until = new DateTimeOffset(2026, 12, 19, 0, 0, 0, TimeSpan.FromHours(1)),
             Before = "j-41",
             Limit = 50,
         }, Token);
         Assert.Equal(
-            "/v1/jobs?state=failed&project=web%20shop&device=pc&since=2026-12-17T23%3A00%3A00Z&until=2026-12-18T23%3A00%3A00Z&before=j-41&limit=50",
+            "/v1/jobs?state=failed,timed_out&project=web%20shop&device=pc&since=2026-12-17T23%3A00%3A00Z&until=2026-12-18T23%3A00%3A00Z&before=j-41&limit=50",
             handler.Requests.Single().Uri.PathAndQuery);
     }
 
@@ -210,17 +199,65 @@ public class WindowApiTests
     }
 
     [Fact]
-    public async Task ChangesColorAndAutoWake()
+    public async Task ChangesAutoWakeAndCancels()
     {
         var (client, handler, dir) = Client(_ => StubHandler.Json("""{"name":"vps"}"""));
         using var _d = dir;
         using var _c = client;
-        await client.SetColorAsync("vps", "teal", Token);
         await client.SetAutoWakeAsync("pc", true, Token);
         await client.CancelJobAsync("j 1", Token);
         Assert.Equal(
-            ["PUT /v1/devices/vps/appearance {\"color\":\"teal\"}", "PUT /v1/devices/pc/wake {\"auto\":true}", "POST /v1/jobs/j%201/cancel "],
+            ["PUT /v1/devices/pc/wake {\"auto\":true}", "POST /v1/jobs/j%201/cancel "],
             handler.Requests.Select(r => $"{r.Method} {r.Uri.PathAndQuery} {r.Body}"));
+    }
+
+    [Fact]
+    public async Task PlacesJobsAndExtendsDevices()
+    {
+        var (client, handler, dir) = Client(_ => StubHandler.Json("{}"));
+        using var _d = dir;
+        using var _c = client;
+        await client.PlaceAsync("j 1", new Placement { Device = "pc", Force = true, First = true, By = "mac" }, Token);
+        await client.PlaceAsync("j1", Placement.None, Token);
+        await client.ExtendAsync("pc", new DateTimeOffset(2026, 12, 25, 1, 0, 0, TimeSpan.FromHours(1)), Token);
+        await client.EndExtensionAsync("pc", Token);
+        Assert.Equal(
+            [
+                "PUT /v1/jobs/j%201/placement {\"device\":\"pc\",\"force\":true,\"first\":true}", "PUT /v1/jobs/j1/placement {}",
+                "PUT /v1/devices/pc/extension {\"until\":\"2026-12-25T00:00:00Z\"}", "DELETE /v1/devices/pc/extension ",
+            ],
+            handler.Requests.Select(r => $"{r.Method} {r.Uri.PathAndQuery} {r.Body}"));
+    }
+
+    [Fact]
+    public async Task ARefusedPlacementSaysWhy()
+    {
+        var (client, _, dir) = Client(_ => StubHandler.Json(
+            """{"code":"not_possible","message":"too little memory","reason":{"code":"too_little_memory"}}""", HttpStatusCode.Conflict));
+        using var _d = dir;
+        using var _c = client;
+        var refused = await Assert.ThrowsAsync<BackendException>(() => client.PlaceAsync("j1", new Placement { Device = "mac" }, Token));
+        Assert.Equal(("not_possible", "too_little_memory"), (refused.Code, refused.Reason!.Code));
+        var de = new Texts(new ReswStrings("de-DE"), System.Globalization.CultureInfo.GetCultureInfo("de-DE"));
+        Assert.Equal(de.Reason(refused.Reason, null), de.LoadProblem(refused));
+    }
+
+    [Fact]
+    public void ReadsExtensionAndPlacement()
+    {
+        var device = WireFormat.TryParseDevice("""
+            {"name":"pc","online":true,"paused":"","extension":{"until":"2026-12-25T00:00:00Z","by":"mac","then":"after-job"}}
+            """u8.ToArray())!;
+        var until = new DateTimeOffset(2026, 12, 25, 0, 0, 0, TimeSpan.Zero);
+        Assert.Equal(new Extension(until, "mac", PauseMode.AfterJob), device.Extension);
+        Assert.NotNull(device.ExtensionAt(until.AddMinutes(-1)));
+        Assert.Null(device.ExtensionAt(until));
+        var job = WireFormat.ParseJobs("""
+            [{"id":"j1","state":"queued","placement":{"device":"pc","first":true,"by":"mac"},
+              "estimates":[{"device":"pc","eligible":false,"can_force":true}]}]
+            """u8.ToArray()).Single();
+        Assert.Equal(new Placement { Device = "pc", First = true, By = "mac" }, job.Placement);
+        Assert.True(job.Estimates[0].CanForce);
     }
 
     [Fact]
@@ -252,19 +289,15 @@ public class WindowApiTests
     }
 
     [Fact]
-    public async Task ReadsLoadAndLogs()
+    public async Task ReadsLogs()
     {
-        var (client, handler, dir) = Client(r => r.RequestUri!.AbsolutePath.EndsWith("/logs")
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("step 1\nstep 2\n") }
-            : StubHandler.Json(Fixture.Text("load.json")));
+        var (client, handler, dir) = Client(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("step 1\nstep 2\n") });
         using var _d = dir;
         using var _c = client;
-        var load = await client.GetLoadAsync(30, Token);
-        Assert.Single(load.Devices["pc"].Take(1));
         var log = await client.GetLogAsync("j1", 10, Token);
         Assert.Equal("step 1\nstep 2\n", log.Text);
         Assert.Equal(10 + 14, log.Next);
-        Assert.Equal(["/v1/load?minutes=30", "/v1/jobs/j1/logs?offset=10"], handler.Requests.Select(r => r.Uri.PathAndQuery));
+        Assert.Equal(["/v1/jobs/j1/logs?offset=10"], handler.Requests.Select(r => r.Uri.PathAndQuery));
     }
 
     [Fact]

@@ -9,8 +9,6 @@ struct LogPane: View {
     @Environment(PageData.self) private var data
     @Environment(WindowState.self) private var window
     @Environment(\.texts) private var texts
-    @Environment(\.accent) private var accent
-    @Environment(\.onAccent) private var onAccent
     @Environment(\.fontScale) private var scale
     @State private var text = ""
     @State private var note: String?
@@ -27,10 +25,10 @@ struct LogPane: View {
                 if live {
                     Text(texts[.logLive])
                         .scaled(11, .semibold)
-                        .foregroundStyle(onAccent)
+                        .foregroundStyle(Palette.onAccent)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 1)
-                        .background(accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(Palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 Button { copy() } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
                     .buttonStyle(ShapeButtonStyle(kind: .quiet))
@@ -42,7 +40,7 @@ struct LogPane: View {
                     .keyboardShortcut(.cancelAction)
             }
             .padding(EdgeInsets(top: Ui.titleBar + 10, leading: 16, bottom: 10, trailing: 10))
-            // A finished job has no card any more; its comparison shows here, above the log.
+            // A finished job has no row of its own any more; its comparison shows here, above the log.
             JobDetailsView(job: job)
                 .id(job.id)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,7 +124,7 @@ private struct LogTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? NSTextView else { return }
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        let color = dimmed ? Palette.nsPair(Tokens.Light.textTertiary, Tokens.Dark.textTertiary)
+        let color = dimmed ? Palette.nsPair(Tokens.Light.textSecondary, Tokens.Dark.textSecondary)
                            : Palette.nsPair(Tokens.Light.text, Tokens.Dark.text)
         guard view.string != text || view.font != font || dimmed != context.coordinator.dimmed else { return }
         context.coordinator.dimmed = dimmed

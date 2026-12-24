@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import socket
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import aiohttp
@@ -334,6 +335,22 @@ async def test_read_and_control(hub: FakeHub, session: aiohttp.ClientSession) ->
     assert hub.requests[-1][2] == {"mode": "now"}
     with pytest.raises(ValueError):
         await client.pause("pc", "later")
+
+    until = datetime(2026, 12, 25, 2, tzinfo=timezone(timedelta(hours=1)))
+    dev = await client.extend("pc", until)
+    assert hub.requests[-1][:3] == (
+        "PUT",
+        "/v1/devices/pc/extension",
+        {"until": "2026-12-25T02:00:00+01:00"},
+    )
+    # The pause at bedtime waits, and shows as asked for.
+    assert dev.extension is not None and dev.extension.until == until
+    dev = await client.pause("pc", "after-job")
+    assert (dev.paused, dev.pause_asked, dev.state) == ("", "after-job", "idle")
+    dev = await client.extend("pc", None)
+    assert hub.requests[-1][:2] == ("DELETE", "/v1/devices/pc/extension")
+    assert dev.extension is None and dev.paused == "after-job"
+    await client.pause("pc", "")
 
     dev = await client.set_wake_auto("pc", True)
     assert dev.wake is not None and dev.wake.auto

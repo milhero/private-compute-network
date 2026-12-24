@@ -38,6 +38,9 @@ const (
 // ExitTimeout is reported when a job runs past its timeout, like timeout(1) does.
 const ExitTimeout = 124
 
+// killed is the exit code of a program that was stopped by force, as the system does when memory runs out.
+const killed = 137
+
 var jobIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // Runner runs jobs on one device.
@@ -100,6 +103,8 @@ type Result struct {
 	Error    string
 	Outputs  string
 	Timings  api.Timings
+	// NoToolbox: the device has no way to get the job's toolbox; another one may.
+	NoToolbox bool
 	// ImageDigest says which image a job with a public image ran in.
 	ImageDigest string
 	// ServiceDigests is the same for its services, by name.
@@ -205,6 +210,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	}
 	imageID, digest, err := r.ensureImage(ctx, j, image, public, status)
 	if err != nil {
+		res.NoToolbox = errors.As(err, new(noToolbox))
 		return fail(err)
 	}
 	res.ImageDigest = digest
@@ -212,7 +218,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	if err != nil {
 		return fail(fmt.Errorf("create network: %w", err))
 	}
-	if res.ServiceDigests, err = r.startServices(ctx, job.ID, dir, spec, netw.Name, status); err != nil {
+	if res.ServiceDigests, err = r.startServices(ctx, job, dir, netw.Name, status); err != nil {
 		return fail(err)
 	}
 	// /tmp is a folder of the job on disk, not memory: programs that check free space there see
@@ -302,6 +308,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		Mounts:     mounts,
 		User:       r.User,
 		CPUs:       spec.Resources.CPUs,
+		Preferred:  job.Placement.Preferred(),
 		Memory:     int64(spec.Resources.Memory),
 		GPU:        r.UsesGPU(spec),
 		Network:    netw.Name,
@@ -328,6 +335,10 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 			res.State = api.JobFailed
 		}
 		status("exit code %d", code)
+		if code == killed {
+			res.Error = fmt.Sprintf("killed, most likely because it needed more than the %s it may use on this device", spec.Resources.Memory.Human())
+			status("%s", res.Error)
+		}
 	}
 
 	// Collect outputs, also after failures: the test report is most useful then.
@@ -404,13 +415,16 @@ func (r *Runner) jobImage(ctx context.Context, l api.Lease) (ref string, public 
 	return ref, false
 }
 
+// noToolbox is the error of a job whose toolbox this device cannot get.
+type noToolbox struct{ error }
+
 func (r *Runner) ensureImage(ctx context.Context, j Job, ref string, public bool, status func(string, ...any)) (id, digest string, err error) {
 	if !public {
 		return ref, "", r.ensureToolbox(ctx, j, ref, status)
 	}
 	id, digest, err = r.ensurePublic(ctx, ref, status)
 	if err != nil && j.Lease.Job.Spec.Image == "" {
-		return "", "", fmt.Errorf("this network has no %s toolbox for %s and the released one is out of reach: %w", j.Lease.Toolbox.Name, j.Lease.Toolbox.Arch, err)
+		return "", "", noToolbox{fmt.Errorf("this network has no %s toolbox for %s and the released one is out of reach: %w", j.Lease.Toolbox.Name, j.Lease.Toolbox.Arch, err)}
 	}
 	return id, digest, err
 }
@@ -428,7 +442,7 @@ func (r *Runner) ensureToolbox(ctx context.Context, j Job, ref string, status fu
 		return nil
 	}
 	if j.Lease.Toolbox.Blob == "" || j.Toolbox == nil {
-		return fmt.Errorf("toolbox %s is not published for %s (pcn toolbox publish); a job can also name a public image, such as image: node:22", j.Lease.Toolbox.Name, j.Lease.Toolbox.Arch)
+		return noToolbox{fmt.Errorf("toolbox %s is not published for %s (pcn toolbox publish); a job can also name a public image, such as image: node:22", j.Lease.Toolbox.Name, j.Lease.Toolbox.Arch)}
 	}
 	status("loading toolbox %s", ref)
 	rc, err := j.Toolbox(ctx)
@@ -491,7 +505,8 @@ func JobLimits(spec api.JobSpec) (cpus float64, memory api.Bytes) {
 }
 
 // startServices starts the services one after the other and returns the digests of their images.
-func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.JobSpec, network string, status func(string, ...any)) (map[string]string, error) {
+func (r *Runner) startServices(ctx context.Context, job api.Job, dir, network string, status func(string, ...any)) (map[string]string, error) {
+	spec := job.Spec
 	digests := map[string]string{}
 	names := make([]string, 0, len(spec.Services))
 	for n := range spec.Services {
@@ -516,8 +531,8 @@ func (r *Runner) startServices(ctx context.Context, jobID, dir string, spec api.
 		if mem <= 0 {
 			mem = int64(api.DefaultServiceMemory)
 		}
-		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: jobID, Project: spec.Project, Job: spec.Label(), Name: name, Image: imageID, Command: svc.Command,
-			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Network: network, DNS: r.DNS})
+		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: job.ID, Project: spec.Project, Job: spec.Label(), Name: name, Image: imageID, Command: svc.Command,
+			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Preferred: job.Placement.Preferred(), Network: network, DNS: r.DNS})
 		if err != nil {
 			return nil, fmt.Errorf("service %s: %w", name, err)
 		}

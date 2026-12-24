@@ -2,23 +2,23 @@ import AppKit
 import PCNKit
 import SwiftUI
 
-/// The window's measurements, the same as in the Windows app.
+/// The window's measurements, from the design tokens where they have one.
 enum Ui {
     static let sidebarWidth: CGFloat = 244
     static let pagePadding: CGFloat = 28
     static let gap = CGFloat(Tokens.Space.large)
     static let logWidth: CGFloat = 440
-    /// Room for a device name beside a chart: twelve characters of the mono face.
-    static let nameColumn: CGFloat = 96
     static let cardRadius = CGFloat(Tokens.Radius.card)
     static let controlRadius = CGFloat(Tokens.Radius.control)
     /// The strip at the top that holds the traffic lights and moves the window.
     static let titleBar: CGFloat = 28
+    /// A running or waiting job's row.
+    static let rowHeight: CGFloat = 36
 }
 
 /// The pages of the window. Settings are not one of them: they open in the settings window.
 enum PageKind: Hashable {
-    case overview, jobs, history, projects, statistics
+    case now, history, statistics
     /// One device, named by `WindowState.device`.
     case device
 }
@@ -91,10 +91,10 @@ struct Line: View {
 /// Text that wraps onto more lines.
 struct Wrapping: View {
     let text: String
-    var size: CGFloat = 12.5
-    var color: Color = Palette.tertiaryText
+    var size: CGFloat = 12
+    var color: Color = Palette.secondaryText
 
-    init(_ text: String, size: CGFloat = 12.5, color: Color = Palette.tertiaryText) {
+    init(_ text: String, size: CGFloat = 12, color: Color = Palette.secondaryText) {
         self.text = text
         self.size = size
         self.color = color
@@ -116,17 +116,18 @@ struct Caption: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Line(text, size: 12, weight: .medium, color: Palette.tertiaryText)
+        Line(text, size: 12, weight: .medium, color: Palette.secondaryText)
     }
 }
 
-/// A job's or device's name in SF Mono with a detail after it; the detail gives way first.
+/// A job's or device's name in SF Mono with a detail after it, such as its project; the detail gives way first.
 struct NameLine: View {
     let name: String
     var size: CGFloat = 13
     var weight: Font.Weight = .regular
     var detail: String?
-    var detailSize: CGFloat = 12.5
+    var detailSize: CGFloat = 13
+    var detailMono = false
     var spacing: CGFloat = 8
 
     var body: some View {
@@ -144,7 +145,7 @@ struct NameLine: View {
                 .layoutPriority(1)
                 .fixedSize(horizontal: !trimmed, vertical: false)
             if let detail, !detail.isEmpty {
-                Line(detail, size: detailSize, color: Palette.secondaryText)
+                Line(detail, size: detailSize, color: Palette.secondaryText, mono: detailMono)
                     .frame(minWidth: trimmed ? 3 * detailSize : nil, alignment: .leading)
                     .fixedSize(horizontal: !trimmed, vertical: false)
             }
@@ -152,12 +153,20 @@ struct NameLine: View {
     }
 }
 
-struct Dot: View {
-    let color: Color
-    var size: CGFloat = 7
+/// The sign of a state before a text that may be shortened.
+struct Marked: View {
+    let mark: Mark
+    let text: String
+    var size: CGFloat = 13
+    var weight: Font.Weight = .regular
+    var color: Color = Palette.secondaryText
+    var mono = false
 
     var body: some View {
-        Circle().fill(color).frame(width: size, height: size)
+        HStack(spacing: 8) {
+            StateMark(mark)
+            Line(text, size: size, weight: weight, color: color, mono: mono)
+        }
     }
 }
 
@@ -170,14 +179,50 @@ struct Hairline: View {
 /// The raised surface with rounded corners: no border, no shadow.
 struct Card<Content: View>: View {
     var spacing: CGFloat = 12
-    var padding = EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
+    var padding = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) { content }
             .padding(padding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: Ui.cardRadius, style: .continuous))
+    }
+}
+
+/// A part of a page without a card around it: its title, a count or a control at the end, a line,
+/// and the content below.
+struct PageSection<End: View, Content: View>: View {
+    let title: String
+    @ViewBuilder var end: End
+    @ViewBuilder var content: Content
+    @Environment(\.fontScale) private var scale
+
+    init(_ title: String, @ViewBuilder end: () -> End, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.end = end()
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Line(title, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                end
+            }
+            .frame(minHeight: 28 * scale)
+            Hairline().padding(.top, 4)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+extension PageSection where End == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.init(title, end: { EmptyView() }, content: content)
     }
 }
 
@@ -186,32 +231,36 @@ struct Figure {
     let title: String
     let value: String
     let detail: String
-    var detailColor: Color = Palette.tertiaryText
 }
 
-/// Figures side by side, each on a card; in two rows when the page is too narrow for their values.
-struct FigureCards: View {
+/// Figures side by side; in two rows when the page is too narrow for their values.
+struct FigureRow: View {
     let figures: [Figure]
     let width: CGFloat
+    @Environment(\.fontScale) private var scale
 
     var body: some View {
-        let all = figures.count
-        let columns = width > 0 && (width - CGFloat(all - 1) * Ui.gap) / CGFloat(all) < 200 ? (all + 1) / 2 : all
-        Grid(horizontalSpacing: Ui.gap, verticalSpacing: Ui.gap) {
-            ForEach(Array(stride(from: 0, to: all, by: columns)), id: \.self) { start in
+        let all = max(figures.count, 1)
+        let columns = width > 0 && (width - CGFloat(all - 1) * Ui.gap) / CGFloat(all) < 150 * scale ? (all + 1) / 2 : all
+        Grid(alignment: .topLeading, horizontalSpacing: Ui.gap, verticalSpacing: Ui.gap) {
+            ForEach(Array(stride(from: 0, to: figures.count, by: columns)), id: \.self) { start in
                 GridRow {
-                    ForEach(start..<min(start + columns, all), id: \.self) { index in
-                        Card(spacing: 4) { content(figures[index]) }
+                    ForEach(start..<min(start + columns, figures.count), id: \.self) { index in
+                        content(figures[index])
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func content(_ figure: Figure) -> some View {
-        Line(figure.title, color: Palette.secondaryText)
-        Text(figure.value).scaled(26, .semibold).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.6)
-        Line(figure.detail, size: 12.5, color: figure.detailColor, hover: figure.detail)
+    private func content(_ figure: Figure) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Line(figure.title, color: Palette.secondaryText)
+            Line(figure.value, size: 20, weight: .semibold).minimumScaleFactor(0.6)
+            Line(figure.detail, size: 12, color: Palette.secondaryText, hover: figure.detail)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -228,8 +277,6 @@ struct ShapeButtonStyle: ButtonStyle {
     private struct Shape: View {
         let configuration: Configuration
         let kind: Kind
-        @Environment(\.accent) private var accent
-        @Environment(\.onAccent) private var onAccent
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.fontScale) private var scale
         @State private var hovering = false
@@ -250,7 +297,7 @@ struct ShapeButtonStyle: ButtonStyle {
 
         private var foreground: Color {
             switch kind {
-            case .accent: onAccent
+            case .accent: Palette.onAccent
             case .normal: Palette.text
             case .quiet: Palette.secondaryText
             }
@@ -258,7 +305,7 @@ struct ShapeButtonStyle: ButtonStyle {
 
         private var fill: Color {
             switch kind {
-            case .accent: configuration.isPressed ? accent.opacity(0.8) : accent
+            case .accent: configuration.isPressed ? Palette.accent.opacity(0.8) : hovering ? Palette.accent.opacity(0.88) : Palette.accent
             case .normal: configuration.isPressed || hovering ? Palette.hover : Palette.selection
             case .quiet: configuration.isPressed ? Palette.selection : hovering ? Palette.hover : .clear
             }
@@ -291,8 +338,33 @@ struct HoverRow<Content: View>: View {
             .padding(.vertical, vertical)
             .contentShape(Rectangle())
             .background(pressed ? Palette.selection : hovering ? Palette.hover : .clear,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Ui.controlRadius, style: .continuous))
             .onHover { hovering = $0 }
+    }
+}
+
+/// A job in a short list: its state, its name with a detail, and when it ended. A click opens its log.
+struct JobRow: View {
+    let job: Job
+    let detail: String
+    let trailing: String
+    @Environment(WindowState.self) private var window
+    @Environment(\.texts) private var texts
+
+    var body: some View {
+        Button { window.showLog(job) } label: {
+            HStack(spacing: 10) {
+                StateMark(Mark(job.state))
+                NameLine(name: Texts.jobTitle(job), detail: detail, spacing: 10)
+                Spacer(minLength: 0)
+                Line(trailing, size: 12, color: Palette.secondaryText)
+                    .fixedSize()
+            }
+        }
+        .buttonStyle(RowStyle())
+        .padding(.horizontal, -6)
+        .help(texts.stateName(job.state))
+        .accessibilityLabel(Texts.jobName(job))
     }
 }
 
@@ -305,10 +377,10 @@ struct FailureLine: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(texts.format(.loadFailed, message))
-                .scaled(12.5)
-                .foregroundStyle(Palette.waiting)
+                .scaled(13)
+                .foregroundStyle(Palette.attention)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(action: retry) {
+            Button { retry() } label: {
                 Label(texts[.retry], systemImage: "arrow.clockwise")
             }
             .buttonStyle(ShapeButtonStyle(kind: .quiet))
@@ -317,31 +389,27 @@ struct FailureLine: View {
 }
 
 /// A page of the window: a title row with its controls on the right, and scrolling content.
-struct PageFrame<Controls: View, Content: View>: View {
+struct PageFrame<Note: View, Controls: View, Content: View>: View {
     let title: String
-    /// A state after the title, such as what a device is doing.
-    var dot: Color?
-    var note: String?
+    /// Set in SF Mono when it is the name of a device.
+    var mono = false
+    /// Below the title: a sentence on the situation, or a device's state.
+    @ViewBuilder var note: Note
     @ViewBuilder var controls: Controls
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 16) {
-                Text(title)
-                    .scaled(24, .semibold)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if let note {
-                    HStack(spacing: 7) {
-                        if let dot { Dot(color: dot) }
-                        Line(note, color: Palette.secondaryText, hover: note)
-                    }
-                    .padding(.top, 5)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Line(title, size: 24, weight: .semibold, mono: mono)
+                        .accessibilityAddTraits(.isHeader)
+                    note
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 0)
-                controls
+                // The title gives way, not the words on the buttons.
+                controls.fixedSize()
             }
             .padding(.horizontal, Ui.pagePadding)
             .padding(.top, Ui.titleBar + 10)
@@ -353,6 +421,12 @@ struct PageFrame<Controls: View, Content: View>: View {
                     .padding(.bottom, Ui.pagePadding)
             }
         }
+    }
+}
+
+extension PageFrame where Note == EmptyView {
+    init(title: String, @ViewBuilder controls: () -> Controls, @ViewBuilder content: () -> Content) {
+        self.init(title: title, note: { EmptyView() }, controls: controls, content: content)
     }
 }
 

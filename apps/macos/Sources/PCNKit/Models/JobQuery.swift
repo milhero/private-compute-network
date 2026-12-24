@@ -2,7 +2,8 @@ import Foundation
 
 /// Which jobs `GET /v1/jobs` returns: newest first, filtered, a page at a time.
 public struct JobQuery: Sendable, Hashable {
-    public var state: JobState?
+    /// The states to return; none means all of them.
+    public var states: [JobState]
     public var project: String?
     public var device: String?
     /// Jobs created at or after this time.
@@ -13,9 +14,9 @@ public struct JobQuery: Sendable, Hashable {
     public var before: String?
     public var limit: Int?
 
-    public init(state: JobState? = nil, project: String? = nil, device: String? = nil, since: Date? = nil,
+    public init(states: [JobState] = [], project: String? = nil, device: String? = nil, since: Date? = nil,
                 until: Date? = nil, before: String? = nil, limit: Int? = nil) {
-        self.state = state
+        self.states = states
         self.project = project
         self.device = device
         self.since = since
@@ -29,7 +30,7 @@ public struct JobQuery: Sendable, Hashable {
         func add(_ name: String, _ value: String?) {
             if let value, !value.isEmpty { items.append(URLQueryItem(name: name, value: value)) }
         }
-        add("state", state?.rawValue)
+        add("state", states.map(\.rawValue).joined(separator: ","))
         add("project", project)
         add("device", device)
         add("since", since.map(RFC3339.utc))

@@ -17,8 +17,13 @@ public sealed record Device
     public string? Blocked { get; init; }
     /// <summary>The same as a code the app translates; null from hubs without codes.</summary>
     public Reason? BlockedReason { get; init; }
-    /// <summary>Its color from the device palette (Tokens.DeviceNames); null until the hub gave it one.</summary>
-    public string? Color { get; init; }
+    /// <summary>
+    /// It computes until a time although something pauses it. Meanwhile <see cref="Paused"/> is off:
+    /// it says what holds now, and <see cref="Models.Extension.Then"/> what comes after.
+    /// </summary>
+    public Extension? Extension { get; init; }
+    /// <summary>When a device that is full will likely take another job; null while it has room.</summary>
+    public DateTimeOffset? BusyUntil { get; init; }
     public DeviceLimits Limits { get; init; } = DeviceLimits.None;
     public DeviceLoad Load { get; init; } = DeviceLoad.None;
     /// <summary>IDs of the jobs running on the device.</summary>
@@ -29,6 +34,9 @@ public sealed record Device
     public bool Wakeable { get; init; }
     /// <summary>The hub wakes the device by itself when a job needs it.</summary>
     public bool AutoWake { get; init; }
+
+    /// <summary>The exception that holds at that time, or null.</summary>
+    public Extension? ExtensionAt(DateTimeOffset now) => Extension is { } e && now < e.Until ? e : null;
 
     public bool IsVps => Tags.Contains("vps");
 

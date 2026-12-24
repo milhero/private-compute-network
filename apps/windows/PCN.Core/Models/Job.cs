@@ -23,6 +23,18 @@ public sealed record Job
     public string? Waiting { get; init; }
     /// <summary>The same as a code the app translates; null from hubs without codes.</summary>
     public Reason? WaitingReason { get; init; }
+    /// <summary>The device the reason is about, which will likely take the job; null when it holds for all.</summary>
+    public string? WaitingDevice { get; init; }
+    /// <summary>
+    /// When a job that runs will likely be done, and at the latest in nine of ten cases; null from older hubs.
+    /// Like the estimates only the job list carries them.
+    /// </summary>
+    public DateTimeOffset? Ends { get; init; }
+    public DateTimeOffset? EndsLate { get; init; }
+    /// <summary>What the hub plans with instead of what the job asks for; null while no run has shown it.</summary>
+    public JobNeeds? Needs { get; init; }
+    /// <summary>What a person decided about where and when it runs; null while the hub decides.</summary>
+    public Placement? Placement { get; init; }
     /// <summary>How long the job's command ran (the run phase only), once it finished.</summary>
     public TimeSpan? RunTime { get; init; }
     /// <summary>
@@ -47,19 +59,25 @@ public sealed record Job
         return elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;
     }
 
+    /// <summary>The forecast for the device that runs the job, as things are there now; null when it has none.</summary>
+    public DeviceEstimate? OwnEstimate => Device is null ? null : Estimates.FirstOrDefault(e => e.Device == Device);
+
     /// <summary>
-    /// Expected time left, from the forecast. Null without a forecast, before the start,
-    /// and once the job runs longer than forecast (then "left" would be a guess).
+    /// Expected time left: as the hub says, which goes by earlier runs that took as long as this one already
+    /// does, else what is left of the forecast. Null without one, before the start, and once it is used up
+    /// (then "left" would be a guess).
     /// </summary>
     public TimeSpan? Remaining(DateTimeOffset now)
     {
+        if (Ends is { } ends && State.IsActive() && Started is not null) return ends > now ? ends - now : null;
         if (Forecast is not { } forecast || Elapsed(now) is not { } elapsed) return null;
         var left = forecast - elapsed;
         return left > TimeSpan.Zero ? left : null;
     }
 
-    /// <summary>The job started and has run at least as long as forecast.</summary>
+    /// <summary>The job started and runs longer than anyone can tell.</summary>
     public bool PastForecast(DateTimeOffset now) =>
+        Ends is { } ends && State.IsActive() && Started is not null ? ends <= now :
         Forecast is { } forecast && Elapsed(now) is { } elapsed && elapsed >= forecast;
 }
 
@@ -75,11 +93,21 @@ public sealed record DeviceEstimate
     /// <summary>Why an ineligible device is left out, e.g. "offline" or "too few CPUs".</summary>
     public string? Reason { get; init; }
     public Reason? ReasonCode { get; init; }
+    /// <summary>A person can start the job there all the same.</summary>
+    public bool CanForce { get; init; }
     /// <summary>What the run time is based on, e.g. "5 runs here".</summary>
     public string? Basis { get; init; }
     public Reason? BasisCode { get; init; }
     /// <summary>The expected run phase there, without waiting, waking and transfers.</summary>
     public TimeSpan? Run { get; init; }
+    /// <summary>What the run takes there when nothing else goes on; null from older hubs.</summary>
+    public TimeSpan? Usual { get; init; }
+    /// <summary>What makes it take longer or shorter now.</summary>
+    public IReadOnlyList<RunFactor> Factors { get; init; } = [];
+    /// <summary>The cores the job would get when the device has fewer than it asks for; else 0.</summary>
+    public double Cpus { get; init; }
+    /// <summary>The same for its memory.</summary>
+    public long Memory { get; init; }
     /// <summary>The device could take the job but has no free slot right now.</summary>
     public bool Busy { get; init; }
     /// <summary>How long the job would wait for a free slot; null when it would not wait.</summary>
@@ -89,6 +117,12 @@ public sealed record DeviceEstimate
     /// <summary>Total time until done there: waiting, waking, transfers and the run.</summary>
     public TimeSpan? Finish { get; init; }
 }
+
+/// <summary>One thing that makes a run take longer (or shorter, when negative) than usual.</summary>
+public sealed record RunFactor(string Code, IReadOnlyDictionary<string, string> Args, TimeSpan Extra);
+
+/// <summary>What the hub plans with for a job, next to what the job asks for; services included. 0 is unknown.</summary>
+public sealed record JobNeeds(double Cpus, long Memory, double AsksCpus, long AsksMemory);
 
 /// <summary>The job declaration as written in .pcn.yml, after defaults.</summary>
 public sealed record JobSpec

@@ -23,18 +23,10 @@ type Surfaces struct {
 	Line          string `json:"line"`
 	Text          string `json:"text"`
 	TextSecondary string `json:"text_secondary"`
-	TextTertiary  string `json:"text_tertiary"`
 }
 
 // Pair is one color for the light and one for the dark theme.
 type Pair struct {
-	Light string `json:"light"`
-	Dark  string `json:"dark"`
-}
-
-// Named is a color of a palette the apps refer to by name.
-type Named struct {
-	Name  string `json:"name"`
 	Light string `json:"light"`
 	Dark  string `json:"dark"`
 }
@@ -45,16 +37,16 @@ type Set struct {
 		Light Surfaces `json:"light"`
 		Dark  Surfaces `json:"dark"`
 	} `json:"surfaces"`
-	Accents []Named `json:"accents"`
-	Devices []Named `json:"devices"`
+	// Meaning is every color that is not neutral. Each says one thing, everywhere.
 	Meaning struct {
-		Success Pair `json:"success"`
-		Failure Pair `json:"failure"`
-		Waiting Pair `json:"waiting"`
-		Paused  Pair `json:"paused"`
+		Accent    Pair `json:"accent"`    // computes now, and the button that does what the page is for
+		OnAccent  Pair `json:"on_accent"` // text on it
+		Failure   Pair `json:"failure"`   // went wrong
+		Attention Pair `json:"attention"` // out of the ordinary: set by hand, or nothing moves on without someone
+		Done      Pair `json:"done"`      // over
 	} `json:"meaning"`
-	// Tray is the ink of the Windows tray icons on a light and on a dark taskbar; only the icon
-	// script reads it.
+	// Tray is the ink of the Windows tray icons on a light and on a dark taskbar; only apps/design/icons
+	// reads it.
 	Tray struct {
 		OnLight string `json:"on_light"`
 		OnDark  string `json:"on_dark"`
@@ -71,11 +63,10 @@ type Set struct {
 		Huge   float64 `json:"huge"`
 	} `json:"space"`
 	FontSize struct {
-		Caption  float64 `json:"caption"`
-		Body     float64 `json:"body"`
-		Subtitle float64 `json:"subtitle"`
-		Title    float64 `json:"title"`
-		Display  float64 `json:"display"`
+		Caption float64 `json:"caption"`
+		Body    float64 `json:"body"`
+		Status  float64 `json:"status"`
+		Title   float64 `json:"title"`
 	} `json:"font_size"`
 	FontScale struct {
 		Small  float64 `json:"small"`
@@ -95,8 +86,7 @@ func Load(path string) (Set, error) {
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-// Parse checks every value: colors are #rrggbb, every palette color has both themes, names are
-// unique, numbers are positive and no key is unknown.
+// Parse checks every value: colors are #rrggbb in both themes, numbers are positive and no key is unknown.
 func Parse(b []byte) (Set, error) {
 	var s Set
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -120,50 +110,19 @@ func Parse(b []byte) (Set, error) {
 			}
 		}
 	})
-	for _, p := range []struct {
-		key    string
-		colors []Named
-	}{{"accents", s.Accents}, {"devices", s.Devices}} {
-		if len(p.colors) == 0 {
-			problems = append(problems, p.key+": empty")
-		}
-		seen := map[string]bool{}
-		for _, c := range p.colors {
-			if !regexp.MustCompile(`^[a-z]+$`).MatchString(c.Name) {
-				problems = append(problems, fmt.Sprintf("%s: name %q must be lower-case letters", p.key, c.Name))
-			}
-			if seen[c.Name] {
-				problems = append(problems, fmt.Sprintf("%s: %s appears twice", p.key, c.Name))
-			}
-			seen[c.Name] = true
-		}
-	}
 	if len(problems) > 0 {
 		return Set{}, fmt.Errorf("tokens: %s", strings.Join(problems, "; "))
 	}
 	return s, nil
 }
 
-// walk calls f for every leaf value, keyed by its JSON path; palette entries use their name.
+// walk calls f for every leaf value, keyed by its JSON path.
 func walk(v reflect.Value, key string, f func(string, reflect.Value)) {
 	switch v.Kind() {
 	case reflect.Struct:
 		t := v.Type()
 		for i := range t.NumField() {
-			name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-			if v.Field(i).Kind() == reflect.String && t.Name() == "Named" && name == "name" {
-				continue
-			}
-			walk(v.Field(i), join(key, name), f)
-		}
-	case reflect.Slice:
-		for i := range v.Len() {
-			e := v.Index(i)
-			k := strconv.Itoa(i)
-			if n, ok := e.Interface().(Named); ok && n.Name != "" {
-				k = n.Name
-			}
-			walk(e, join(key, k), f)
+			walk(v.Field(i), join(key, strings.Split(t.Field(i).Tag.Get("json"), ",")[0]), f)
 		}
 	default:
 		f(key, v)
@@ -210,14 +169,6 @@ func argb(c string) string { return "0xFF" + strings.ToUpper(c[1:]) }
 
 func number(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
-func names(colors []Named) []string {
-	out := make([]string, len(colors))
-	for i, c := range colors {
-		out[i] = strconv.Quote(c.Name)
-	}
-	return out
-}
-
 // theme lists one theme's colors: surfaces, then meaning colors.
 func theme(s Set, dark bool) []field {
 	surf, pick := s.Surfaces.Light, func(p Pair) string { return p.Light }
@@ -231,25 +182,12 @@ func theme(s Set, dark bool) []field {
 	return out
 }
 
-func palette(colors []Named, dark bool) []field {
-	out := make([]field, len(colors))
-	for i, c := range colors {
-		out[i] = field{c.Name, c.Light}
-		if dark {
-			out[i].value = c.Dark
-		}
-	}
-	return out
-}
-
 const header = "Generated from apps/design/tokens.json by apps/design/cmd/tokens. Do not edit; run make tokens."
 
 // CSharp renders PCN.Core.Design.Tokens.
 func CSharp(s Set) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "// %s\n\nnamespace PCN.Core.Design;\n\npublic static class Tokens\n{\n", header)
-	fmt.Fprintf(&b, "    public static readonly IReadOnlyList<string> AccentNames = [%s];\n", strings.Join(names(s.Accents), ", "))
-	fmt.Fprintf(&b, "    public static readonly IReadOnlyList<string> DeviceNames = [%s];\n", strings.Join(names(s.Devices), ", "))
+	fmt.Fprintf(&b, "// %s\n\nnamespace PCN.Core.Design;\n\npublic static class Tokens\n{", header)
 	for _, t := range []struct {
 		name string
 		dark bool
@@ -257,16 +195,6 @@ func CSharp(s Set) []byte {
 		fmt.Fprintf(&b, "\n    public static class %s\n    {\n", t.name)
 		for _, f := range theme(s, t.dark) {
 			fmt.Fprintf(&b, "        public const uint %s = %s;\n", pascal(f.name), argb(f.value.(string)))
-		}
-		for _, p := range []struct {
-			name   string
-			colors []Named
-		}{{"Accents", s.Accents}, {"Devices", s.Devices}} {
-			fmt.Fprintf(&b, "\n        public static readonly IReadOnlyDictionary<string, uint> %s = new Dictionary<string, uint>\n        {\n", p.name)
-			for _, f := range palette(p.colors, t.dark) {
-				fmt.Fprintf(&b, "            [%q] = %s,\n", f.name, argb(f.value.(string)))
-			}
-			b.WriteString("        };\n")
 		}
 		b.WriteString("    }\n")
 	}
@@ -284,9 +212,7 @@ func CSharp(s Set) []byte {
 // Swift renders the Tokens enum of PCNKit.
 func Swift(s Set) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "// %s\n\npublic enum Tokens {\n", header)
-	fmt.Fprintf(&b, "    public static let accentNames = [%s]\n", strings.Join(names(s.Accents), ", "))
-	fmt.Fprintf(&b, "    public static let deviceNames = [%s]\n", strings.Join(names(s.Devices), ", "))
+	fmt.Fprintf(&b, "// %s\n\npublic enum Tokens {", header)
 	for _, t := range []struct {
 		name string
 		dark bool
@@ -294,16 +220,6 @@ func Swift(s Set) []byte {
 		fmt.Fprintf(&b, "\n    public enum %s {\n", t.name)
 		for _, f := range theme(s, t.dark) {
 			fmt.Fprintf(&b, "        public static let %s: UInt32 = %s\n", camel(f.name), argb(f.value.(string)))
-		}
-		for _, p := range []struct {
-			name   string
-			colors []Named
-		}{{"accents", s.Accents}, {"devices", s.Devices}} {
-			fmt.Fprintf(&b, "\n        public static let %s: [String: UInt32] = [\n", p.name)
-			for _, f := range palette(p.colors, t.dark) {
-				fmt.Fprintf(&b, "            %q: %s,\n", f.name, argb(f.value.(string)))
-			}
-			b.WriteString("        ]\n")
 		}
 		b.WriteString("    }\n")
 	}
@@ -339,10 +255,6 @@ func CSS(s Set) []byte {
 	colors := func(indent string, dark bool) {
 		for _, f := range theme(s, dark) {
 			fmt.Fprintf(&b, "%s--%s: %s;\n", indent, strings.ReplaceAll(f.name, "_", "-"), f.value)
-		}
-		fmt.Fprintf(&b, "%s--accent: %s;\n", indent, palette(s.Accents, dark)[0].value)
-		for _, f := range palette(s.Devices, dark) {
-			fmt.Fprintf(&b, "%s--device-%s: %s;\n", indent, f.name, f.value)
 		}
 	}
 	b.WriteString("\n:root {\n")

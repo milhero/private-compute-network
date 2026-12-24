@@ -1,7 +1,8 @@
 import PCNKit
 import SwiftUI
 
-/// Every run, newest first, filtered by project, device, state and time, in numbered pages. Above the table the timeline of one chosen day. A click opens the log.
+/// The timeline of one day, and below it every run, newest first, filtered by time, project, device
+/// and outcome, in numbered pages. A click opens the log.
 struct HistoryScreen: View {
     @Environment(NetworkModel.self) private var model
     @Environment(PageData.self) private var data
@@ -28,7 +29,6 @@ struct HistoryScreen: View {
     private static let pageSize = 15
     /// The most rows the hub gives at once; one answer is enough to number the pages.
     private static let chunk = 1000
-    private static let states: [JobState] = [.succeeded, .failed, .cancelled, .timedOut, .lost, .running, .queued]
     private nonisolated static let narrowWidth: CGFloat = 640
 
     var body: some View {
@@ -36,10 +36,12 @@ struct HistoryScreen: View {
             PageFrame(title: texts[.navHistory]) {
                 EmptyView()
             } content: {
-                VStack(alignment: .leading, spacing: Ui.gap) {
-                    dayCard
-                    filters.id(Self.top)
-                    table { open($0, scroll) }
+                VStack(alignment: .leading, spacing: 28) {
+                    daySection
+                    VStack(alignment: .leading, spacing: 12) {
+                        filters.id(Self.top)
+                        table { open($0, scroll) }
+                    }
                 }
             }
         }
@@ -65,29 +67,25 @@ struct HistoryScreen: View {
     private var calendar: Calendar { Calendar.days(in: data.zone) }
     private var dayStart: Date { calendar.startOfDay(for: day) }
 
-    private var dayCard: some View {
-        Card {
-            HStack(spacing: 10) {
-                Line(calendar.isDateInToday(day) ? texts[.timelineToday] : texts.format(.timelineDay, texts.day(day)),
-                     weight: .medium, color: Palette.secondaryText)
-                Line(texts[.timelineHint], size: 12, color: Palette.tertiaryText)
-                Spacer(minLength: 12)
-                DatePicker(texts[.timelineToday], selection: $day, in: ...Date.now, displayedComponents: .date)
-                    .datePickerStyle(.stepperField)
-                    .labelsHidden()
-                    .environment(\.locale, texts.locale)
-                    .environment(\.timeZone, data.zone)
-                    .fixedSize()
+    private var daySection: some View {
+        PageSection(calendar.isDateInToday(day) ? texts[.timelineToday] : texts.format(.timelineDay, texts.day(day))) {
+            DatePicker(texts[.timelineToday], selection: $day, in: ...Date.now, displayedComponents: .date)
+                .datePickerStyle(.stepperField)
+                .labelsHidden()
+                .environment(\.locale, texts.locale)
+                .environment(\.timeZone, data.zone)
+                .fixedSize()
+        } content: {
+            Group {
+                if let dayFailure {
+                    FailureLine(message: dayFailure) { data.invalidate() }
+                } else if let timeline, !timeline.rows.isEmpty {
+                    TimelineChart(model: timeline, open: { window.openLog($0) })
+                } else if timeline != nil {
+                    Wrapping(texts.noDevices(model.state), size: 13)
+                }
             }
-            if let dayFailure {
-                FailureLine(message: dayFailure) { data.invalidate() }
-            } else if let timeline, !timeline.rows.isEmpty {
-                TimelineChart(model: timeline, open: { window.openLog($0) })
-            } else if timeline != nil {
-                Wrapping(model.connection == .connected
-                         ? texts[.noDevices]
-                         : texts.headerTitle(connection: model.connection, state: model.menuBarState))
-            }
+            .padding(.top, 12)
         }
     }
 
@@ -112,31 +110,27 @@ struct HistoryScreen: View {
         let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             HStack(spacing: 10) {
+                Picker(texts[.columnStart], selection: $window.historyFilter.range) {
+                    ForEach(HistoryRange.allCases, id: \.self) { Text(texts[Self.name($0)]).tag($0) }
+                }
+                .fixedSize()
                 Picker(texts[.columnProject], selection: $window.historyFilter.project) {
                     Text(texts[.filterAllProjects]).tag(String?.none)
                     ForEach(projectChoices, id: \.self) { Text($0).tag(String?.some($0)) }
                 }
                 .frame(maxWidth: 260)
                 .fixedSize()
+            }
+            HStack(spacing: 10) {
                 Picker(texts[.columnDevice], selection: $window.historyFilter.device) {
                     Text(texts[.filterAllDevices]).tag(String?.none)
                     ForEach(deviceChoices, id: \.self) { Text($0).tag(String?.some($0)) }
                 }
                 .frame(maxWidth: 260)
                 .fixedSize()
-            }
-            HStack(spacing: 10) {
-                Picker(texts[.columnStatus], selection: $window.historyFilter.state) {
-                    Text(texts[.filterAllStates]).tag(JobState?.none)
-                    ForEach(Self.states, id: \.self) { Text(texts.stateName($0)).tag(JobState?.some($0)) }
-                }
-                .fixedSize()
-                Picker(texts[.columnStart], selection: $window.historyFilter.range) {
-                    Text(texts[.rangeToday]).tag(HistoryRange.today)
-                    Text(texts[.rangeThreeDays]).tag(HistoryRange.threeDays)
-                    Text(texts[.rangeWeek]).tag(HistoryRange.week)
-                    Text(texts[.rangeMonth]).tag(HistoryRange.month)
-                    Text(texts[.rangeAll]).tag(HistoryRange.all)
+                Picker(texts[.columnResult], selection: $window.historyFilter.outcome) {
+                    Text(texts[.filterAllOutcomes]).tag(Outcome?.none)
+                    ForEach(Outcome.allCases, id: \.self) { Text(texts[Self.name($0)]).tag(Outcome?.some($0)) }
                 }
                 .fixedSize()
             }
@@ -144,6 +138,24 @@ struct HistoryScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .labelsHidden()
         .pickerStyle(.menu)
+    }
+
+    private static func name(_ range: HistoryRange) -> TextKey {
+        switch range {
+        case .today: .rangeToday
+        case .threeDays: .rangeThreeDays
+        case .week: .rangeWeek
+        case .month: .rangeMonth
+        case .all: .rangeAll
+        }
+    }
+
+    private static func name(_ outcome: Outcome) -> TextKey {
+        switch outcome {
+        case .succeeded: .filterSucceeded
+        case .failed: .filterFailed
+        case .cancelled: .filterCancelled
+        }
     }
 
     /// Projects seen so far; the chosen one stays in the list.
@@ -164,10 +176,10 @@ struct HistoryScreen: View {
     // MARK: The table
 
     private func table(_ open: @escaping (Int) -> Void) -> some View {
-        Card(spacing: 0, padding: EdgeInsets(top: 10, leading: 18, bottom: 12, trailing: 18)) {
+        VStack(alignment: .leading, spacing: 0) {
             WeightedColumns(weights: TableRow.weights(narrow: narrow)) {
                 ForEach(headers, id: \.self) { title in
-                    Line(title, size: 12, weight: .medium, color: Palette.tertiaryText)
+                    Line(title, size: 12, color: Palette.secondaryText)
                 }
             }
             .padding(.top, 4)
@@ -180,7 +192,7 @@ struct HistoryScreen: View {
                 FailureLine(message: failure) { restart() }.padding(.top, 10)
             } else if rows.isEmpty && !loading {
                 Hairline()
-                Line(texts[.historyEmpty], size: 12.5, color: Palette.tertiaryText)
+                Line(texts[.historyEmpty], color: Palette.secondaryText)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 28)
                     .padding(.bottom, 24)
@@ -190,9 +202,9 @@ struct HistoryScreen: View {
     }
 
     private var headers: [String] {
-        narrow ? [texts[.columnJob], texts[.columnDevice], texts[.columnStart], texts[.columnStatus]]
+        narrow ? [texts[.columnJob], texts[.columnDevice], texts[.columnStart], texts[.columnResult]]
             : [texts[.columnJob], texts[.columnProject], texts[.columnDevice], texts[.columnStart],
-               texts[.columnDuration], texts[.columnStatus]]
+               texts[.columnDuration], texts[.columnResult]]
     }
 
     /// The rows on screen stay until the new ones are there, so the table does not blink.
@@ -248,25 +260,21 @@ private struct TableRow: View {
     let narrow: Bool
     @Environment(WindowState.self) private var window
     @Environment(\.texts) private var texts
-    @Environment(\.accent) private var accent
 
     static func weights(narrow: Bool) -> [CGFloat] {
-        narrow ? [2, 1, 1.8, 2] : [2, 1.4, 1.2, 1.4, 0.9, 1.2]
+        narrow ? [2, 1, 1.8, 2] : [2, 1.4, 1, 1.65, 0.9, 1.2]
     }
 
     var body: some View {
         let job = row.job
         Button { window.openLog(job) } label: {
             WeightedColumns(weights: Self.weights(narrow: narrow)) {
-                Line(Texts.jobTitle(job), size: 12.5, mono: true)
-                if !narrow { Line(job.spec.project, size: 12.5, color: Palette.secondaryText, hover: job.spec.project) }
-                Line(texts.place(job), size: 12.5, color: Palette.secondaryText, mono: true)
-                Line(row.start.map { texts.dateAndTime($0, now: .now) } ?? "–", size: 12.5, color: Palette.secondaryText)
-                if !narrow { Line(row.duration.map(texts.length) ?? "–", size: 12.5, color: Palette.secondaryText) }
-                HStack(spacing: 7) {
-                    Dot(color: Palette.color(for: job.state, accent: accent))
-                    Line(texts.stateName(job.state), size: 12.5)
-                }
+                Line(Texts.jobTitle(job), mono: true)
+                if !narrow { Line(job.spec.project, color: Palette.secondaryText, mono: true) }
+                Line(texts.place(job), color: Palette.secondaryText, mono: true)
+                Line(row.start.map { texts.dateAndTime($0, now: .now) } ?? "–", color: Palette.secondaryText)
+                if !narrow { Line(row.duration.map(texts.length) ?? "–", color: Palette.secondaryText) }
+                Marked(mark: Mark(job.state), text: texts.stateName(job.state))
             }
         }
         .buttonStyle(RowStyle(vertical: 7))

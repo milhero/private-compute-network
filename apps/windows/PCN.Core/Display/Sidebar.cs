@@ -3,7 +3,7 @@ using PCN.Core.State;
 
 namespace PCN.Core.Display;
 
-/// <summary>How a device is shown in the sidebar.</summary>
+/// <summary>How a device is shown.</summary>
 public enum DeviceShow
 {
     Ready,
@@ -15,30 +15,26 @@ public enum DeviceShow
     NotSetUp,
 }
 
-/// <summary>
-/// A device in the sidebar: its state, the load of its busiest part now and in each of the last 60 minutes
-/// (oldest first; null where no heartbeat came).
-/// </summary>
-public sealed record SidebarDevice(Device Device, DeviceShow State, double? Load, IReadOnlyList<double?> Curve, bool IsThisDevice);
+/// <summary>A device in the sidebar: its state and the load of its busiest part, null while it is away.</summary>
+public sealed record SidebarDevice(Device Device, DeviceShow State, double? Load, bool IsThisDevice);
 
 public sealed record SidebarModel(IReadOnlyList<SidebarDevice> Devices, int Waiting);
 
 public static class Sidebar
 {
-    public const int CurveMinutes = 60;
-
-    public static SidebarModel Build(NetworkState state, LoadHistory load, DateTimeOffset now)
+    /// <summary>
+    /// This device first, then the others by name, whatever they do, so a device keeps its place.
+    /// Only those that were never online come last.
+    /// </summary>
+    public static SidebarModel Build(NetworkState state)
     {
-        var me = state.ThisDeviceName;
-        var devices = state.Devices.Where(d => d.RunsJobs).Select(d =>
+        var devices = state.SortedDevices.Where(d => d.RunsJobs).Select(d =>
         {
             var show = Show(d);
             var live = show is not (DeviceShow.Offline or DeviceShow.NotSetUp);
-            return new SidebarDevice(d, show, live ? d.Load.Busiest.Percent : null,
-                show == DeviceShow.NotSetUp ? new double?[CurveMinutes] : Curve(load.For(d.Name), now), d.Name == me);
+            return new SidebarDevice(d, show, live ? d.Load.Busiest.Percent : null, d.Name == state.ThisDeviceName);
         })
-        .OrderBy(d => d.IsThisDevice ? 0 : d.State == DeviceShow.NotSetUp ? 3 : d.State == DeviceShow.Offline ? 2 : 1)
-        .ThenBy(d => d.Device.Name, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(d => d.State == DeviceShow.NotSetUp ? 1 : 0)
         .ToList();
         return new SidebarModel(devices, state.Jobs.Count(j => j.State == JobState.Queued));
     }
@@ -54,17 +50,5 @@ public static class Sidebar
             DeviceActivity.Blocked => DeviceShow.Blocked,
             _ => DeviceShow.Ready,
         };
-    }
-
-    private static double?[] Curve(IReadOnlyList<LoadPoint> points, DateTimeOffset now)
-    {
-        var curve = new double?[CurveMinutes];
-        var start = now.AddMinutes(-CurveMinutes);
-        foreach (var p in points)
-        {
-            var i = (int)Math.Floor((p.At - start).TotalMinutes);
-            if (i >= 0 && i < CurveMinutes) curve[i] = Math.Clamp(p.Percent, 0, 100);
-        }
-        return curve;
     }
 }

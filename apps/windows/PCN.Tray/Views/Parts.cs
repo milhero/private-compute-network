@@ -54,7 +54,7 @@ internal static class Parts
     }
 
     /// <summary>Names of jobs, devices and projects are set in the system's monospaced font.</summary>
-    public static TextBlock Mono(string text = "", double size = 12.5, Brush? brush = null, FontWeight? weight = null)
+    public static TextBlock Mono(string text = "", double size = 13, Brush? brush = null, FontWeight? weight = null)
     {
         var block = Text(text, size, weight, brush);
         block.FontFamily = Ui.Mono;
@@ -71,9 +71,24 @@ internal static class Parts
         return block;
     }
 
+    /// <summary>
+    /// A part of a page without a card around it: its title, a count or a control at the end, a
+    /// line, and the content below.
+    /// </summary>
+    public static StackPanel Section(string title, Palette palette, UIElement content, FrameworkElement? end = null)
+    {
+        var header = Columns(Star, Auto);
+        header.MinHeight = 28 * Ui.Scale;
+        header.Children.Add(Text(title, 13, FontWeights.SemiBold, palette.Text));
+        if (end is not null) header.Children.Add(end.At(1));
+        var line = Hairline(palette);
+        line.Margin = new Thickness(0, 4, 0, 0);
+        return Stack(0, Orientation.Vertical, header, line, content);
+    }
+
     /// <summary>The small grey title above a group, e.g. "Devices".</summary>
     public static TextBlock Caption(string text, Palette palette) =>
-        Text(text, 12, FontWeights.Medium, palette.TertiaryText);
+        Text(text, 12, FontWeights.Medium, palette.SecondaryText);
 
     public static FontIcon Glyph(string glyph, double size, Brush? brush = null)
     {
@@ -97,7 +112,7 @@ internal static class Parts
     {
         Background = palette.Card,
         CornerRadius = new CornerRadius(Tokens.Radius.Card),
-        Padding = padding ?? new Thickness(18, 16, 18, 16),
+        Padding = padding ?? new Thickness(16),
         Child = child,
     };
 
@@ -131,7 +146,7 @@ internal static class Parts
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Padding = padding ?? new Thickness(10, 6, 10, 6),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(Tokens.Radius.Control),
         };
         AutomationProperties.SetName(button, name);
         return button;
@@ -156,14 +171,24 @@ internal static class Parts
         return toggle;
     }
 
-    /// <summary>A coloured dot before a text that may be shortened, such as a long device name.</summary>
-    public static Grid Dotted(Brush? dot, TextBlock text, double spacing = 8)
+    /// <summary>The sign of a state before a text that may be shortened.</summary>
+    public static Grid Marked(StateMark mark, TextBlock text, double spacing = 8)
     {
         var grid = Columns(Auto, Star);
-        grid.ColumnSpacing = dot is null ? 0 : spacing;
-        if (dot is not null) grid.Children.Add(Dot(dot));
+        grid.ColumnSpacing = spacing;
+        grid.Children.Add(mark);
         grid.Children.Add(text.At(1));
         return grid;
+    }
+
+    /// <summary>A small button that is only an icon; its words are the tooltip.</summary>
+    public static FlatButton IconButton(string glyph, string name, Palette palette)
+    {
+        var button = RowButton(Glyph(glyph, 13, palette.SecondaryText), name, palette, new Thickness(9, 0, 9, 0));
+        button.Height = 32 * Ui.Scale;
+        button.CornerRadius = new CornerRadius(Tokens.Radius.Control);
+        ToolTipService.SetToolTip(button, name);
+        return button;
     }
 
     public static Grid Columns(params GridLength[] widths)
@@ -227,9 +252,9 @@ internal sealed class Segmented : Grid
             var index = i;
             var button = new FlatButton(palette.Clear, palette.Hover, palette.Selection, palette.SecondaryText)
             {
-                Content = Parts.Text(options[i], 12.5),
+                Content = Parts.Text(options[i], 13),
                 Padding = new Thickness(12, 3, 12, 4),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(4),
             };
             button.Click += (_, _) => Select(index, raise: true);
             buttons.Add(button);
@@ -298,16 +323,16 @@ internal sealed class NameLine : Panel
 }
 
 /// <summary>One number with its title above and a detail below.</summary>
-internal sealed record Figure(string Title, string Value, string Detail, Brush? DetailBrush = null);
+internal sealed record Figure(string Title, string Value, string Detail);
 
-/// <summary>Figures side by side, each on a card; in two rows when the page is too narrow for their values.</summary>
-internal sealed class FigureCards : Grid
+/// <summary>Figures side by side; in two rows when the page is too narrow for their values.</summary>
+internal sealed class FigureRow : Grid
 {
     private readonly Palette palette;
-    private List<FrameworkElement> cards = [];
+    private List<FrameworkElement> parts = [];
     private int columns;
 
-    public FigureCards(Palette palette)
+    public FigureRow(Palette palette)
     {
         this.palette = palette;
         ColumnSpacing = Ui.Gap;
@@ -317,20 +342,12 @@ internal sealed class FigureCards : Grid
 
     public void Show(IEnumerable<Figure> figures)
     {
-        cards = figures.Select(f => (FrameworkElement)Parts.Card(palette, Parts.Stack(4, Orientation.Vertical,
+        parts = figures.Select(f => (FrameworkElement)Parts.Stack(2, Orientation.Vertical,
             Parts.Text(f.Title, 13, brush: palette.SecondaryText),
-            Parts.Text(f.Value, 26, FontWeights.SemiBold, palette.Text),
-            Parts.Text(f.Detail, 12.5, brush: f.DetailBrush ?? palette.TertiaryText)))).ToList();
+            Parts.Text(f.Value, 20, FontWeights.SemiBold, palette.Text),
+            Parts.Text(f.Detail, 12, brush: palette.SecondaryText))).ToList();
         columns = 0;
         Arrange(ActualWidth);
-    }
-
-    /// <summary>Something else in place of the figures, such as why they could not be loaded.</summary>
-    public void ShowInstead(FrameworkElement element)
-    {
-        cards = [];
-        Clear();
-        Children.Add(element);
     }
 
     private void Clear()
@@ -342,13 +359,13 @@ internal sealed class FigureCards : Grid
 
     private void Arrange(double width)
     {
-        if (cards.Count == 0) return;
-        var fit = width > 0 && (width - (cards.Count - 1) * Ui.Gap) / cards.Count < 200 * Ui.Scale ? (cards.Count + 1) / 2 : cards.Count;
+        if (parts.Count == 0) return;
+        var fit = width > 0 && (width - (parts.Count - 1) * Ui.Gap) / parts.Count < 150 * Ui.Scale ? (parts.Count + 1) / 2 : parts.Count;
         if (fit == columns) return;
         columns = fit;
         Clear();
         for (var c = 0; c < columns; c++) ColumnDefinitions.Add(new ColumnDefinition { Width = Parts.Star });
-        for (var r = 0; r < (cards.Count + columns - 1) / columns; r++) RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
-        for (var i = 0; i < cards.Count; i++) Children.Add(cards[i].At(i % columns, i / columns));
+        for (var r = 0; r < (parts.Count + columns - 1) / columns; r++) RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
+        for (var i = 0; i < parts.Count; i++) Children.Add(parts[i].At(i % columns, i / columns));
     }
 }

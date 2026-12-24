@@ -88,6 +88,12 @@ func TestWaitsWhenTogetherTakesLonger(t *testing.T) {
 	if !pc.Busy || pc.Finish.D() != 8*time.Minute {
 		t.Fatalf("busy %v finish %s", pc.Busy, pc.Finish.D())
 	}
+	// Unless a person wants it started at once.
+	d.Now = true
+	pc = find(Estimate(Input{Spec: s, Devices: []DeviceState{d}, History: []store.Run{run("pc", 4*time.Minute)}}), "pc")
+	if pc.Busy || pc.Wait != 0 {
+		t.Fatalf("busy %v wait %s", pc.Busy, pc.Wait.D())
+	}
 }
 
 func TestOwnJobsAreNotForeignLoad(t *testing.T) {

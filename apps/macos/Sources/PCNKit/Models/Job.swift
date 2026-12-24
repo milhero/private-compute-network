@@ -30,8 +30,27 @@ public struct Job: Sendable, Hashable, Identifiable {
     public var comparison: [DeviceEstimate] = []
     /// `waiting` as a code the app translates; nil from older hubs.
     public var waitingReason: Reason?
+    /// What a person decided about where and when it runs; nil when everything is left to the hub.
+    public var placement: Placement?
     /// How long the job's command ran (the run phase only), once it finished.
     public var runTime: TimeInterval?
+    /// The device the reason to wait is about, which will likely take the job; nil when it holds for all.
+    public var waitingDevice: String?
+    /// When a job that runs will likely be done, and at the latest in nine of ten cases; nil from older
+    /// hubs. Like the estimates only the job list carries them.
+    public var ends: Date?
+    public var endsLate: Date?
+    /// What the hub plans with instead of what the job asks for; nil while no run has shown it.
+    public var needs: Needs?
+
+    /// What the hub plans with for a job, next to what the job asks for, services included. Mirrors
+    /// `api.Uses`; 0 is unknown.
+    public struct Needs: Sendable, Hashable {
+        public var cpus: Double = 0
+        public var memory: ByteCount = .zero
+        public var asksCPUs: Double = 0
+        public var asksMemory: ByteCount = .zero
+    }
 
     /// The job declaration as written in .pcn.yml, after defaults.
     public struct Spec: Sendable, Hashable {
@@ -62,12 +81,35 @@ public struct Job: Sendable, Hashable, Identifiable {
         return max(0, (finished ?? now).timeIntervalSince(started))
     }
 
-    /// Seconds left until the forecast run time; negative once the job runs longer than expected.
-    /// Nil before the job started or without a forecast.
-    public func remaining(at now: Date) -> TimeInterval? {
-        guard let forecast, forecast > 0, let elapsed = elapsed(at: now) else { return nil }
-        return forecast - elapsed
+    /// The forecast for the device that runs the job, as things are there now; nil when it has none.
+    public var ownEstimate: DeviceEstimate? {
+        device.flatMap { device in estimates.first { $0.device == device } }
     }
+
+    /// Seconds left: as the hub says, which goes by earlier runs that took as long as this one already
+    /// does, else what is left of the forecast. Nil without one, before the start, and once it is used
+    /// up: "left" would be a guess then.
+    public func remaining(at now: Date) -> TimeInterval? {
+        let left: TimeInterval
+        if let end = expectedEnd {
+            left = end.timeIntervalSince(now)
+        } else if let forecast, let elapsed = elapsed(at: now) {
+            left = forecast - elapsed
+        } else {
+            return nil
+        }
+        return left > 0 ? left : nil
+    }
+
+    /// The job started and runs longer than anyone can tell.
+    public func pastForecast(at now: Date) -> Bool {
+        if let end = expectedEnd { return end <= now }
+        guard let forecast, forecast > 0, let elapsed = elapsed(at: now) else { return false }
+        return elapsed >= forecast
+    }
+
+    /// The end the hub expects, while the job runs.
+    private var expectedEnd: Date? { state.isActive && started != nil ? ends : nil }
 
     /// What to show about the devices: every device for a job that waits, the other devices for
     /// one that already has a device. Nil when there is nothing to show.
@@ -95,8 +137,8 @@ public struct Job: Sendable, Hashable, Identifiable {
 extension Job: Decodable {
     private enum Keys: String, CodingKey {
         case id, spec, state, device, attempt, commit, dirty, error, local, reused, created, started, finished
-        case forecast, waiting, estimates, comparison, timings
-        case waitingReason = "waiting_reason"
+        case forecast, waiting, estimates, comparison, timings, placement, ends, uses
+        case waitingReason = "waiting_reason", waitingDevice = "waiting_device", endsLate = "ends_late"
         case submittedBy = "submitted_by", exitCode = "exit_code"
     }
 
@@ -123,7 +165,12 @@ extension Job: Decodable {
         estimates = c.lossyList(.estimates)
         comparison = c.lossyList(.comparison)
         waitingReason = c.optional(.waitingReason)
+        placement = c.optional(.placement)
         runTime = (c.optional(.timings) as Timings?)?.run
+        waitingDevice = c.nonEmptyString(.waitingDevice)
+        ends = c.optional(.ends)
+        endsLate = c.optional(.endsLate)
+        needs = c.optional(.uses)
     }
 
     /// The phases of a finished job; only the run phase is used.
@@ -133,6 +180,20 @@ extension Job: Decodable {
         init(from decoder: any Decoder) throws {
             run = (try? decoder.container(keyedBy: Keys.self))?.nonEmptyString(.run).flatMap(GoDuration.parse)
         }
+    }
+}
+
+extension Job.Needs: Decodable {
+    private enum Keys: String, CodingKey {
+        case cpus, memory, asksCPUs = "asks_cpus", asksMemory = "asks_memory"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        cpus = c.value(.cpus, or: 0)
+        memory = c.value(.memory, or: .zero)
+        asksCPUs = c.value(.asksCPUs, or: 0)
+        asksMemory = c.value(.asksMemory, or: .zero)
     }
 }
 

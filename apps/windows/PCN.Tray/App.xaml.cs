@@ -71,10 +71,7 @@ public partial class App : Application, IAppActions
         notifier.Register();
 
         window = new MainWindow(model, data, texts, settings, this);
-        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, wake: Wake, setUp: SetUp, quit: Quit)
-        {
-            Accent = settings.Current.Accent,
-        };
+        tray = new TrayIconController(texts, open: () => window.ShowWindow(), pause: SetPause, extend: ExtendThisPc, wake: Wake, setUp: SetUp, quit: Quit);
 
         model.Changed += (_, _) => QueueRender();
         model.JobFinished += (_, job) =>
@@ -155,6 +152,31 @@ public partial class App : Application, IAppActions
         });
     }
 
+    public void Extend(string device, DateTimeOffset? until) => _ = Run(async () =>
+    {
+        try
+        {
+            if (until is { } time) await client.ExtendAsync(device, time, lifetime.Token);
+            else await client.EndExtensionAsync(device, lifetime.Token);
+        }
+        catch (BackendException e)
+        {
+            var title = string.Format(texts.Culture, texts[TextKeys.ExtendFailed], texts.LoadProblem(e));
+            dispatcher.TryEnqueue(CrashLog.Guard("extend", () => window.ShowProblem(title)));
+        }
+        await model.RefreshAsync(lifetime.Token);
+    });
+
+    public void AskExtend(string device) => window.AskExtend(device);
+
+    /// <summary>From the tray: a time, null to end the exception, or the question for another time.</summary>
+    private void ExtendThisPc(DateTimeOffset? until, bool ask)
+    {
+        if (model.State.ThisDeviceName is not { } device) return;
+        if (ask) AskExtend(device);
+        else Extend(device, until);
+    }
+
     public void Wake(string device) => _ = Run(() => model.WakeAsync(device, lifetime.Token));
 
     /// <summary>The device the tray menu offers to wake: the one chosen in the settings, while it sleeps.</summary>
@@ -176,7 +198,6 @@ public partial class App : Application, IAppActions
     {
         texts = Localizer.Create(settings.Current);
         notifier.Texts = texts;
-        tray.Accent = settings.Current.Accent;
         tray.SetTexts(texts);
         tray.Update(model.State, texts, WakeFromTray());
         window.Rebuild(texts);

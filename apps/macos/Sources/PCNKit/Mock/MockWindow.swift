@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the window asks of the simulated network: history, statistics, load curves,
+/// What the window asks of the simulated network: history, statistics, measurements,
 /// the device settings of this Mac and job logs.
 extension MockWorld {
     // MARK: Seeding
@@ -59,7 +59,7 @@ extension MockWorld {
             all = Array(all[(i + 1)...])
         }
         return Array(all.lazy.filter { job in
-            (query.state == nil || job.state == query.state)
+            (query.states.isEmpty || query.states.contains(job.state))
                 && (query.project == nil || job.spec.project == query.project)
                 && (query.device == nil || job.device == query.device)
                 && (query.since.map { (job.created ?? .distantPast) >= $0 } ?? true)
@@ -105,21 +105,6 @@ extension MockWorld {
             })
             : nil
         return Stats(from: from, to: to, bucket: bucket, group: group, buckets: buckets, totals: rows(finished), saved: saved)
-    }
-
-    /// One point per minute for every device that is online, around its current load.
-    func load(minutes: Int, now: Date) -> LoadHistory {
-        var curves: [String: [LoadPoint]] = [:]
-        let end = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60)
-        for device in devices where device.online {
-            let phase = Double(device.name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 17)
-            curves[device.name] = (0..<minutes).map { i in
-                let at = end - Double(minutes - 1 - i) * 60
-                let wave = sin((Double(i) + phase) / 5) * 12 + sin((Double(i) + phase) / 2.3) * 5
-                return LoadPoint(at: at, percent: min(100, max(0, device.load.cpuPercent + wave)))
-            }
-        }
-        return LoadHistory(minutes: minutes, devices: curves)
     }
 
     /// What a device would have measured: load in waves, a warm graphics card on the desktop PC.
@@ -195,12 +180,6 @@ extension MockWorld {
             events.append(Event(kind: .deviceUpdated, at: now, device: devices[d]))
         }
         return events
-    }
-
-    mutating func setColor(_ color: String, of name: String, now: Date) -> [Event] {
-        guard let d = index(of: name) else { return [] }
-        devices[d].color = color
-        return [Event(kind: .deviceUpdated, at: now, device: devices[d])]
     }
 
     mutating func setAutoWake(_ enabled: Bool, of name: String, now: Date) -> [Event] {

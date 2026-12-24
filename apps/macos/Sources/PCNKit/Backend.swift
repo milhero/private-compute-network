@@ -23,8 +23,6 @@ public protocol Backend: Sendable {
     func jobs(_ query: JobQuery) async throws -> [Job]
     /// Finished jobs per hour or day between two times; days and hours follow `timeZone` (IANA name).
     func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats
-    /// The CPU load of every device over the last minutes.
-    func load(minutes: Int) async throws -> LoadHistory
     /// What a device measured over the last hours; `values` names what the points hold.
     func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements
     /// A job's log from a byte offset to its current end.
@@ -32,6 +30,13 @@ public protocol Backend: Sendable {
     /// A job's log from a byte offset, followed until the job ends or the stream is cancelled.
     func followLog(job: String, offset: Int64) -> AsyncThrowingStream<String, any Error>
     func cancel(job: String) async throws
+    /// Decides by hand where and when a waiting job runs; `Placement.none` leaves it to the hub again.
+    /// Throws `BackendError.notPossible` when the job cannot run on that device at all.
+    func place(job: String, _ placement: Placement) async throws
+    /// Lets a device compute until a time, at most a day ahead, whatever pauses it meanwhile.
+    func extend(device: String, until: Date) async throws
+    /// Ends that at once; a pause that waited takes effect.
+    func endExtension(device: String) async throws
     /// The device settings the agent lets the app change, with this device's bounds.
     func settings() async throws -> LocalSettings
     /// Changes device settings; throws `BackendError.refused` with a message per field it does not accept.
@@ -40,8 +45,6 @@ public protocol Backend: Sendable {
     func clearCache() async throws -> ByteCount
     /// Starts this device's container runtime.
     func startRuntime() async throws
-    /// Sets a device's color, a name from the device palette, for every device in the network.
-    func setColor(device: String, color: String) async throws
     func setAutoWake(device: String, enabled: Bool) async throws
     /// Invites one new device; the answer has the code to type on it. Needs the role admin, as do the next four.
     func invite(roles: [String]) async throws -> Invitation
@@ -62,18 +65,19 @@ extension Backend {
     public func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats {
         throw BackendError.unavailable
     }
-    public func load(minutes: Int) async throws -> LoadHistory { throw BackendError.unavailable }
     public func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements { throw BackendError.unavailable }
     public func log(job: String, offset: Int64) async throws -> LogChunk { throw BackendError.unavailable }
     public func followLog(job: String, offset: Int64) -> AsyncThrowingStream<String, any Error> {
         AsyncThrowingStream { $0.finish(throwing: BackendError.unavailable) }
     }
     public func cancel(job: String) async throws { throw BackendError.unavailable }
+    public func place(job: String, _ placement: Placement) async throws { throw BackendError.unavailable }
+    public func extend(device: String, until: Date) async throws { throw BackendError.unavailable }
+    public func endExtension(device: String) async throws { throw BackendError.unavailable }
     public func settings() async throws -> LocalSettings { throw BackendError.unavailable }
     public func putSettings(_ update: LocalSettingsUpdate) async throws -> LocalSettings { throw BackendError.unavailable }
     public func clearCache() async throws -> ByteCount { throw BackendError.unavailable }
     public func startRuntime() async throws { throw BackendError.unavailable }
-    public func setColor(device: String, color: String) async throws { throw BackendError.unavailable }
     public func setAutoWake(device: String, enabled: Bool) async throws { throw BackendError.unavailable }
     public func invite(roles: [String]) async throws -> Invitation { throw BackendError.unavailable }
     public func invitation(id: String) async throws -> Invitation { throw BackendError.unavailable }

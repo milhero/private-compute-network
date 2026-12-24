@@ -10,3 +10,17 @@ pause_waking:
       selector:
         duration:
           enable_day: true
+extend:
+  target:
+    entity:
+      integration: pcn
+      domain: switch
+  fields:
+    until:
+      example: "02:00:00"
+      selector:
+        time:
+    duration:
+      example: "02:00:00"
+      selector:
+        duration:

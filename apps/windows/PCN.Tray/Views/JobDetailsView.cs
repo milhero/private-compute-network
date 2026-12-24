@@ -9,12 +9,12 @@ using PCN.Core.State;
 namespace PCN.Tray.Views;
 
 /// <summary>
-/// The "Details" toggle of a job card and, once opened, what the job uses and how long it would
+/// The "Details" toggle above a log and, once opened, what the job uses and how long it would
 /// take on each device. Closed it is one small button; with nothing to show it is not there at all.
 /// </summary>
 internal sealed class JobDetailsView : StackPanel
 {
-    /// <summary>Opened cards stay open when a page draws its jobs again.</summary>
+    /// <summary>Opened details stay open when the log is shown again.</summary>
     private static readonly HashSet<string> Opened = [];
 
     private readonly ViewContext ctx;
@@ -28,8 +28,8 @@ internal sealed class JobDetailsView : StackPanel
     {
         this.ctx = ctx;
         var p = ctx.Palette;
-        arrow = Parts.Glyph(Glyphs.Down, 9, p.TertiaryText);
-        var label = Parts.Stack(5, Orientation.Horizontal, Parts.Text(ctx.Texts[TextKeys.Details], 12, brush: p.TertiaryText), arrow);
+        arrow = Parts.Glyph(Glyphs.Down, 9, p.SecondaryText);
+        var label = Parts.Stack(5, Orientation.Horizontal, Parts.Text(ctx.Texts[TextKeys.Details], 12, brush: p.SecondaryText), arrow);
         toggle = Parts.RowButton(label, ctx.Texts[TextKeys.Details], p, new Thickness(6, 2, 6, 3));
         toggle.HorizontalAlignment = HorizontalAlignment.Left;
         toggle.Margin = new Thickness(-6, 0, 0, 0);
@@ -54,7 +54,7 @@ internal sealed class JobDetailsView : StackPanel
     }
 
     private static bool Same(JobDetails? a, JobDetails? b) =>
-        a is null ? b is null : b is not null && a.Usage == b.Usage && a.Comparison.SequenceEqual(b.Comparison);
+        a is null ? b is null : b is not null && a.Usage == b.Usage && a.Needs == b.Needs && a.Comparison.SequenceEqual(b.Comparison);
 
     private void Draw()
     {
@@ -67,15 +67,20 @@ internal sealed class JobDetailsView : StackPanel
         if (details is null || !open) return;
 
         var (p, t) = (ctx.Palette, ctx.Texts);
-        if (details.Usage is { } usage)
+        void Caption(string key)
         {
-            body.Children.Add(Parts.Caption(t[TextKeys.DetailsUsage], p));
-            body.Children.Add(Parts.Text(usage, 12.5, brush: p.Text));
+            var caption = Parts.Caption(t[key], p);
+            if (body.Children.Count > 0) caption.Margin = new Thickness(0, 6, 0, 0);
+            body.Children.Add(caption);
+        }
+        foreach (var (key, text) in new[] { (TextKeys.DetailsUsage, details.Usage), (TextKeys.DetailsNeeds, details.Needs) })
+        {
+            if (text is null) continue;
+            Caption(key);
+            body.Children.Add(Parts.Text(text, 13, brush: p.Text));
         }
         if (details.Comparison.Count == 0) return;
-        var caption = Parts.Caption(t[TextKeys.DetailsCompared], p);
-        if (details.Usage is not null) caption.Margin = new Thickness(0, 6, 0, 0);
-        body.Children.Add(caption);
+        Caption(TextKeys.DetailsCompared);
         // One grid for all lines, so the times start at the same place.
         var lines = Parts.Columns(Parts.Auto, Parts.Auto, Parts.Star);
         lines.ColumnSpacing = 14;
@@ -88,7 +93,7 @@ internal sealed class JobDetailsView : StackPanel
             device.MaxWidth = 160 * Ui.Scale;
             lines.Children.Add(device.At(0, i));
             lines.Children.Add(Parts.Text(line.Time, 12, brush: line.Own ? p.Text : p.SecondaryText).At(1, i));
-            if (line.Note is { } note) lines.Children.Add(Parts.Text(note, 12, brush: p.TertiaryText).At(2, i));
+            if (line.Note is { } note) lines.Children.Add((line.Own ? Parts.Wrapping(note, 12, p.SecondaryText) : Parts.Text(note, 12, brush: p.SecondaryText)).At(2, i));
         }
         body.Children.Add(lines);
     }

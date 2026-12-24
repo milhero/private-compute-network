@@ -20,6 +20,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func show() {
         let window = self.window ?? make()
         self.window = window
+        if AppLaunch.picture != nil {
+            window.orderBack(nil)
+            return
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }

@@ -4,6 +4,8 @@ import Foundation
 public struct JobDetails: Sendable, Hashable {
     /// "2.8 of 4 cores · 3.1 GB of 8 GB"; nil unless the job runs and its agent says so.
     public var usage: String?
+    /// The same for what earlier runs needed of what the job asks for; nil while nobody knows.
+    public var needs: String?
     /// One line per device, the job's own first; empty when the hub sent none.
     public var comparison: [Line]
 
@@ -13,7 +15,8 @@ public struct JobDetails: Sendable, Hashable {
         public var own: Bool
         /// "took 10 min", "expected 12 min", "about 15 min" or "no history".
         public var time: String
-        /// Why the device was left out or not picked, e.g. "Offline"; nil for nothing to say.
+        /// What is usual on the job's own device; else why it was left out or not picked, e.g. "Offline".
+        /// Nil for nothing to say.
         public var note: String?
 
         public var id: String { device }
@@ -25,9 +28,10 @@ extension Texts {
     public func details(_ job: Job, device: Device?) -> JobDetails? {
         let usage = job.state.isActive ? device?.load.jobs[job.id].map(usageText) : nil
         // The order the hub weighed them in, best first; the job's own device leads.
-        let own = job.comparison.filter { $0.device == job.device }.prefix(1).map { _ in ownLine(job) }
+        let own = job.comparison.filter { $0.device == job.device }.prefix(1).map { ownLine(job, $0) }
         let lines = own + job.comparison.filter { $0.device != job.device }.map(otherLine)
-        return usage == nil && lines.isEmpty ? nil : JobDetails(usage: usage, comparison: lines)
+        let needs = needsText(job.needs)
+        return usage == nil && needs == nil && lines.isEmpty ? nil : JobDetails(usage: usage, needs: needs, comparison: lines)
     }
 
     private func usageText(_ used: JobUsage) -> String {
@@ -43,7 +47,7 @@ extension Texts {
         return cpu + Self.separator + memory
     }
 
-    private func ownLine(_ job: Job) -> JobDetails.Line {
+    private func ownLine(_ job: Job, _ assigned: DeviceEstimate) -> JobDetails.Line {
         let time = if job.state.isTerminal, let took = job.runTime ?? job.finished.flatMap({ job.elapsed(at: $0) }) {
             format(.detailsTook, length(took))
         } else if let forecast = job.forecast, forecast > 0 {
@@ -51,7 +55,7 @@ extension Texts {
         } else {
             self[.detailsNoHistory]
         }
-        return .init(device: job.device ?? "", own: true, time: time, note: nil)
+        return .init(device: job.device ?? "", own: true, time: time, note: runNote(assigned))
     }
 
     private func otherLine(_ estimate: DeviceEstimate) -> JobDetails.Line {

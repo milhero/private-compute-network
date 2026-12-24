@@ -149,6 +149,9 @@
     },
     "not_wake_switch": {
       "message": "Bitte den Schalter für automatisches Wecken wählen."
+    },
+    "not_pause_switch": {
+      "message": "Bitte den Schalter zum Pausieren wählen."
     }
   },
   "services": {
@@ -159,6 +162,20 @@
         "duration": {
           "name": "Dauer",
           "description": "Wie lange ab jetzt, höchstens 31 Tage. Null beendet die Pause."
+        }
+      }
+    },
+    "extend": {
+      "name": "Länger rechnen",
+      "description": "Das Gerät nimmt bis zu einer Uhrzeit Aufträge an, auch wenn es zwischendurch pausiert werden soll. Eine Pause, die vorher kommt, gilt ab dann. Uhrzeit oder Dauer angeben.",
+      "fields": {
+        "until": {
+          "name": "Bis",
+          "description": "Das nächste Mal, wenn die Uhr das zeigt."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Wie lange ab jetzt, höchstens 24 Stunden. Null beendet die Ausnahme."
         }
       }
     }

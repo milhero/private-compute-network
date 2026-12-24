@@ -67,10 +67,6 @@ public struct LocalAPIBackend: Backend {
         return try decode(Stats.self, from: try await send("GET", "/v1/stats", query: query))
     }
 
-    public func load(minutes: Int) async throws -> LoadHistory {
-        try decode(LoadHistory.self, from: try await send("GET", "/v1/load", query: [URLQueryItem(name: "minutes", value: String(minutes))]))
-    }
-
     public func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements {
         try decode(DeviceMeasurements.self, from: try await send("GET", "/v1/devices/\(Self.escape(device))/measurements", query: [
             URLQueryItem(name: "hours", value: String(hours)),
@@ -117,6 +113,25 @@ public struct LocalAPIBackend: Backend {
         _ = try await send("POST", "/v1/jobs/\(Self.escape(job))/cancel")
     }
 
+    public func place(job: String, _ placement: Placement) async throws {
+        // Only what was decided; an empty object leaves the job to the hub.
+        var decided: [String: Any] = [:]
+        if let device = placement.device { decided["device"] = device }
+        if placement.force { decided["force"] = true }
+        if placement.first { decided["first"] = true }
+        let body = try JSONSerialization.data(withJSONObject: decided, options: .sortedKeys)
+        _ = try await send("PUT", "/v1/jobs/\(Self.escape(job))/placement", body: body)
+    }
+
+    public func extend(device: String, until: Date) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["until": RFC3339.utc(until)])
+        _ = try await send("PUT", "/v1/devices/\(Self.escape(device))/extension", body: body)
+    }
+
+    public func endExtension(device: String) async throws {
+        _ = try await send("DELETE", "/v1/devices/\(Self.escape(device))/extension")
+    }
+
     public func settings() async throws -> LocalSettings {
         try decode(LocalSettings.self, from: try await send("GET", "/v1/local/settings"))
     }
@@ -133,11 +148,6 @@ public struct LocalAPIBackend: Backend {
 
     public func startRuntime() async throws {
         _ = try await send("POST", "/v1/local/runtime/start")
-    }
-
-    public func setColor(device: String, color: String) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["color": color])
-        _ = try await send("PUT", "/v1/devices/\(Self.escape(device))/appearance", body: body)
     }
 
     public func setAutoWake(device: String, enabled: Bool) async throws {

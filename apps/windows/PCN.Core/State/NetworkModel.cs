@@ -320,7 +320,16 @@ public sealed class NetworkModel : IAsyncDisposable
     private static Job KeepEstimates(Job incoming, Job? known)
     {
         if (known is null || incoming.State.IsTerminal() || incoming.Estimates.Count > 0) return incoming;
-        return incoming with { Estimates = known.Estimates, Waiting = incoming.Waiting ?? known.Waiting };
+        return incoming with
+        {
+            Estimates = known.Estimates,
+            Waiting = incoming.Waiting ?? known.Waiting,
+            WaitingReason = incoming.WaitingReason ?? (incoming.Waiting is null ? known.WaitingReason : null),
+            WaitingDevice = incoming.WaitingDevice ?? (incoming.Waiting is null ? known.WaitingDevice : null),
+            Ends = incoming.Ends ?? (incoming.Started == known.Started ? known.Ends : null),
+            EndsLate = incoming.EndsLate ?? (incoming.Started == known.Started ? known.EndsLate : null),
+            Needs = incoming.Needs ?? known.Needs,
+        };
     }
 
     private static void SortNewestFirst(List<Job> jobs) =>

@@ -97,6 +97,28 @@ A device's `load.jobs` says per running job, by its ID, what its containers use 
 `{"cpus": 2.8, "memory": 3328599654, "cpu_limit": 6, "memory_limit": 8589934592}`, in cores and bytes,
 services included. It comes with the heartbeat; agents before this field send none.
 
+A job that has not finished also carries `uses` once earlier runs were measured: `{"cpus": 1.7, "memory":
+2684354560, "asks_cpus": 4, "asks_memory": 8589934592}`, what the hub plans with next to what the job asks for,
+services included; a value that is 0 or missing is still planned as asked for. A running one carries `ends`, when it
+will likely be done, and `ends_late`, when at the latest in nine of ten cases; both go by the earlier runs that
+took at least as long as this one already does. A waiting one names in `waiting_device` the device its
+`waiting_reason` is about, empty when the reason holds for all. A device without room says in `busy_until` when
+it will likely take another job, and in `lacks_toolboxes` which toolboxes jobs lately could not get there.
+
+Job events carry none of these, nor estimates: keep the last known ones until the next list.
+
+### Why a run takes as long as it does
+
+A `DeviceEstimate` has `run`, how long the job would take if it started there, and `usual`, how long it takes there
+when nothing else goes on. `factors` lists what makes the difference, each with `code`, `args` and `extra`, the
+time it adds; `extra` is negative when it makes the run shorter:
+
+- `other_programs` (`percent`): programs that are not pcn's keep the processor busy
+- `jobs_beside` (`jobs`): that many pcn jobs run beside it
+- `condition` (`sensor`): the state of the device, by the sensor that says the most
+
+`cpus` and `memory` are only there when the job would get less than it asks for.
+
 A job's `comparison` holds one `DeviceEstimate` per device as the hub saw it when it assigned the
 job. `run` is the time the command itself would take there, also for a device that was left out, as
 long as earlier runs give one; `basis_code` `no_history` marks a default that says nothing.
@@ -108,8 +130,8 @@ on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `b
 `reason` and `basis` in estimates. A code is `{code, args}`; the text fields keep their wording.
 
 - Device blocked: `gaming`, `process` (`name`), `gpu_busy` (`percent`), `cpu_busy` (`percent`, from the hub: other programs keep the processor busy), `disk_low` (`free`, `need`), `runtime_down` (`runtime`), `in_use`, `on_battery` (it still gets jobs that name it), `other` (`text`, from an agent without codes).
-- Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus`, `too_little_memory`, `agent_outdated` (the job needs a feature the device's agent lacks), `no_device`, and the device codes above.
-- Estimate basis: `runs_here` (`runs`), `runs_elsewhere` (`runs`), `no_history` (`kind`), each with `busy_percent` when the run time was stretched for the device's load.
+- Job waiting or device left out: `pinned_elsewhere`, `wrong_project`, `avoided`, `offline`, `paused`, `shutting_down`, `arch`, `vps_only`, `away_from_home`, `not_isolated`, `no_gpu`, `busy`, `too_few_cpus` (only from older hubs), `too_little_memory`, `too_slow` (it would likely run into its time limit there, and another device makes it), `no_toolbox` (`toolbox`: a job lately could not get it there), `agent_outdated` (the job needs a feature the device's agent lacks), `no_device`, `held` (`device`, `instead`: the second is free, but the job waits for the first, which still finishes it sooner), `waking` (`device`), and the device codes above.
+- Estimate basis: `runs_here` (`runs`), `runs_elsewhere` (`runs`), `no_history` (`kind`), each with `busy_percent` when the run time was stretched for the device's load. `passed` is `"0"` when none of the runs succeeded.
 
 ## Control
 
@@ -123,6 +145,9 @@ on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `b
 | POST | `/v1/devices/{name}/pause` | client, observer, operator | `PauseRequest` | `Device` |
 | POST | `/v1/devices/{name}/wake` | client, observer, operator | none | `Device`; sends Wake-on-LAN unless the device is online. `409 not_wakeable` without a MAC address |
 | PUT | `/v1/devices/{name}/wake` | client; observer and operator only `auto` and `pause_for` | `WakeSettings`; `pause_for` suspends automatic waking for that long (`"2h0m0s"`, at most 31 days), `"0s"` ends the pause | `Device`; `wake.paused_until` is set while a pause lasts |
+| PUT | `/v1/devices/{name}/extension` | client, observer, operator | `{"until": time}`, at most 24 hours from now | `Device`; until then it takes jobs whatever pauses it meanwhile ([power.md](power.md#an-exception-for-once)). `extension` holds `until`, `by` (the device it came from) and `then`, the pause that takes effect afterwards; `paused` stays what holds right now. Pausing with `now` ends it |
+| DELETE | `/v1/devices/{name}/extension` | client, observer, operator | none | `Device`; a pause that waited takes effect at once |
+| PUT | `/v1/jobs/{id}/placement` | client, operator | `Placement`: `device`, `force` (start there although the device is paused, in use, on battery or full; needs `device`) and `first` (before every other waiting job, its device takes nothing else meanwhile). It replaces what was decided before; `{}` leaves the job to the hub, also one submitted for a device | `Job` with its `placement` and `by`, the device it came from. `409 conflict` unless the job waits, `409 not_possible` with a `reason` when it cannot run there; an estimate's `can_force` says where force would start it |
 | PUT | `/v1/devices/{name}/appearance` | client, observer, operator | `{"color": "teal"}` | `Device`; `color` is one of `blue`, `purple`, `teal`, `green`, `orange`, `pink`, `indigo`, `yellow`. New devices that run jobs get the first color no device has, then the least used |
 | PUT | `/v1/secrets/{project}/{name}` | client | raw value | `204` |
 | PUT | `/v1/toolboxes/{name}/{version}/{arch}` | client | `{"blob": sha256}` | `ToolboxRef` |
@@ -136,7 +161,7 @@ on devices, `waiting_reason` next to `waiting` on jobs, and `reason_code` and `b
 | POST | `/v1/agent/lease` | none | `Lease` or `204` after up to 25 s |
 | POST | `/v1/jobs/{id}/start` | `{"lease_gen": n}` | `204` |
 | POST | `/v1/jobs/{id}/logs?seq=&lease_gen=` | raw chunk | `204` (idempotent per `seq`) |
-| POST | `/v1/jobs/{id}/finish` | `FinishReport` | `204`, `409 stale_lease` when the lease was taken away |
+| POST | `/v1/jobs/{id}/finish` | `FinishReport`; `no_toolbox` says that the job never started because the device cannot get its toolbox, then the hub gives it to another one | `204`, `409 stale_lease` when the lease was taken away |
 | POST | `/v1/surface/probes/{id}` | `ProbeResult` | `204`; the answer to a `probe` from the heartbeat response, `404` when nobody waits for it |
 
 An agent may only act on jobs leased to it. Every lease carries a generation; a requeued job gets a new one, so a late result of an earlier attempt is rejected.
@@ -172,6 +197,8 @@ Desktop apps never hold certificates. The local `pcn-agent` serves a small API o
 | POST | `/v1/devices/{name}/pause` | `Device` (forwarded) |
 | POST | `/v1/devices/{name}/wake` | `Device` (forwarded) |
 | PUT | `/v1/devices/{name}/wake` | `Device` (forwarded) |
+| PUT, DELETE | `/v1/devices/{name}/extension` | `Device` (forwarded) |
+| PUT | `/v1/jobs/{id}/placement` | `Job` (forwarded) |
 | PUT | `/v1/devices/{name}/appearance` | `Device` (forwarded) |
 | POST | `/v1/jobs/{id}/cancel` | `Job` (forwarded) |
 | POST, GET, DELETE | `/v1/invitations…` | as on the hub (forwarded); the device needs `admin` |

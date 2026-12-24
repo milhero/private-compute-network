@@ -326,6 +326,20 @@ func (c *Client) Pause(ctx context.Context, device string, mode api.PauseMode) (
 	return d, c.call(ctx, http.MethodPost, "/v1/devices/"+url.PathEscape(device)+"/pause", api.PauseRequest{Mode: mode}, &d)
 }
 
+// Extend lets a device compute until a time whatever pauses it meanwhile; a zero time ends that.
+func (c *Client) Extend(ctx context.Context, device string, until time.Time) (d api.Device, err error) {
+	path := "/v1/devices/" + url.PathEscape(device) + "/extension"
+	if until.IsZero() {
+		return d, c.call(ctx, http.MethodDelete, path, nil, &d)
+	}
+	return d, c.call(ctx, http.MethodPut, path, api.ExtensionRequest{Until: until}, &d)
+}
+
+// Place decides where and when a queued job runs; a zero placement leaves it to the hub again.
+func (c *Client) Place(ctx context.Context, id string, p api.Placement) (j api.Job, err error) {
+	return j, c.call(ctx, http.MethodPut, "/v1/jobs/"+url.PathEscape(id)+"/placement", p, &j)
+}
+
 // Wake sends Wake-on-LAN to a device through the hub.
 func (c *Client) Wake(ctx context.Context, device string) (d api.Device, err error) {
 	return d, c.call(ctx, http.MethodPost, "/v1/devices/"+url.PathEscape(device)+"/wake", nil, &d)

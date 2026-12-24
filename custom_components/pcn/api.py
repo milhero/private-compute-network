@@ -11,6 +11,7 @@ import hmac
 import ssl
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -193,6 +194,12 @@ class PcnClient:
         if mode not in (PAUSE_OFF, PAUSE_NOW, PAUSE_AFTER_JOB):
             raise ValueError(f"invalid pause mode {mode!r}")
         return await self._device("POST", name, "pause", {"mode": mode})
+
+    async def extend(self, name: str, until: datetime | None) -> Device:
+        """Let a device compute until then whatever pauses it meanwhile; None ends that."""
+        if until is None:
+            return await self._device("DELETE", name, "extension", None)
+        return await self._device("PUT", name, "extension", {"until": until.isoformat()})
 
     async def wake(self, name: str) -> Device:
         return await self._device("POST", name, "wake", None)

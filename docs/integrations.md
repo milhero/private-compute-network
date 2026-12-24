@@ -127,11 +127,15 @@ a script wakes at any hour unless it is given `--no-wake`.
 
 ### The tools
 
-`pcn_devices`, `pcn_estimate`, `pcn_run`, `pcn_jobs`, `pcn_job`, `pcn_logs`, `pcn_cancel`.
+`pcn_devices`, `pcn_estimate`, `pcn_run`, `pcn_jobs`, `pcn_job`, `pcn_logs`, `pcn_cancel`, `pcn_extend`, `pcn_assign`.
 
 `pcn_run` takes `failed` to repeat only the parts of a split job that did not succeed, and `fresh` to run a
 job although `.pcn.yml` lets it reuse an earlier result. Tools that only read are marked as such;
 `pcn_cancel` is marked destructive.
+
+With `pcn_extend` an agent records what you say in the chat, for example "you may compute until 2 tonight". The
+hub keeps it, so every other session knows it too and `pcn_devices` shows it ([power.md](power.md#an-exception-for-once)).
+`pcn_assign` gives a waiting job to the device you name. The instructions tell the agent to use neither on its own.
 
 The tools come with instructions that say when to use pcn, what the exit codes mean, and what a minimal
 `.pcn.yml` looks like, so the agent can offer one in a project that has none.

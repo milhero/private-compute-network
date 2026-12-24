@@ -2,9 +2,8 @@ import Charts
 import PCNKit
 import SwiftUI
 
-/// Compute time per bucket, one stacked segment per device in its colour. Under the pointer a
-/// bar tells its time per device.
-struct StackedBars: View {
+/// Compute time per hour, day, week or month. Under the pointer a bar tells which devices computed.
+struct ComputeBars: View {
     let chart: ComputeChart
     let unit: BarUnit
     @Environment(\.texts) private var texts
@@ -17,7 +16,7 @@ struct StackedBars: View {
         if chart.bars.isEmpty || chart.max <= 0 {
             VStack(spacing: 0) {
                 Spacer()
-                Line(texts[.kpiNoJobs], size: 12.5, color: Palette.tertiaryText)
+                Line(texts[.kpiNoJobs], color: Palette.secondaryText)
                 Spacer()
                 Hairline()
             }
@@ -30,13 +29,11 @@ struct StackedBars: View {
     private var bars: some View {
         Chart {
             ForEach(Array(chart.bars.enumerated()), id: \.offset) { index, bar in
-                ForEach(bar.segments, id: \.device) { segment in
-                    BarMark(x: .value("Bucket", String(index)), y: .value("Time", segment.time),
-                            width: .fixed(chart.bars.count > 24 ? 9 : 22))
-                        .foregroundStyle(Palette.device(segment.color, device: segment.device))
-                        .cornerRadius(2)
-                }
-                if hovered == index, !bar.segments.isEmpty {
+                BarMark(x: .value("Bucket", String(index)), y: .value("Time", bar.total),
+                        width: .fixed(chart.bars.count > 24 ? 9 : 22))
+                    .foregroundStyle(Palette.accent)
+                    .cornerRadius(3)
+                if hovered == index, !bar.devices.isEmpty {
                     RuleMark(x: .value("Bucket", String(index)))
                         .foregroundStyle(.clear)
                         .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
@@ -53,9 +50,8 @@ struct StackedBars: View {
             AxisMarks(values: chart.bars.indices.map(String.init)) { value in
                 if let index = value.as(String.self).flatMap(Int.init), showsLabel(index) {
                     AxisValueLabel(centered: true) {
-                        Text(texts.barLabel(chart.bars[index].start, unit: unit))
-                            .scaled(11.5)
-                            .foregroundStyle(chart.bars[index].isCurrent ? Palette.text : Palette.tertiaryText)
+                        AxisText(texts.barLabel(chart.bars[index].start, unit: unit), scale: scale,
+                                 color: chart.bars[index].isCurrent ? Palette.text : Palette.secondaryText)
                     }
                 }
             }
@@ -69,8 +65,7 @@ struct StackedBars: View {
                     }
                 }
         }
-        // As tall as its card: the card beside it sets the height of the row.
-        .frame(minHeight: Self.height + 20 * scale, idealHeight: Self.height + 20 * scale, maxHeight: .infinity)
+        .frame(height: Self.height + 20 * scale)
     }
 
     /// Many bars leave no room to label each: the 1st and every 5th day; a day every third hour.
@@ -87,23 +82,35 @@ struct StackedBars: View {
 
     private func tip(_ bar: ChartBar) -> String {
         texts.barSpan(bar.start, unit: unit) + ": "
-            + bar.segments.map { $0.device + " " + texts.length($0.time) }.joined(separator: Texts.separator)
+            + bar.devices.map { $0.device + " " + texts.length($0.time) }.joined(separator: Texts.separator)
+    }
+}
+
+/// A word or time at an axis. A chart measures its labels without the environment around it, so
+/// the text size comes along; else a larger text would be cut off.
+struct AxisText: View {
+    let text: String
+    let scale: CGFloat
+    let color: Color
+
+    init(_ text: String, scale: CGFloat, color: Color = Palette.secondaryText) {
+        self.text = text
+        self.scale = scale
+        self.color = color
     }
 
-    /// The devices in the chart, as coloured dots with names.
-    static func legend(_ chart: ComputeChart) -> some View {
-        var seen = Set<String>()
-        let devices = chart.bars.flatMap(\.segments).filter { seen.insert($0.device).inserted }
-        return HStack(spacing: 14) {
-            ForEach(devices, id: \.device) { device in
-                HStack(spacing: 6) {
-                    Dot(color: Palette.device(device.color, device: device.device))
-                    Line(device.device, size: 12, color: Palette.secondaryText, mono: true)
-                        .frame(maxWidth: 140, alignment: .leading)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-        }
+    var body: some View {
+        Text(text).scaled(12).foregroundStyle(color).environment(\.fontScale, scale)
+    }
+
+    /// About how wide the text gets.
+    static func width(_ text: String, scale: CGFloat) -> CGFloat { (CGFloat(text.count) * 6.5 + 6) * scale }
+
+    /// Whether a time fits below an axis before its end. `room` is what it needs to the right of its tick.
+    static func fits(_ time: Date, from start: Date, to end: Date, width: CGFloat, room: CGFloat) -> Bool {
+        let span = end.timeIntervalSince(start)
+        guard span > 0, width > 0 else { return true }
+        return end.timeIntervalSince(time) / span * width >= room
     }
 }
 
@@ -113,7 +120,7 @@ struct Tip: View {
 
     var body: some View {
         Text(text)
-            .scaled(11.5)
+            .scaled(12)
             .foregroundStyle(Palette.text)
             .lineLimit(3)
             .padding(.horizontal, 8)
@@ -124,76 +131,31 @@ struct Tip: View {
     }
 }
 
-/// A device's load over the last hour; gaps where no heartbeat came stay empty.
-struct Sparkline: View {
-    let points: [Double?]
-    let color: Color
-    var width: CGFloat = 56
-    var height: CGFloat = 16
-
-    var body: some View {
-        Canvas { context, size in
-            context.stroke(Self.path(points, in: size), with: .color(color),
-                           style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-        }
-        .frame(width: width, height: height)
-        .accessibilityHidden(true)
-    }
-
-    static func path(_ points: [Double?], in size: CGSize) -> Path {
-        var path = Path()
-        guard points.count > 1 else { return path }
-        let step = size.width / CGFloat(points.count - 1)
-        var runStart: CGPoint?
-        var runLength = 0
-        func endRun() {
-            // A single reading has no line to draw; it shows as a short dash.
-            if runLength == 1, let start = runStart { path.addLine(to: CGPoint(x: start.x + 1.5, y: start.y)) }
-            runStart = nil
-            runLength = 0
-        }
-        for (index, value) in points.enumerated() {
-            guard let value else {
-                endRun()
-                continue
-            }
-            let point = CGPoint(x: CGFloat(index) * step, y: 1 + (size.height - 2) * (1 - min(max(value, 0), 100) / 100))
-            if runStart == nil {
-                path.move(to: point)
-                runStart = point
-            } else {
-                path.addLine(to: point)
-            }
-            runLength += 1
-        }
-        endRun()
-        return path
-    }
-}
-
-/// A day's jobs: one row per device, one bar per job, and a line for now. A click on a bar
-/// opens the job's log; under the pointer a bar tells the job and its times.
+/// A day's jobs: one row per device, one bar per job, jobs at the same time above each other, and a
+/// line for now. A click on a bar opens the job's log; under the pointer a bar tells the job and its times.
 struct TimelineChart: View {
     let model: TimelineModel
     var open: ((Job) -> Void)?
     @Environment(\.texts) private var texts
     @Environment(\.fontScale) private var scale
     @State private var hovered: TimelineBar?
+    @State private var width: CGFloat = 0
 
     private static let rowHeight: CGFloat = 28
-    private static let barHeight: CGFloat = 14
+    private static let laneGap: CGFloat = 2
 
     var body: some View {
         // The device names sit in their own column, row for row beside the plot, so a bar that
         // starts at the left edge never covers a name.
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(model.rows) { row in
                     Line(row.device, size: 12, color: Palette.secondaryText, mono: true)
                         .frame(height: Self.rowHeight * scale)
                 }
             }
-            .frame(width: Ui.nameColumn * scale, alignment: .leading)
+            .frame(maxWidth: 160 * scale, alignment: .leading)
+            .fixedSize(horizontal: true, vertical: false)
             chart
         }
     }
@@ -206,17 +168,21 @@ struct TimelineChart: View {
                     .foregroundStyle(Palette.line)
                     .lineStyle(StrokeStyle(lineWidth: 1))
                 ForEach(row.bars) { bar in
-                    let color = bar.job.state.isFailure ? Palette.failure : Palette.device(row.color, device: row.device)
+                    // What is over is gray, what runs or failed stands out.
+                    let color = Palette.color(for: Mark(bar.job.state))
+                    let radius: CGFloat = bar.lanes == 1 ? 3 : 2
                     BarMark(xStart: .value("Start", bar.start), xEnd: .value("End", visibleEnd(bar)),
-                            y: .value("Device", row.device), height: .fixed(Self.barHeight))
-                        .foregroundStyle(color)
-                        .cornerRadius(3)
+                            y: .value("Device", row.device), height: .fixed(Self.height(bar)))
+                        .foregroundStyle(color.opacity(bar.job.state == .cancelled ? 0.45 : 1))
+                        .cornerRadius(radius)
+                        .offset(y: Self.offset(bar))
                     if let expected = bar.expectedEnd, expected > visibleEnd(bar) {
                         // The rest of a running job's forecast: a faint fill.
                         BarMark(xStart: .value("Start", visibleEnd(bar)), xEnd: .value("End", expected),
-                                y: .value("Device", row.device), height: .fixed(Self.barHeight))
+                                y: .value("Device", row.device), height: .fixed(Self.height(bar)))
                             .foregroundStyle(color.opacity(0.3))
-                            .cornerRadius(3)
+                            .cornerRadius(radius)
+                            .offset(y: Self.offset(bar))
                     }
                 }
             }
@@ -238,15 +204,14 @@ struct TimelineChart: View {
         .chartXAxis {
             AxisMarks(values: model.ticks) { value in
                 AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Palette.line)
-                AxisValueLabel {
-                    if let date = value.as(Date.self) {
-                        Text(texts.timeOfDay(date)).scaled(11).foregroundStyle(Palette.tertiaryText)
-                    }
+                if let date = value.as(Date.self), fits(date) {
+                    AxisValueLabel { AxisText(texts.timeOfDay(date), scale: scale) }
                 }
             }
         }
         .chartYAxis(.hidden)
         .chartPlotStyle { $0.frame(height: CGFloat(model.rows.count) * Self.rowHeight * scale) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle().fill(.clear).contentShape(Rectangle())
@@ -264,6 +229,25 @@ struct TimelineChart: View {
         }
     }
 
+    /// The last tick of the day can be too close to the end for its time.
+    private func fits(_ tick: Date) -> Bool {
+        AxisText.fits(tick, from: model.start, to: model.end, width: width, room: AxisText.width(texts.timeOfDay(tick), scale: scale))
+    }
+
+    /// A job that ran alone has the full height; two or three share it.
+    private static func height(_ bar: TimelineBar) -> CGFloat {
+        switch bar.lanes {
+        case 1: 14
+        case 2: 7
+        default: 6
+        }
+    }
+
+    /// From the middle of the row to the middle of the bar's lane.
+    private static func offset(_ bar: TimelineBar) -> CGFloat {
+        (CGFloat(bar.lane) - CGFloat(bar.lanes - 1) / 2) * (height(bar) + laneGap)
+    }
+
     /// A very short job still gets a bar that can be seen and clicked.
     private func visibleEnd(_ bar: TimelineBar) -> Date {
         let shortest = (model.end.timeIntervalSince(model.start)) / 300
@@ -279,11 +263,14 @@ struct TimelineChart: View {
               let time = proxy.value(atX: x, as: Date.self) else { return nil }
         // A little slack on both sides, so a thin bar is easy to hit.
         let slack = model.end.timeIntervalSince(model.start) / 400
-        return row.bars.last { $0.start.addingTimeInterval(-slack) <= time && time <= visibleEnd($0).addingTimeInterval(slack) }
+        let near = row.bars.filter { $0.start.addingTimeInterval(-slack) <= time && time <= visibleEnd($0).addingTimeInterval(slack) }
+        // Of jobs above each other the one whose lane the pointer is closest to.
+        let middle = proxy.position(forY: device) ?? y
+        return near.min { abs(Self.offset($0) - (y - middle)) < abs(Self.offset($1) - (y - middle)) }
     }
 
     private func tip(_ bar: TimelineBar) -> String {
-        let end = bar.job.state.isActive ? texts.stateName(bar.job.state) : texts.timeOfDay(bar.end)
-        return Texts.jobName(bar.job) + "\n" + texts.timeOfDay(bar.start) + " – " + end + Texts.separator + texts.stateName(bar.job.state)
+        let end = bar.job.state.isActive ? "" : texts.timeOfDay(bar.end) + Texts.separator
+        return Texts.jobName(bar.job) + "\n" + texts.timeOfDay(bar.start) + " – " + end + texts.stateName(bar.job.state)
     }
 }

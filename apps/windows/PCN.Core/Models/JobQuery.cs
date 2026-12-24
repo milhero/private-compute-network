@@ -5,7 +5,8 @@ namespace PCN.Core.Models;
 /// <summary>Which jobs <c>GET /v1/jobs</c> returns: newest first, filtered, a page at a time.</summary>
 public sealed record JobQuery
 {
-    public JobState? State { get; init; }
+    /// <summary>Only jobs in one of these states; empty for all.</summary>
+    public IReadOnlyList<JobState> States { get; init; } = [];
     public string? Project { get; init; }
     public string? Device { get; init; }
     /// <summary>Jobs created at or after this time.</summary>
@@ -23,7 +24,8 @@ public sealed record JobQuery
         {
             if (!string.IsNullOrEmpty(value)) parts.Add(name + "=" + Uri.EscapeDataString(value));
         }
-        Add("state", State?.ToWire());
+        // Commas stay as they are: the hub splits the list at them.
+        if (States.Count > 0) parts.Add("state=" + string.Join(",", States.Select(s => s.ToWire())));
         Add("project", Project);
         Add("device", Device);
         Add("since", Utc(Since));

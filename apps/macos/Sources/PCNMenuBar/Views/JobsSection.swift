@@ -15,7 +15,7 @@ struct JobsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if running.isEmpty && queued.isEmpty {
                 SectionHeader(title: texts[.jobs])
-                Text(texts[.nothingRunning])
+                Text(texts[.nowNothingRuns])
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, Metrics.inset)
@@ -50,7 +50,6 @@ struct JobsSection: View {
 
 private struct RunningJobRow: View {
     @Environment(\.texts) private var texts
-    @Environment(\.accent) private var accent
     let job: Job
     let now: Date
 
@@ -66,10 +65,10 @@ private struct RunningJobRow: View {
 
     private var row: some View {
         HStack(spacing: 10) {
-            RowIcon(systemName: JobKind.symbol(job.spec.kind), tint: accent)
+            RowIcon(systemName: JobKind.symbol(job.spec.kind), tint: Palette.accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Texts.jobTitle(job))
-                    .font(.system(size: 13))
+                    .font(.system(size: 13, design: .monospaced))
                     .lineLimit(1)
                 Text(texts.runningJobLocation(job))
                     .font(.system(size: 11))
@@ -112,12 +111,21 @@ private struct QueuedJobRow: View {
             RowIcon(systemName: JobKind.symbol(job.spec.kind))
             VStack(alignment: .leading, spacing: 2) {
                 Text(Texts.jobTitle(job))
-                    .font(.system(size: 13))
+                    .font(.system(size: 13, design: .monospaced))
                     .lineLimit(1)
                 Text(texts.queuedJobDetail(job))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if let note = texts.placementNote(job) {
+                    HStack(spacing: 6) {
+                        StateMark(.special)
+                        Text(note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.attention)
+                            .lineLimit(1)
+                    }
+                }
             }
             Spacer(minLength: 8)
             if let created = job.created {
@@ -141,7 +149,7 @@ private struct OutlookLine: View {
         if let estimates = texts.jobEstimates(job) {
             Text(estimates)
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, Metrics.iconSize + 10)
@@ -158,7 +166,7 @@ private struct MoreRow: View {
         if hidden > 0 {
             Text(texts.moreRows(hidden))
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .padding(.leading, Metrics.inset + Metrics.iconSize + 10)
                 .padding(.vertical, 2)
         }

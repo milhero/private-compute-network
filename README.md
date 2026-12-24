@@ -15,7 +15,7 @@ to open.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-dark.png">
-  <img src="docs/images/ui-light.png" alt="The overview of pcn ui with running jobs, compute time by hour and the jobs of the day">
+  <img src="docs/images/ui-light.png" alt="The page Now of pcn ui: what each device computes and when it will be done, what waits and why, and the jobs of the day">
 </picture>
 
 ## Getting started

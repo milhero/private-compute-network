@@ -22,9 +22,9 @@ public class ClockChangeTests
     {
         var zone = Zone(zoneId);
         var now = DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
-        var day = PeriodRange.For(Period.Today, now, zone);
+        var (from, to) = Zones.Day(now, zone);
         // Before the fix this never returned: the ticks stood still in the repeated hour.
-        var build = Task.Run(() => Timeline.Build([], [Make.Device("pc")], day.From, day.To, now, zone), TestContext.Current.CancellationToken);
+        var build = Task.Run(() => Timeline.Build([], [Make.Device("pc")], from, to, now, zone), TestContext.Current.CancellationToken);
         var t = await build.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
         Assert.InRange(t.Ticks.Count, 3, 8);
         Assert.All(t.Ticks, tick => Assert.InRange(tick, t.Start, t.End));
@@ -40,15 +40,6 @@ public class ClockChangeTests
         var t = DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
         Assert.Equal(DateTimeOffset.Parse(floor, CultureInfo.InvariantCulture), Zones.FloorHour(t, PeriodTests.Berlin));
         Assert.Equal(DateTimeOffset.Parse(ceil, CultureInfo.InvariantCulture), Zones.CeilHour(t, PeriodTests.Berlin));
-    }
-
-    [Fact]
-    public void TheDayAfterTheClocksWentBackIsComparedByTheClock()
-    {
-        // Monday at noon; Sunday had 25 hours, so "up to the same time" is noon by the clock, not 12 hours in.
-        var r = PeriodRange.For(Period.Today, new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.FromHours(1)), PeriodTests.Berlin);
-        Assert.Equal(new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.FromHours(2)), r.PreviousFrom);
-        Assert.Equal(new DateTimeOffset(2026, 10, 25, 12, 0, 0, TimeSpan.FromHours(1)), r.PreviousTo);
     }
 }
 
@@ -237,7 +228,7 @@ public class DocumentedReasonTests
             var reason = new Reason(code, new Dictionary<string, string>
             {
                 ["name"] = "train.py", ["percent"] = "93", ["free"] = "1.5 GiB", ["need"] = "4.0 GiB", ["runtime"] = "docker",
-                ["runs"] = "5", ["kind"] = "tests", ["text"] = "odd",
+                ["runs"] = "5", ["kind"] = "tests", ["text"] = "odd", ["device"] = "mac", ["instead"] = "vps", ["toolbox"] = "video",
             });
             var text = texts.Reason(reason, "FALLBACK");
             Assert.False(text == "FALLBACK" || text.Contains('{') || text.StartsWith("Code_", StringComparison.Ordinal), $"{language} {code}: {text}");

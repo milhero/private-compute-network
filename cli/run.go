@@ -38,7 +38,7 @@ var errNotStarted = errors.New("job not started")
 // couldTake is a quick look at whether a device can take a job soon; the hub decides for real. A
 // device that is off counts when the hub may wake it; why it took no work before that is past.
 func couldTake(d api.Device, spec api.JobSpec) bool {
-	asleep := !d.Online && d.Wake.AutoAt(time.Now()) && !spec.NoWake
+	asleep := !d.Online && d.MayWake(spec, time.Now())
 	switch {
 	case !slices.Contains(d.Roles, api.RoleAgent), d.Paused != api.PauseOff:
 		return false
@@ -89,6 +89,8 @@ type runOptions struct {
 	QueueTimeout time.Duration
 	// NoWake keeps the hub from waking a device for the job.
 	NoWake bool
+	// WakeExtended makes an exception for devices that may compute for longer, see api.JobSpec.
+	WakeExtended bool
 	// Shards overrides the number of parts from the project file; Shard runs only that part.
 	Shards, Shard int
 	// Failed runs only the parts whose last run did not succeed.
@@ -168,7 +170,7 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	if spec.TimeZone == "" {
 		spec.TimeZone = localTimeZone()
 	}
-	spec.NoWake = o.NoWake
+	spec.NoWake, spec.WakeExtended = o.NoWake, o.WakeExtended
 	specs, err := partSpecs(spec, o.Shards, o.Shard)
 	if err != nil {
 		return nil, err

@@ -27,10 +27,13 @@ var routes = []string{
 	"GET /v1/stats",
 	"GET /v1/load",
 	"POST /v1/devices/{name}/pause",
+	"PUT /v1/devices/{name}/extension",
+	"DELETE /v1/devices/{name}/extension",
 	"POST /v1/devices/{name}/wake",
 	"PUT /v1/devices/{name}/wake",
 	"PUT /v1/devices/{name}/appearance",
 	"POST /v1/jobs/{id}/cancel",
+	"PUT /v1/jobs/{id}/placement",
 	"POST /v1/invitations",
 	"GET /v1/invitations",
 	"GET /v1/invitations/{id}",
@@ -48,9 +51,13 @@ func Add(mux *http.ServeMux, hub *client.Client) {
 
 // Error answers the way the hub does.
 func Error(w http.ResponseWriter, status int, code, msg string) {
+	answer(w, status, api.APIError{Code: code, Message: msg})
+}
+
+func answer(w http.ResponseWriter, status int, e api.APIError) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(api.APIError{Code: code, Message: msg})
+	json.NewEncoder(w).Encode(e)
 }
 
 // FromHere reports whether a request names this machine as its host. A web page that points its own
@@ -92,7 +99,7 @@ func forward(hub *client.Client, w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var he *client.Error
 		if errors.As(err, &he) {
-			Error(w, he.Status, he.Code, he.Message)
+			answer(w, he.Status, he.APIError)
 			return
 		}
 		Error(w, http.StatusBadGateway, api.ErrCodeHubUnreachable, "hub unreachable")

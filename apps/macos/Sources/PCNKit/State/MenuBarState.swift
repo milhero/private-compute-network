@@ -30,20 +30,20 @@ public enum MenuBarState: Sendable, Equatable, CaseIterable {
 }
 
 extension MenuBarState {
-    /// The template image in the menu bar (Resources/MenuBar): hollow when ready, filled while
-    /// computing, faded while paused or not taking jobs, with "!" when the hub or the agent
-    /// cannot be reached.
+    /// The template image in the menu bar (Resources/MenuBar): the ring of the logo, with the hub and
+    /// the computer filled while computing, with two bars while paused or not taking jobs, and with an
+    /// exclamation mark when the hub or the agent cannot be reached.
     public var iconName: String {
         switch self {
         case .idle: "idle"
         case .computing: "computing"
-        case .paused, .blocked: "dimmed"
+        case .paused, .blocked: "paused"
         case .hubUnreachable, .agentNotRunning: "problem"
         }
     }
 }
 
-/// What a device in the list is doing, which decides the colour of its dot.
+/// What a device in the list is doing, which decides its mark.
 public enum DeviceActivity: Sendable, Equatable {
     case idle
     case computing

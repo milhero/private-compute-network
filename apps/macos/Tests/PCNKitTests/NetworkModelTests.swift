@@ -11,6 +11,7 @@ actor FakeBackend: Backend {
     var wakeResult: Result<Void, BackendError> = .success(())
     private(set) var listRequests = 0
     private(set) var cancelled: [String] = []
+    private(set) var controls: [String] = []
     var cancelResult: Result<Void, BackendError> = .success(())
 
     func set(status: Result<LocalStatus, BackendError>) { statusResult = status }
@@ -25,6 +26,9 @@ actor FakeBackend: Backend {
     func setPause(device: String, mode: PauseMode) async throws -> Device? { try pauseResult.get() }
     func wake(device: String) async throws { try wakeResult.get() }
     func set(cancel: Result<Void, BackendError>) { cancelResult = cancel }
+    func place(job: String, _ placement: Placement) async throws { controls.append("place \(job) \(placement.device ?? "-")") }
+    func extend(device: String, until: Date) async throws { controls.append("extend \(device)") }
+    func endExtension(device: String) async throws { controls.append("end \(device)") }
     func cancel(job: String) async throws {
         try cancelResult.get()
         cancelled.append(job)
@@ -159,6 +163,34 @@ struct NetworkModelTests {
         #expect(model.jobs.first?.estimates.isEmpty == true)
     }
 
+    @Test func jobEventsKeepTheExpectedEndOfTheSameRun() async {
+        let model = model()
+        await backend.set(status: .success(status()))
+        var listed = Job(id: "a", state: .running, device: "pc", started: launch, estimates: [DeviceEstimate(device: "pc", eligible: true)])
+        listed.ends = launch + 600
+        listed.endsLate = launch + 900
+        listed.needs = Job.Needs(cpus: 1.5, asksCPUs: 4)
+        await backend.set(jobs: .success([listed]))
+        await model.refresh()
+        model.apply(Event(kind: .jobUpdated, at: launch, job: Job(id: "a", state: .running, device: "pc", started: launch)))
+        #expect(model.jobs.first?.ends == launch + 600 && model.jobs.first?.endsLate == launch + 900)
+        // Another try starts anew; what the job needs stays the same.
+        model.apply(Event(kind: .jobUpdated, at: launch, job: Job(id: "a", state: .running, device: "pc", started: launch + 60)))
+        #expect(model.jobs.first?.ends == nil && model.jobs.first?.endsLate == nil)
+        #expect(model.jobs.first?.needs == listed.needs)
+    }
+
+    @Test func aWaitingJobKeepsTheDeviceItWaitsFor() async {
+        let model = model()
+        await backend.set(status: .success(status()))
+        var listed = Job(id: "a", state: .queued, waiting: "busy", estimates: [DeviceEstimate(device: "pc", eligible: true)])
+        listed.waitingDevice = "pc"
+        await backend.set(jobs: .success([listed]))
+        await model.refresh()
+        model.apply(Event(kind: .jobUpdated, at: launch, job: Job(id: "a", state: .queued)))
+        #expect(model.jobs.first?.waitingDevice == "pc")
+    }
+
     @Test func queueIsOrderedOldestFirst() async {
         await backend.set(status: .success(status()))
         await backend.set(jobs: .success([
@@ -168,6 +200,28 @@ struct NetworkModelTests {
         let model = model()
         await model.refresh()
         #expect(model.queuedJobs.map(\.id) == ["old", "new"])
+    }
+
+    @Test func aJobPutFirstLeadsTheQueue() async {
+        await backend.set(status: .success(status()))
+        await backend.set(jobs: .success([
+            Job(id: "old", state: .queued, created: launch + 10),
+            Job(id: "new", state: .queued, created: launch + 20, placement: Placement(first: true)),
+        ]))
+        let model = model()
+        await model.refresh()
+        #expect(model.queuedJobs.map(\.id) == ["new", "old"])
+    }
+
+    @Test func placingAndExtendingReloadTheLists() async throws {
+        await backend.set(status: .success(status()))
+        let model = model()
+        await model.refresh()
+        try await model.place(job: "j-1", Placement(device: "vps"))
+        try await model.extend(device: "vps", until: launch + 3600)
+        try await model.extend(device: "vps", until: nil)
+        #expect(await backend.controls == ["place j-1 vps", "extend vps", "end vps"])
+        #expect(await backend.listRequests == 4)
     }
 
     @Test func thisMacIsListedFirst() async {

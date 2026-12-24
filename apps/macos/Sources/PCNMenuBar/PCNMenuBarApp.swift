@@ -39,32 +39,30 @@ struct PCNMenuBarApp: App {
         Task.detached(priority: .utility) { await reporter.run() }
 
         MainWindowController.shared.content = {
-            AnyView(Self.environment(MainWindow(), model: model, notifier: notifier, loginItem: loginItem, settings: settings)
-                .environment(data)
+            AnyView(Self.environment(MainWindow(), model: model, data: data, notifier: notifier, loginItem: loginItem, settings: settings)
                 .environment(device))
         }
 
         if AppLaunch.showsPreviewWindow {
             DispatchQueue.main.async {
-                PreviewPanel.show(Self.environment(MenuContentView(isMock: AppLaunch.isMock),
-                                                   model: model, notifier: notifier, loginItem: loginItem, settings: settings))
+                PreviewPanel.show(Self.environment(MenuContentView(isMock: AppLaunch.isMock), model: model, data: data,
+                                                   notifier: notifier, loginItem: loginItem, settings: settings))
             }
         }
     }
 
     var body: some Scene {
         MenuBarExtra(isInserted: menuBarIcon) {
-            Self.environment(MenuContentView(isMock: AppLaunch.isMock),
-                             model: model, notifier: notifier, loginItem: loginItem, settings: settings)
+            Self.environment(MenuContentView(isMock: AppLaunch.isMock), model: model, data: data,
+                             notifier: notifier, loginItem: loginItem, settings: settings)
         } label: {
             MenuBarIcon(state: model.menuBarState,
-                        label: settings.texts.format(.toolTip, settings.texts.headerTitle(connection: model.connection, state: model.menuBarState)))
+                        label: settings.texts.format(.toolTip, settings.texts.headerTitle(model.state)))
         }
         .menuBarExtraStyle(.window)
 
         Settings {
-            Self.environment(SettingsView(), model: model, notifier: notifier, loginItem: loginItem, settings: settings)
-                .environment(data)
+            Self.environment(SettingsView(), model: model, data: data, notifier: notifier, loginItem: loginItem, settings: settings)
                 .environment(device)
         }
     }
@@ -75,10 +73,12 @@ struct PCNMenuBarApp: App {
         Binding(get: { settings.settings.showInMenuBar }, set: { settings.setIcon(.menuBar, on: $0) })
     }
 
-    private static func environment(_ view: some View, model: NetworkModel, notifier: JobNotifier,
+    private static func environment(_ view: some View, model: NetworkModel, data: PageData, notifier: JobNotifier,
                                     loginItem: LoginItem, settings: SettingsStore) -> some View {
         view
             .environment(model)
+            .environment(data)
+            .environment(WindowState.shared)
             .environment(notifier)
             .environment(loginItem)
             .environment(settings)
@@ -86,18 +86,15 @@ struct PCNMenuBarApp: App {
     }
 }
 
-/// Hands the texts of the chosen language and the chosen accent to every view, and new ones
-/// when the settings change.
+/// Hands the texts of the chosen language to every view, and new ones when the settings change.
+/// Controls of the system take the design's accent.
 private struct LookFromSettings: ViewModifier {
     let settings: SettingsStore
 
     func body(content: Content) -> some View {
-        let accent = Palette.accent(settings.settings.accent)
         content
             .environment(\.texts, settings.texts)
-            .environment(\.accent, accent)
-            .environment(\.onAccent, Palette.onAccent(settings.settings.accent))
-            .tint(accent)
+            .tint(Palette.accent)
     }
 }
 
@@ -109,6 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppVisibility.apply(settings)
         AppVisibility.applyTheme(settings.theme)
         Services.restartAfterUpdate()
+        if let file = AppLaunch.picture {
+            if !AppLaunch.showsPreviewWindow { MainWindowController.shared.show() }
+            Task { await WindowPicture.take(to: file) }
+            return
+        }
         // Without a menu bar icon the window is the only way in, so it opens at launch.
         if !settings.showInMenuBar { MainWindowController.shared.show() }
     }

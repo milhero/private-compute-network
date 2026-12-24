@@ -5,12 +5,13 @@ namespace PCN.Core.Display;
 
 /// <summary>What the "Details" of a job card show: what it uses, and what other devices would have taken.</summary>
 /// <param name="Usage">"2.8 of 4 cores · 3.1 GB of 8 GB"; null unless the job runs and its agent says so.</param>
+/// <param name="Needs">The same for what earlier runs needed of what the job asks for; null while nobody knows.</param>
 /// <param name="Comparison">One line per device, the job's own first; empty when the hub sent none.</param>
-public sealed record JobDetails(string? Usage, IReadOnlyList<ComparisonLine> Comparison);
+public sealed record JobDetails(string? Usage, string? Needs, IReadOnlyList<ComparisonLine> Comparison);
 
 /// <summary>One device in the comparison.</summary>
 /// <param name="Time">"took 10 min", "expected 12 min", "about 15 min" or "no history".</param>
-/// <param name="Note">Why the device was left out or not picked, e.g. "Offline"; null for nothing to say.</param>
+/// <param name="Note">What is usual on the job's own device; else why it was left out or not picked, e.g. "Offline"; null for nothing to say.</param>
 public sealed record ComparisonLine(string Device, bool Own, string Time, string? Note);
 
 public sealed partial class Texts
@@ -20,10 +21,11 @@ public sealed partial class Texts
     {
         var usage = job.State.IsActive() && device is not null && device.Load.Jobs.TryGetValue(job.Id, out var used) ? UsageText(used) : null;
         // The order the hub weighed them in, best first; the job's own device leads.
-        var lines = job.Comparison.Where(e => e.Device == job.Device).Select(_ => OwnLine(job))
+        var lines = job.Comparison.Where(e => e.Device == job.Device).Select(e => OwnLine(job, e))
             .Concat(job.Comparison.Where(e => e.Device != job.Device).Select(OtherLine))
             .ToList();
-        return usage is null && lines.Count == 0 ? null : new JobDetails(usage, lines);
+        var needs = NeedsText(job.Needs);
+        return usage is null && needs is null && lines.Count == 0 ? null : new JobDetails(usage, needs, lines);
     }
 
     private string UsageText(JobUsage used)
@@ -34,12 +36,12 @@ public sealed partial class Texts
             + (used.MemoryLimit > 0 ? Format(K.OfMemory, Bytes(used.Memory), Bytes(used.MemoryLimit)) : Bytes(used.Memory));
     }
 
-    private ComparisonLine OwnLine(Job job)
+    private ComparisonLine OwnLine(Job job, DeviceEstimate assigned)
     {
         var time = job.State.IsTerminal() && (job.RunTime ?? (job.Finished is { } end ? job.Elapsed(end) : null)) is { } took ? Format(K.DetailsTook, Length(took))
             : job.Forecast is { } forecast && forecast > TimeSpan.Zero ? Format(K.DetailsExpected, Length(forecast))
             : this[K.DetailsNoHistory];
-        return new ComparisonLine(job.Device ?? "", true, time, null);
+        return new ComparisonLine(job.Device ?? "", true, time, RunNote(assigned));
     }
 
     private ComparisonLine OtherLine(DeviceEstimate e)

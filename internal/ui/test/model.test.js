@@ -1,82 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {colorOf, curves, jobGroups, joined, median, overview, periodRange, projects, rangeStart, show, sidebar, sixDigits, startOfDay, statistics, tidyLog, timeline} from '../web/model.js';
-import {readDevice, readJob, readMeasured} from '../web/read.js';
+import {curves, joined, markOf, markOfJob, median, pageNumbers, projects, rangeStart, show, sidebar, sixDigits, startOfDay, statesOf, statistics, tidyLog, timeline} from '../web/model.js';
+import {readMeasured} from '../web/read.js';
+import {at, device, job, now} from './make.js';
 
 // Run with TZ=Europe/Berlin, where the clocks change on 28 March and 31 October 2027.
-const at = text => Date.parse(text), hour = 3_600_000;
-const now = at('2026-12-23T19:24:00+01:00');
-let made = 0;
-
-function job(state, device, {name = 'test', project = 'shop', started, finished, created, run, forecast} = {}) {
-  const iso = minutes => minutes === undefined ? undefined : new Date(now + minutes * 60_000).toISOString();
-  return readJob({
-    id: 'j-' + ++made, state, device, spec: {name, project}, created: iso(created ?? started ?? -1), started: iso(started), finished: iso(finished),
-    forecast: forecast && forecast + 'm', timings: run && {run: run + 'm'},
-  });
-}
-const device = (name, more = {}) => readDevice({name, roles: ['agent'], online: true, last_seen: '2026-12-23T18:20:00Z', ...more});
-
-test('today is compared with yesterday up to the same time', () => {
-  const r = periodRange('today', now);
-  assert.deepEqual([r.from, r.to, r.bucket], [at('2026-12-23T00:00+01:00'), at('2026-12-24T00:00+01:00'), 'hour']);
-  assert.deepEqual([r.previousFrom, r.previousTo], [at('2026-12-22T00:00+01:00'), at('2026-12-22T19:24+01:00')]);
-});
-
-test('weeks start on Monday, also seen from a Sunday', () => {
-  for (const day of ['2026-12-21', '2026-12-23', '2026-12-27']) {
-    const r = periodRange('week', at(day + 'T12:00+01:00'));
-    assert.deepEqual([r.from, r.to], [at('2026-12-21T00:00+01:00'), at('2026-12-28T00:00+01:00')], day);
-  }
-});
-
-test('a month is compared no further than its start', () => {
-  const r = periodRange('month', at('2027-03-31T12:00+02:00'));
-  assert.equal(r.from, at('2027-03-01T00:00+01:00'));
-  assert.deepEqual([r.previousFrom, r.previousTo], [at('2027-02-01T00:00+01:00'), r.from]);
-});
+const hour = 3_600_000;
 
 test('days keep their length when the clocks change', () => {
   assert.equal(startOfDay(at('2027-03-28T12:00+02:00'), 1) - startOfDay(at('2027-03-28T12:00+02:00')), 23 * hour);
   assert.equal(startOfDay(at('2027-10-31T12:00+01:00'), 1) - startOfDay(at('2027-10-31T12:00+01:00')), 25 * hour);
 });
 
-test('the overview', () => {
-  const stats = totals => ({bucket: 'hour', to: at('2026-12-24T00:00+01:00'), totals, saved: -5, buckets: [
-    {start: now - hour, rows: [{key: 'pc', compute: 60}, {key: 'mac', compute: 0}]}, {start: now - 1000, rows: []}]});
-  const m = overview({
-    current: stats([{key: 'mac', jobs: 1, succeeded: 1, failed: 0, compute: 10}, {key: 'pc', jobs: 4, succeeded: 2, failed: 1, compute: 60}]),
-    previous: stats([{key: 'pc', jobs: 7, succeeded: 7, failed: 0, compute: 1}]), now,
-    jobs: [job('running', 'pc', {started: -3, forecast: 2}), job('running', 'mac', {started: -5}), job('queued', null, {created: -1}), job('queued', null, {created: -9}), job('succeeded', 'pc', {started: -30, finished: -20})],
-  });
-  assert.deepEqual([m.count, m.delta, m.counted, m.compute, m.saved, m.waiting], [5, -2, 4, 70, 0, 2]);
-  assert.deepEqual(m.computeBy.map(d => d.device), ['pc', 'mac']);
-  assert.deepEqual(m.running.map(r => [r.job.device, r.share, r.over]), [['mac', null, false], ['pc', 1, true]]);
-  assert.ok(m.next[0].created < m.next[1].created);
-  assert.deepEqual(m.chart.bars.map(b => [b.segments.length, b.total, b.now]), [[1, 60, false], [0, 0, true]]);
-  assert.equal(m.recent.length, 1);
-});
-
-test('an overview of nothing', () => {
-  const m = overview({current: undefined, previous: undefined, jobs: [], now});
-  assert.deepEqual([m.count, m.delta, m.chart.max, m.running, m.recent], [0, 0, 0, [], []]);
-});
-
-test('this device comes first, those away last', () => {
-  const devices = [device('new', {online: false, last_seen: null}), device('away', {online: false}), device('B'), device('a', {paused: 'after_job'}), device('mine', {blocked: 'gaming'}), device('shell', {roles: ['client']})];
-  const rows = sidebar({devices, self: 'mine', load: {a: [{at: now - 90_000, cpu: 140}, {at: now - 2 * hour, cpu: 5}], new: [{at: now - 90_000, cpu: 1}]}, now});
-  assert.deepEqual(rows.map(r => [r.device.name, r.show]), [['mine', 'blocked'], ['a', 'paused'], ['B', 'ready'], ['away', 'offline'], ['new', 'new']]);
-  assert.deepEqual(rows[1].curve.filter(v => v !== null), [100]);
-  assert.equal(rows[1].curve[58], 100);
-  assert.deepEqual([rows[3].load, rows[4].curve.every(v => v === null)], [null, true]);
+test('this device comes first, those never seen last, and the others keep their place', () => {
+  const devices = [
+    device('new', {online: false, last_seen: null}), device('away', {online: false, load: {cpu_percent: 9}}), device('B', {load: {cpu_percent: 20, sensors: {gpu_percent: 90}}}),
+    device('c', {paused: 'after-job', load: {cpu_percent: 30, sensors: {gpu_percent: 10}}}), device('mine', {blocked: 'gaming'}), device('shell', {roles: ['client']}),
+  ];
+  const rows = sidebar({devices, self: 'mine'});
+  assert.deepEqual(rows.map(r => [r.device.name, r.show, r.self, r.load]),
+    [['mine', 'blocked', true, 0], ['away', 'offline', false, null], ['B', 'ready', false, 90], ['c', 'paused', false, 30], ['new', 'new', false, null]]);
   assert.equal(show(device('x', {running: ['j-1'], paused: 'now'})), 'computing');
 });
 
-test('colors', () => {
-  const devices = [device('pc', {color: 'pink'}), device('mac', {color: 'plaid'})];
-  assert.equal(colorOf(devices, 'pc'), 'pink');
-  assert.equal(colorOf(devices, 'mac'), colorOf([], 'mac'));
-  assert.ok(colorOf([], null));
+test('each state has a sign', () => {
+  assert.deepEqual(['computing', 'ready', 'paused', 'blocked', 'offline', 'new'].map(markOf), ['computing', 'waiting', 'paused', 'paused', 'away', 'away']);
+  assert.deepEqual(['assigned', 'running', 'queued', 'succeeded', 'failed', 'timed_out', 'lost', 'cancelled'].map(state => markOfJob(job(state, 'pc'))),
+    ['computing', 'computing', 'waiting', 'done', 'failed', 'failed', 'failed', 'away']);
 });
 
 test('the day spans at least six hours and ends on a full one', () => {
@@ -101,23 +51,39 @@ test('the hour that comes twice has two marks', () => {
   assert.deepEqual(m.ticks.map(t => new Date(t).getHours()), [0, 1, 2, 2, 3, 4, 5]);
 });
 
-test('jobs by device, those waiting last', () => {
-  const groups = jobGroups({jobs: [job('running', 'gone', {started: -1}), job('assigned', 'pc'), job('running', 'pc', {started: -2}), job('queued', null, {created: -2}), job('queued', null, {created: -5}), job('failed', 'pc')], devices: [device('mac'), device('pc')]});
-  assert.deepEqual(groups.map(g => [g.device, g.jobs.map(j => j.state)]), [['pc', ['running', 'assigned']], ['gone', ['running']], [null, ['queued', 'queued']]]);
-  assert.ok(groups[2].jobs[0].created < groups[2].jobs[1].created);
+test('jobs side by side share the row, each group on its own', () => {
+  const ran = (id, started, finished) => job('succeeded', 'pc', {id, started, finished});
+  const jobs = [ran('d', -10, -8), ran('c', -40, -20), ran('a', -60, -30), ran('b', -50, -40)];
+  const lanes = jobs => timeline({jobs, devices: [], from: startOfDay(now), to: startOfDay(now, 1), now}).rows[0].bars.map(b => [b.job.id, b.lane, b.lanes]);
+  assert.deepEqual(lanes(jobs), [['a', 0, 2], ['b', 1, 2], ['c', 1, 2], ['d', 0, 1]]);
+  // More than three at once share the last lane.
+  assert.deepEqual(lanes([1, 2, 3, 4, 5].map(i => ran('j' + i, -60 + i, -5))).map(([, lane, lanes]) => [lane, lanes]), [[0, 3], [1, 3], [2, 3], [2, 3], [2, 3]]);
+});
+
+test('a page keeps its number under the pointer', () => {
+  const said = (page, count) => pageNumbers(page, count).map(n => n ?? '…').join(' ');
+  assert.deepEqual([[1, 1], [7, 7], [1, 8], [4, 10], [5, 10], [6, 10], [7, 10], [10, 10]].map(([p, n]) => said(p, n)),
+    ['1', '1 2 3 4 5 6 7', '1 2 3 4 5 … 8', '1 2 3 4 5 … 10', '1 … 4 5 6 … 10', '1 … 5 6 7 … 10', '1 … 6 7 8 9 10', '1 … 6 7 8 9 10']);
+});
+
+test('the history holds only what is over', () => {
+  assert.deepEqual([statesOf('failed'), statesOf(null)], ['failed,timed_out,lost', 'succeeded,failed,timed_out,lost,cancelled']);
 });
 
 test('only runs of the same job are compared', () => {
   const ran = (device, name, run) => job('succeeded', device, {name, started: -100, finished: -90, run});
-  const [p, other] = projects([
+  const [p, other, none] = projects([
     ran('pc', 'test', 8), ran('pc', 'test', 12), ran('laptop', 'test', 20),
     ran('laptop', 'lint', 1), ran('laptop', 'lint', 1), ran('laptop', 'lint', 1), ran('laptop', 'lint', 1),
-    job('failed', 'pc', {started: -5, finished: -4}), job('cancelled', 'pc', {started: -3, finished: -2}), job('queued', null, {project: 'api', created: -99}),
+    job('failed', 'pc', {started: -5, finished: -4}), job('cancelled', 'pc', {started: -3, finished: -2}), job('queued', null, {project: 'waits', created: -1}),
+    job('cancelled', null, {project: 'api', created: -99, finished: -98}),
   ]);
   assert.deepEqual([p.project, p.compared, p.fastest, p.succeeded, p.failed], ['shop', 'test', 'pc', 7, 1]);
   assert.deepEqual(p.medians, [{device: 'pc', time: 600}, {device: 'laptop', time: 1200}]);
+  assert.deepEqual([p.count, p.typical, p.last], [9, 720, now - 2 * 60_000]);
   assert.deepEqual([p.runs.length, p.runs[0].state], [5, 'cancelled']);
-  assert.deepEqual([other.compared, other.medians, other.share, other.fastest], [null, [], null, null]);
+  assert.deepEqual([other.project, other.compared, other.medians, other.share, other.typical, other.fastest], ['api', null, [], null, null, null]);
+  assert.equal(none, undefined);
 });
 
 const row = (key, jobs, compute, failed = 0) => ({key, jobs, compute, failed, succeeded: jobs - failed});
@@ -126,7 +92,7 @@ function byDay(count, days) {
   const buckets = Array.from({length: count}, (_, i) => ({start: startOfDay(now, i + 1 - count), rows: days[count - 1 - i] ?? []}));
   return joined([{bucket: 'day', to: startOfDay(now, 1), buckets, totals: Object.values(days).flat(), saved: 0}]);
 }
-const counted = (range, stats, members = []) => statistics({range, devices: stats, projects: {totals: [], buckets: []}, members, now});
+const counted = (range, stats, members = []) => statistics({range, stats, members, now});
 
 test('ranges have today in them', () => {
   assert.deepEqual(['today', 'threeDays', 'week', 'all'].map(r => rangeStart(r, now)), [startOfDay(now), startOfDay(now, -2), startOfDay(now, -6), null]);

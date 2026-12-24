@@ -40,7 +40,7 @@ internal sealed class MainWindow : Window
     private Texts texts;
     private SidebarView sidebar = null!;
     private Grid pageHost = null!;
-    private PageKind page = PageKind.Overview;
+    private PageKind page = PageKind.Now;
     /// <summary>The device whose page is open or was open last.</summary>
     private string? device;
     private ViewContext context = null!;
@@ -80,7 +80,6 @@ internal sealed class MainWindow : Window
             e.Handled = true;
             data.Invalidate();
             screens[page].Reload();
-            LoadSidebar();
         };
         root.KeyboardAccelerators.Add(refresh);
         root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
@@ -142,7 +141,7 @@ internal sealed class MainWindow : Window
 
     // MARK: Building
 
-    /// <summary>Builds everything again with new words, a new mode, accent or font size.</summary>
+    /// <summary>Builds everything again with new words, a new mode or font size.</summary>
     public void Rebuild(Texts newTexts)
     {
         texts = newTexts;
@@ -168,8 +167,8 @@ internal sealed class MainWindow : Window
             _ => Tokens.FontScale.Normal,
         };
         builtLight = IsLight();
-        var palette = Palette.For(builtLight ? ElementTheme.Light : ElementTheme.Dark, current.Accent);
-        ApplyAccent(palette);
+        var palette = Palette.For(builtLight ? ElementTheme.Light : ElementTheme.Dark);
+        AccentResources.Put(root.Resources, palette);
         PaintCaptionButtons(palette);
 
         // Date pickers and other built-in controls speak the chosen language and formats too.
@@ -191,15 +190,12 @@ internal sealed class MainWindow : Window
         body.Children.Add(pageHost);
         root.Children.Add(body);
 
-        screens[PageKind.Overview] = new OverviewScreen(ctx);
-        screens[PageKind.Jobs] = new JobsScreen(ctx);
+        screens[PageKind.Now] = new NowScreen(ctx);
         screens[PageKind.History] = new HistoryScreen(ctx);
-        screens[PageKind.Projects] = new ProjectsScreen(ctx);
         screens[PageKind.Statistics] = new StatisticsScreen(ctx);
         screens[PageKind.Settings] = new SettingsScreen(ctx);
         if (device is not null) screens[PageKind.Device] = new DeviceScreen(ctx, device);
         Navigate(page);
-        if (IsShown) LoadSidebar();
     }
 
     private bool IsLight() => settings.Current.Theme switch
@@ -209,43 +205,13 @@ internal sealed class MainWindow : Window
         _ => root.IsLoaded ? root.ActualTheme == ElementTheme.Light : Application.Current.RequestedTheme == ApplicationTheme.Light,
     };
 
-    /// <summary>The Fluent controls (switches, sliders, progress) take the chosen accent instead of the Windows one.</summary>
-    private void ApplyAccent(Palette palette)
-    {
-        var r = root.Resources;
-        var accent = palette.AccentColor;
-        var hover = Palette.Mix(accent, palette.IsLight ? Colors.Black : Colors.White, 0.1);
-        var pressed = Palette.Mix(accent, palette.IsLight ? Colors.Black : Colors.White, 0.2);
-        r["SystemAccentColor"] = accent;
-        foreach (var key in new[] { "SystemAccentColorLight1", "SystemAccentColorLight2", "SystemAccentColorLight3", "SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3" })
-            r[key] = accent;
-        r["AccentFillColorDefaultBrush"] = new SolidColorBrush(accent);
-        r["AccentFillColorSecondaryBrush"] = new SolidColorBrush(hover);
-        r["AccentFillColorTertiaryBrush"] = new SolidColorBrush(pressed);
-        r["TextOnAccentFillColorPrimaryBrush"] = palette.OnAccent;
-        r["AccentTextFillColorPrimaryBrush"] = new SolidColorBrush(accent);
-        // The controls the app uses read these directly rather than the accent brushes above.
-        foreach (var key in new[] { "ToggleSwitchFillOn", "SliderTrackValueFill", "SliderThumbBackground", "ProgressBarForeground",
-                     "RadioButtonOuterEllipseCheckedFill", "CheckBoxCheckBackgroundFillChecked", "AccentButtonBackground" })
-            r[key] = new SolidColorBrush(accent);
-        foreach (var key in new[] { "ToggleSwitchFillOnPointerOver", "SliderTrackValueFillPointerOver", "SliderThumbBackgroundPointerOver",
-                     "RadioButtonOuterEllipseCheckedFillPointerOver", "CheckBoxCheckBackgroundFillCheckedPointerOver", "AccentButtonBackgroundPointerOver" })
-            r[key] = new SolidColorBrush(hover);
-        foreach (var key in new[] { "ToggleSwitchFillOnPressed", "SliderTrackValueFillPressed", "SliderThumbBackgroundPressed",
-                     "RadioButtonOuterEllipseCheckedFillPressed", "CheckBoxCheckBackgroundFillCheckedPressed", "AccentButtonBackgroundPressed" })
-            r[key] = new SolidColorBrush(pressed);
-        r["AccentButtonForeground"] = palette.OnAccent;
-        r["AccentButtonForegroundPointerOver"] = palette.OnAccent;
-        r["AccentButtonForegroundPressed"] = palette.OnAccent;
-    }
-
     private void PaintCaptionButtons(Palette palette)
     {
         var bar = AppWindow.TitleBar;
         bar.ButtonBackgroundColor = Colors.Transparent;
         bar.ButtonInactiveBackgroundColor = Colors.Transparent;
         bar.ButtonForegroundColor = palette.SecondaryText.Color;
-        bar.ButtonInactiveForegroundColor = palette.TertiaryText.Color;
+        bar.ButtonInactiveForegroundColor = palette.SecondaryText.Color;
         bar.ButtonHoverBackgroundColor = palette.Hover.Color;
         bar.ButtonHoverForegroundColor = palette.Text.Color;
         bar.ButtonPressedBackgroundColor = palette.Selection.Color;
@@ -266,13 +232,13 @@ internal sealed class MainWindow : Window
         if (IsShown) screen.Reload();
     }
 
-    /// <summary>A running or waiting job's log opens beside the jobs, a finished one's beside the history.</summary>
+    /// <summary>A running or waiting job's log opens beside the page "Now", a finished one's beside the history.</summary>
     public void ShowLog(Job job)
     {
         if (job.State.IsActive() || job.State == JobState.Queued)
         {
-            Navigate(PageKind.Jobs);
-            ((JobsScreen)screens[PageKind.Jobs]).ShowLog(job);
+            Navigate(PageKind.Now);
+            ((NowScreen)screens[PageKind.Now]).ShowLog(job);
             return;
         }
         Navigate(PageKind.History);
@@ -290,6 +256,14 @@ internal sealed class MainWindow : Window
         if (name != device || !screens.ContainsKey(PageKind.Device)) screens[PageKind.Device] = new DeviceScreen(context, name);
         device = name;
         Navigate(PageKind.Device);
+    }
+
+    /// <summary>Opens a device's page with the question until when it should compute.</summary>
+    public void AskExtend(string name)
+    {
+        ShowWindow();
+        ShowDevice(name);
+        ((DeviceScreen)screens[PageKind.Device]).AskExtend();
     }
 
     /// <summary>Shows the model's current state. Called on the UI thread.</summary>
@@ -332,23 +306,7 @@ internal sealed class MainWindow : Window
     {
         var now = DateTimeOffset.Now;
         screens[page].Tick(now);
-        if (++seconds % 30 == 0)
-        {
-            LoadSidebar();
-            sidebar.Render(model.State, now);
-        }
-    }
-
-    private async void LoadSidebar()
-    {
-        try
-        {
-            sidebar.SetLoad(await data.LoadAsync());
-        }
-        catch (Exception e) when (e is Core.LocalApi.BackendException or OperationCanceledException)
-        {
-            // The curves stay empty until the next try.
-        }
+        if (++seconds % 30 == 0) sidebar.Render(model.State, now);
     }
 
     // MARK: Showing, hiding and closing
@@ -365,11 +323,7 @@ internal sealed class MainWindow : Window
         IsShown = true;
         ticker.Start();
         Render();
-        if (!wasShown)
-        {
-            screens[page].Reload();
-            LoadSidebar();
-        }
+        if (!wasShown) screens[page].Reload();
     }
 
     /// <summary>The saved place if a screen still shows it, else the default size in the middle of the main screen.</summary>

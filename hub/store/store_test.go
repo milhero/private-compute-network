@@ -511,3 +511,50 @@ func certRevoked(s *Store, serial string) bool {
 	_, err := s.CertRoles(serial)
 	return errors.Is(err, ErrNotFound)
 }
+
+// The scheduler compares devices first and assigns then; a decision that came in between holds.
+func TestAssignKeepsToTheDeviceSomebodyChose(t *testing.T) {
+	st, _ := openTest(t)
+	j := submit(t, st)
+	if _, err := st.Place(j.ID, api.Placement{Device: "pc", By: "laptop"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Assign(j.ID, "mac", 0, 0, nil); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("assigned to another device: %v", err)
+	}
+	if got, err := st.Assign(j.ID, "pc", 0, 0, nil); err != nil || got.Device != "pc" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// The clock in WSL loses up to a tenth: 30 minutes there are 33 for everybody else.
+func TestASlowClockIsCorrected(t *testing.T) {
+	for name, c := range map[string]struct{ took, want time.Duration }{
+		"slow":               {33 * time.Minute, 32 * time.Minute},
+		"right":              {30*time.Minute + 59*time.Second, 30 * time.Minute},
+		"the report is late": {50 * time.Minute, 30 * time.Minute},
+	} {
+		got := byHubClock(api.Timings{Prepare: api.Duration(56 * time.Second), Run: api.Duration(30 * time.Minute)}, c.took).Run.D()
+		if got.Round(time.Minute) != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+	s, _ := openTest(t)
+	now := time.Now()
+	s.Now = func() time.Time { return now }
+	s.RegisterDevice("pc", []api.Role{api.RoleAgent})
+	j := submit(t, s)
+	a, err := s.Assign(j.ID, "pc", 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Start(j.ID, "pc", a.LeaseGen)
+	now = now.Add(11 * time.Minute)
+	if _, err := s.Finish(j.ID, "pc", api.FinishReport{LeaseGen: a.LeaseGen, State: api.JobSucceeded, Timings: api.Timings{Run: api.Duration(10 * time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.History(j.Spec.Project, j.Spec.Name, 0, 1)
+	if err != nil || len(h) != 1 || h[0].Timings.Run.D().Round(time.Second) != 11*time.Minute {
+		t.Fatalf("%+v %v", h, err)
+	}
+}

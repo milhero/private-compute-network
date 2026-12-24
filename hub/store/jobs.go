@@ -15,7 +15,8 @@ import (
 
 const jobColumns = `id, spec, state, device, attempt, lease_gen, snapshot_blob, result_blob, commit_hash, dirty,
 	submitted_by, exit_code, error, local, created, started, finished, pinned, cancel_requested, assigned,
-	forecast, timings, leased_gen, baseline_run, comparison, tree, reused`
+	forecast, timings, leased_gen, baseline_run, comparison, tree, reused,
+	placed_force, placed_first, placed_by, asked_device, needs_memory`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -24,16 +25,22 @@ func scanJob(r rowScanner) (JobRow, error) {
 	var j JobRow
 	var spec, state, timings, comparison string
 	var exit sql.NullInt64
-	var created, started, finished, assigned, forecast, baseline int64
+	var created, started, finished, assigned, forecast, baseline, first int64
+	var placed api.Placement
 	if err := r.Scan(&j.ID, &spec, &state, &j.Device, &j.Attempt, &j.LeaseGen, &j.SnapshotBlob, &j.ResultBlob,
 		&j.Commit, &j.Dirty, &j.SubmittedBy, &exit, &j.Error, &j.Local, &created, &started, &finished,
-		&j.Pinned, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen, &baseline, &comparison, &j.Tree, &j.Reused); err != nil {
+		&placed.Device, &j.CancelRequested, &assigned, &forecast, &timings, &j.LeasedGen, &baseline, &comparison, &j.Tree, &j.Reused,
+		&placed.Force, &first, &placed.By, &j.Asked, &j.NeedsMemory); err != nil {
 		return j, err
 	}
 	if err := json.Unmarshal([]byte(spec), &j.Spec); err != nil {
 		return j, err
 	}
 	j.State = api.JobState(state)
+	if placed.First = first > 0; placed.Set() {
+		j.Placement = &placed
+	}
+	j.First = fromMS(first)
 	if exit.Valid {
 		v := int(exit.Int64)
 		j.ExitCode = &v
@@ -55,9 +62,12 @@ func scanJob(r rowScanner) (JobRow, error) {
 // JobRow is a job plus the scheduling fields that are not part of the public contract.
 type JobRow struct {
 	api.Job
-	Pinned          string
 	CancelRequested bool
-	Assigned        time.Time
+	// Asked is the device the job was submitted for, "" for any.
+	Asked string
+	// First is when a person put the job before all others; zero for one that queues as it came.
+	First    time.Time
+	Assigned time.Time
 	// LeasedGen is the lease generation last handed to the device; equal to LeaseGen once the
 	// current lease went out.
 	LeasedGen int64
@@ -69,8 +79,26 @@ type JobRow struct {
 	Expected api.Bytes
 	// ExpectedCPUs is the same for cores.
 	ExpectedCPUs float64
+	// Peak is the most memory an earlier run was seen using, filled in by the scheduler; 0 when unknown.
+	Peak api.Bytes
+	// NeedsMemory is set once the job ran out of memory on a device that gave it less than it asks for:
+	// from then on it only runs where it gets that much.
+	NeedsMemory api.Bytes
 	// Waited is how long a queued job has waited, filled in by the scheduler.
 	Waited time.Duration
+}
+
+// Pinned is the only device the job may run on, "" for any.
+func (j JobRow) Pinned() string {
+	if j.Placement == nil {
+		return ""
+	}
+	return j.Placement.Device
+}
+
+// ForcedOn reports whether a person started the job on this device against the hub's rules.
+func (j JobRow) ForcedOn(device string) bool {
+	return j.Placement != nil && j.Placement.Force && j.Placement.Device == device
 }
 
 // NewJobID makes up the ID of a job.
@@ -94,8 +122,8 @@ func (s *Store) CreateJob(req api.SubmitRequest, by string) (api.Job, error) {
 		}
 	}
 	id := NewJobID()
-	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, snapshot_blob, commit_hash, dirty, submitted_by, created, submit_key, tree, spec_key)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device,
+	_, err = s.db.Exec(`INSERT INTO jobs(id, project, name, spec, state, pinned, asked_device, snapshot_blob, commit_hash, dirty, submitted_by, created, submit_key, tree, spec_key)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Spec.Project, req.Spec.Name, string(spec), string(api.JobQueued), req.Device, req.Device,
 		req.SnapshotBlob, req.Commit, req.Dirty, by, ms(s.Now()), req.Key, req.Tree, req.Spec.Key())
 	if err != nil {
 		// The same submit arrived twice at once; the other one created the job.
@@ -285,9 +313,10 @@ func (s *Store) Jobs(f JobFilter) ([]api.Job, error) {
 	return out, nil
 }
 
-// ActiveJobs returns queued, assigned and running jobs, oldest first, for the scheduler.
+// ActiveJobs returns queued, assigned and running jobs for the scheduler: those a person put first, the
+// latest of them before the others, then the rest, oldest first.
 func (s *Store) ActiveJobs() ([]JobRow, error) {
-	return s.queryJobs(`WHERE state IN ('queued','assigned','running') ORDER BY created`)
+	return s.queryJobs(`WHERE state IN ('queued','assigned','running') ORDER BY placed_first DESC, created`)
 }
 
 func (s *Store) queryJobs(where string, args ...any) ([]JobRow, error) {
@@ -353,9 +382,31 @@ func (s *Store) Assign(id, device string, forecast, baseline time.Duration, comp
 		if j.State != api.JobQueued {
 			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
 		}
+		if p := j.Pinned(); p != "" && p != device {
+			// Somebody decided so while the scheduler still compared the devices.
+			return "", fmt.Errorf("%w: job is only for %s", ErrInvalidState, p)
+		}
 		_, err := tx.Exec(`UPDATE jobs SET state='assigned', device=?, lease_gen=lease_gen+1, assigned=?, forecast=?, baseline_run=?, comparison=?, peak_memory=0, measured=? WHERE id=?`,
 			device, ms(s.Now()), forecast.Milliseconds(), baseline.Milliseconds(), compared, startMeasured(tx, device), id)
 		return api.JobAssigned, err
+	})
+}
+
+// Place sets where and when a queued job runs, replacing what was decided before.
+func (s *Store) Place(id string, p api.Placement) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if j.State != api.JobQueued {
+			return "", fmt.Errorf("%w: job is %s", ErrInvalidState, j.State)
+		}
+		// The job put first last goes before the others; one that already is keeps its place.
+		var first int64
+		if p.First {
+			if first = ms(s.Now()); !j.First.IsZero() {
+				first = ms(j.First)
+			}
+		}
+		_, err := tx.Exec(`UPDATE jobs SET pinned=?, placed_force=?, placed_first=?, placed_by=? WHERE id=?`, p.Device, p.Force, first, p.By, id)
+		return api.JobQueued, err
 	})
 }
 
@@ -421,16 +472,44 @@ func (s *Store) Finish(id, device string, r api.FinishReport) (api.Job, error) {
 	if !r.State.Terminal() || r.State == api.JobLost {
 		return api.Job{}, fmt.Errorf("%w: finish state %s", ErrInvalidState, r.State)
 	}
-	timings, _ := json.Marshal(r.Timings)
 	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
 		if err := checkLease(j, device, r.LeaseGen); err != nil {
 			return "", err
 		}
+		if !j.Started.IsZero() {
+			r.Timings = byHubClock(r.Timings, s.Now().Sub(j.Started))
+		}
+		timings, _ := json.Marshal(r.Timings)
 		_, err := tx.Exec(`UPDATE jobs SET state=?, exit_code=?, error=?, result_blob=?, timings=?, finished=?,
 			started=CASE WHEN started=0 THEN ? ELSE started END, attestation=? WHERE id=?`,
 			string(r.State), r.ExitCode, r.Error, r.ResultBlob, string(timings), ms(s.Now()), ms(s.Now()), r.Attestation, id)
 		return r.State, err
 	})
+}
+
+// slowClock is how much more time may pass at the hub than a device counted for its clock to be the reason:
+// a report that came late because the hub was away, or a computer that slept, makes more of a difference.
+// Up to handover is what the start and the end of a job take beside it.
+const (
+	slowClock = 1.25
+	handover  = 5 * time.Second
+)
+
+// byHubClock corrects what a device measured with a clock that runs slow: in WSL it loses up to a tenth.
+// Forecasts and the time saved would be off by as much. took is how long the job had the device.
+func byHubClock(t api.Timings, took time.Duration) api.Timings {
+	counted := t.Fetch + t.Prepare + t.Run + t.Collect
+	if counted <= 0 || took-counted.D() <= handover {
+		return t
+	}
+	f := float64(took) / float64(counted)
+	if f > slowClock {
+		return t
+	}
+	for _, d := range []*api.Duration{&t.Fetch, &t.Prepare, &t.Run, &t.Collect} {
+		*d = api.Duration(float64(*d) * f)
+	}
+	return t
 }
 
 // SetLeaseToolbox records the toolbox version handed out with a lease ("local" when the device
@@ -480,6 +559,25 @@ func (s *Store) Requeue(id, reason string) (api.Job, error) {
 		_, err := tx.Exec(`UPDATE jobs SET state='queued', device='', error=?, lease_gen=lease_gen+1, assigned=0 WHERE id=?`, reason, id)
 		return api.JobQueued, err
 	})
+}
+
+// HandBack puts a job back into the queue whose device turned out unable to run it. needs is the memory it
+// asks for when it ran out of less: it then runs where it gets all of it, and so do the next jobs of its
+// kind, whether this one succeeds or not.
+func (s *Store) HandBack(id, device string, gen int64, needs api.Bytes, reason string) (api.Job, error) {
+	return s.transition(id, func(tx *sql.Tx, j JobRow) (api.JobState, error) {
+		if err := checkLease(j, device, gen); err != nil {
+			return "", err
+		}
+		_, err := tx.Exec(`UPDATE jobs SET state='queued', device='', error=?, lease_gen=lease_gen+1, assigned=0, needs_memory=MAX(needs_memory, ?) WHERE id=?`, reason, needs, id)
+		return api.JobQueued, err
+	})
+}
+
+// PeakMemory is the most memory the current run of a job was seen using.
+func (s *Store) PeakMemory(id string) (peak api.Bytes, err error) {
+	err = s.db.QueryRow(`SELECT peak_memory FROM jobs WHERE id = ?`, id).Scan(&peak)
+	return peak, err
 }
 
 // Cancel ends a queued job at once, or asks the agent of an active job to stop it.
@@ -606,7 +704,9 @@ type Run struct {
 	Finished time.Time
 	// PeakMemory is the most memory the run was seen using; 0 when nobody measured.
 	PeakMemory api.Bytes
-	// CPUs is what the job asked for then.
+	// NeedsMemory is what the job asked for when it ran out of less on its way, see HandBack.
+	NeedsMemory api.Bytes
+	// CPUs is what the job asked for then. The scheduler lowers it to what the device gave.
 	CPUs float64
 	// Solo is the run time without other jobs beside it, worked out by the scheduler and not stored;
 	// 0 means as measured.
@@ -673,7 +773,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 	if shards <= 1 {
 		shards = 0
 	}
-	rows, err := s.db.Query(`SELECT id, device, state, timings, forecast, finished, peak_memory, COALESCE(json_extract(spec, '$.resources.cpus'), 0) FROM jobs
+	rows, err := s.db.Query(`SELECT id, device, state, timings, forecast, finished, peak_memory, needs_memory, COALESCE(json_extract(spec, '$.resources.cpus'), 0) FROM jobs
 		WHERE project = ? AND name = ? AND local = 0 AND reused = '' AND state IN ('succeeded','failed','timed_out') AND finished > 0
 		AND COALESCE(json_extract(spec, '$.shards'), 0) = ?
 		ORDER BY finished DESC LIMIT ?`, project, name, shards, limit)
@@ -686,7 +786,7 @@ func (s *Store) History(project, name string, shards, limit int) ([]Run, error) 
 		var r Run
 		var state, timings string
 		var forecast, finished int64
-		if err := rows.Scan(&r.ID, &r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory, &r.CPUs); err != nil {
+		if err := rows.Scan(&r.ID, &r.Device, &state, &timings, &forecast, &finished, &r.PeakMemory, &r.NeedsMemory, &r.CPUs); err != nil {
 			return nil, err
 		}
 		r.State = api.JobState(state)

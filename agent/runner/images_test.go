@@ -228,12 +228,12 @@ func TestReleasedToolboxWhenTheNetworkHasNone(t *testing.T) {
 		t.Errorf("ran in %s", p.Runs[1].Image)
 	}
 	l.Job.ID, l.Job.Spec.Toolbox, l.Toolbox.Name = "j-3", "mine", "mine"
-	if res, _ := runImage(t, r, l); !strings.Contains(res.Error, "toolbox mine is not published for amd64") {
+	if res, _ := runImage(t, r, l); !strings.Contains(res.Error, "toolbox mine is not published for amd64") || !res.NoToolbox {
 		t.Errorf("%+v", res)
 	}
 	p.offline = true
 	l.Job.ID, l.Job.Spec.Toolbox, l.Toolbox.Name = "j-4", "java", "java"
-	if res, _ := runImage(t, r, l); !strings.Contains(res.Error, "no java toolbox") || !strings.Contains(res.Error, "no route to host") {
+	if res, _ := runImage(t, r, l); !strings.Contains(res.Error, "no java toolbox") || !strings.Contains(res.Error, "no route to host") || !res.NoToolbox {
 		t.Errorf("%+v", res)
 	}
 }

@@ -4,50 +4,36 @@ import Testing
 
 @Suite("The sidebar")
 struct SidebarTests {
-    @Test func aDeviceNeverOnlineIsNotSetUp() throws {
-        let s = Sidebar.build(devices: [Make.device("pc", color: "purple"), Make.device("mac", color: "teal", online: false, seen: false)],
-                              jobs: [], thisDevice: "pc", load: .empty, now: Make.now)
-        let mac = try #require(s.devices.first { $0.device.name == "mac" })
+    private func build(_ devices: [Device], jobs: [Job] = [], this: String? = "pc") -> SidebarModel {
+        Sidebar.build(NetworkState(connection: .connected, thisMac: this.map { LocalStatus(device: $0, hubReachable: true) },
+                                   devices: devices, jobs: jobs))
+    }
+
+    @Test func aDeviceNeverOnlineIsNotSetUpAndComesLast() throws {
+        let s = build([Make.device("pc"), Make.device("mac", online: false, seen: false), Make.device("vps")])
+        let mac = try #require(s.devices.last)
+        #expect(mac.device.name == "mac")
         #expect(mac.state == .notSetUp)
         #expect(mac.load == nil)
-        #expect(mac.curve.count == Sidebar.curveMinutes)
-        #expect(mac.curve.allSatisfy { $0 == nil })
-        #expect(s.devices.last?.device.name == "mac")
     }
 
-    @Test func thisDeviceComesFirstAndCurvesKeepGaps() throws {
-        let load = LoadHistory(minutes: 60, devices: ["pc": [
-            LoadPoint(at: Make.now.addingTimeInterval(-180), percent: 40),
-            LoadPoint(at: Make.now.addingTimeInterval(-60), percent: 56),
-        ]])
-        let s = Sidebar.build(devices: [Make.device("alpha", color: "blue"), Make.device("pc", color: "purple", cpu: 56)],
-                              jobs: [], thisDevice: "pc", load: load, now: Make.now)
-        #expect(s.devices.map(\.device.name) == ["pc", "alpha"])
-        let pc = s.devices[0]
-        #expect(pc.isThisDevice)
-        #expect(pc.load == 56)
-        #expect(pc.curve.count == 60)
-        #expect(Array(pc.curve[57...59]) == [40, nil, 56])
-        #expect(pc.curve[0] == nil)
-    }
-
-    @Test func offlineDevicesComeAfterTheOnesOnline() {
-        let s = Sidebar.build(devices: [Make.device("b-off", online: false), Make.device("a-on"), Make.device("c-on")],
-                              jobs: [], thisDevice: nil, load: .empty, now: Make.now)
-        #expect(s.devices.map(\.device.name) == ["a-on", "c-on", "b-off"])
-        #expect(s.devices.last?.state == .offline)
-        #expect(s.devices.last?.load == nil)
+    /// A device that goes to sleep or computes stays where it was.
+    @Test func everyDeviceKeepsItsPlaceWhateverItDoes() {
+        let s = build([Make.device("vps", cpu: 12), Make.device("mac", online: false), Make.device("pc", cpu: 56)])
+        #expect(s.devices.map(\.device.name) == ["pc", "mac", "vps"])
+        #expect(s.devices.map(\.load) == [56, nil, 12])
+        #expect(s.devices.map(\.isThisDevice) == [true, false, false])
+        #expect(s.devices.map { Mark($0.state) } == [.waiting, .away, .waiting])
     }
 
     @Test func identitiesThatRunNoJobsAreLeftOut() {
         var cli = Make.device("laptop-cli")
         cli.roles = ["client"]
-        let s = Sidebar.build(devices: [Make.device("pc"), cli], jobs: [], thisDevice: "pc", load: .empty, now: Make.now)
-        #expect(s.devices.map(\.device.name) == ["pc"])
+        #expect(build([Make.device("pc"), cli]).devices.map(\.device.name) == ["pc"])
     }
 
     @Test func theBadgeCountsWaitingJobs() {
         let jobs = [Make.job("q1", .queued), Make.job("q2", .queued), Make.job("r", .running, device: "pc", started: -1)]
-        #expect(Sidebar.build(devices: [Make.device("pc")], jobs: jobs, thisDevice: "pc", load: .empty, now: Make.now).waiting == 2)
+        #expect(build([Make.device("pc")], jobs: jobs).waiting == 2)
     }
 }

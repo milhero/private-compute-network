@@ -117,6 +117,23 @@ class Wake:
 
 
 @dataclass(frozen=True, slots=True)
+class Extension:
+    """Until when a device computes although something may pause it meanwhile."""
+
+    until: datetime
+    by: str = ""
+    # The pause that takes over then; empty when the device just carries on.
+    then: str = ""
+
+    @classmethod
+    def from_json(cls, data: Any) -> Extension | None:
+        until = parse_time(data.get("until")) if isinstance(data, Mapping) else None
+        if until is None:
+            return None
+        return cls(until=until, by=str(data.get("by") or ""), then=str(data.get("then") or ""))
+
+
+@dataclass(frozen=True, slots=True)
 class Load:
     cpu_percent: float = 0.0
     mem_free: int = 0
@@ -158,6 +175,7 @@ class Device:
     runtime: str = ""
     online: bool = False
     paused: str = ""
+    extension: Extension | None = None
     isolated: bool = False
     blocked: str = ""
     max_jobs: int = 0
@@ -181,6 +199,7 @@ class Device:
             runtime=str(data.get("runtime") or ""),
             online=bool(data.get("online", False)),
             paused=str(data.get("paused") or ""),
+            extension=Extension.from_json(data.get("extension")),
             isolated=bool(data.get("isolated", False)),
             blocked=str(data.get("blocked") or ""),
             max_jobs=_int(limits.get("max_jobs")) if isinstance(limits, Mapping) else 0,
@@ -191,6 +210,11 @@ class Device:
             last_seen=parse_time(data.get("last_seen")),
             wake=Wake.from_json(wake) if isinstance(wake, Mapping) else None,
         )
+
+    @property
+    def pause_asked(self) -> str:
+        """The pause that was asked for, also while an extension keeps it waiting."""
+        return self.paused or (self.extension.then if self.extension else "")
 
     @property
     def is_agent(self) -> bool:

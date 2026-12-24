@@ -23,7 +23,7 @@ func baselineRun(job store.JobRow, devices []api.Device, history []store.Run, ta
 		scores[d.Name] = d.Score
 	}
 	j := job
-	j.Pinned = ""
+	j.Placement = nil
 	j.Spec.AvoidTags = nil
 	var best time.Duration
 	found := false
@@ -43,8 +43,14 @@ func baselineRun(job store.JobRow, devices []api.Device, history []store.Run, ta
 }
 
 // couldRun reports whether a device could run a job once it is up, idle and free.
-func couldRun(j store.JobRow, d api.Device) bool {
+func couldRun(j store.JobRow, d api.Device) bool { return lasting(j, d) == nil }
+
+// lasting is why a device could not run a job even once it is up, idle and free, or nil.
+func lasting(j store.JobRow, d api.Device) *api.Reason { return ineligible(j, reachable(d), Usage{}) }
+
+// reachable is a device without what passes by itself.
+func reachable(d api.Device) api.Device {
 	d.Online, d.Paused, d.Blocked, d.BlockedReason, d.Wake = true, api.PauseOff, "", nil, nil
 	d.Limits.MaxJobs = max(d.Limits.MaxJobs, 1)
-	return ineligible(j, d, Usage{}) == nil
+	return d
 }

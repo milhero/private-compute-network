@@ -204,7 +204,7 @@ func node(t *testing.T, env []string, files ...string) {
 }
 
 func TestScripts(t *testing.T) {
-	node(t, nil, "dom.test.js", "read.test.js", "model.test.js", "net.test.js")
+	node(t, nil, "dom.test.js", "read.test.js", "model.test.js", "control.test.js", "forecast.test.js", "net.test.js")
 }
 
 // afternoon is a time zone where it is past two now, so that there is always something from today to show.

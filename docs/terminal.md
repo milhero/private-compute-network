@@ -24,3 +24,13 @@ with exit 125, names what is missing and lists the possible values.
 | `pcn doctor` | what pcn keeps where and how much space it takes |
 
 `pcn ui` shows the network [in the browser](browser.md) instead.
+
+## Deciding yourself
+
+| | |
+|---|---|
+| `pcn assign ID DEVICE` | a waiting job runs only there, as soon as the device takes jobs and has room |
+| `pcn assign ID DEVICE --force` | it starts there now, even while the device is paused, in use, on battery or full |
+| `pcn assign ID --first` | it goes before every other waiting job |
+| `pcn assign ID --auto` | the hub decides again |
+| `pcn extend 02:00 [DEVICE]` | devices keep computing until then, whatever pauses them meanwhile ([more](power.md#an-exception-for-once)) |

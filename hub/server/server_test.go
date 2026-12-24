@@ -634,7 +634,7 @@ func TestOpenJobsCarryEstimates(t *testing.T) {
 	do(t, box, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64",
 		Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}}, nil)
 	do(t, small, "POST", e.ts.URL+"/v1/agent/heartbeat", api.Heartbeat{OS: "linux", Arch: "amd64",
-		Limits: api.Limits{MaxJobs: 1, CPUs: 1, Memory: 16 * api.GiB}}, nil)
+		Limits: api.Limits{MaxJobs: 1, CPUs: 1, Memory: api.GiB}}, nil)
 	sha := uploadSnapshot(t, e, laptop)
 	var job api.Job
 	if st := do(t, laptop, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: sha}, &job); st != 201 {
@@ -656,7 +656,7 @@ func TestOpenJobsCarryEstimates(t *testing.T) {
 			if first.Device != "box" || !first.Eligible || first.Busy || first.Finish <= 0 {
 				t.Fatalf("%s: box %+v", state, first)
 			}
-			if second.Device != "small" || second.Eligible || second.Reason != "too few CPUs" {
+			if second.Device != "small" || second.Eligible || second.Reason != "too little memory" {
 				t.Fatalf("%s: small %+v", state, second)
 			}
 		}
@@ -678,13 +678,42 @@ func TestOpenJobsCarryEstimates(t *testing.T) {
 		if len(j.Comparison) != 2 || j.Comparison[0].Device != "box" || !j.Comparison[0].Eligible {
 			t.Fatalf("%s: comparison %+v", j.State, j.Comparison)
 		}
-		if small := j.Comparison[1]; small.Device != "small" || small.Reason != "too few CPUs" || small.ReasonCode == nil {
+		if small := j.Comparison[1]; small.Device != "small" || small.Reason != "too little memory" || small.ReasonCode == nil {
 			t.Fatalf("%s: left-out device %+v", j.State, small)
 		}
 	}
 	var running api.Job
 	do(t, laptop, "GET", e.ts.URL+"/v1/jobs/"+job.ID, nil, &running)
 	compared(running)
+	if left := running.Ends.Sub(running.Started); left <= 0 || running.EndsLate.Before(running.Ends) {
+		t.Fatalf("ends %s, at the latest %s", running.Ends, running.EndsLate)
+	}
+	var devices []api.Device
+	do(t, laptop, "GET", e.ts.URL+"/v1/devices", nil, &devices)
+	for _, d := range devices {
+		if full := !d.BusyUntil.IsZero(); full != (d.Name == "box") {
+			t.Fatalf("%s busy until %s", d.Name, d.BusyUntil)
+		}
+	}
+	// So does the event of each heartbeat, or the apps would forget it a few seconds after their list.
+	events, stop := e.srv.Events.Subscribe()
+	defer stop()
+	hb := api.Heartbeat{Limits: api.Limits{MaxJobs: 1, CPUs: 8, Memory: 16 * api.GiB}, Running: map[string]int64{job.ID: lease.LeaseGen}}
+	if st := do(t, box, "POST", e.ts.URL+"/v1/agent/heartbeat", hb, nil); st != 200 {
+		t.Fatalf("heartbeat: %d", st)
+	}
+	for got := false; !got; {
+		select {
+		case ev := <-events:
+			if ev.Type == api.EventDevice && ev.Device.Name == "box" {
+				if got = true; ev.Device.BusyUntil.IsZero() {
+					t.Fatal("the heartbeat's event does not say when the device has room again")
+				}
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("no event from the heartbeat")
+		}
+	}
 
 	one := 0
 	do(t, box, "POST", e.ts.URL+"/v1/jobs/"+job.ID+"/finish", api.FinishReport{LeaseGen: lease.LeaseGen, State: api.JobSucceeded, ExitCode: &one}, nil)

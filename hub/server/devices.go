@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/sched"
 	"github.com/milhero/private-compute-network/hub/store"
 )
 
@@ -21,6 +22,10 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 	}
 	if devs == nil {
 		devs = []api.Device{}
+	}
+	until := s.Sched.BusyUntil(devs)
+	for i := range devs {
+		devs[i].BusyUntil = until[devs[i].Name]
 	}
 	writeJSON(w, http.StatusOK, devs)
 }
@@ -43,10 +48,12 @@ func (s *Server) pauseDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Mode == api.PauseNow {
 		// Pausing at once hands the running jobs to other devices; the agent stops them on its next heartbeat.
+		s.dropForced(name)
 		jobs, _ := s.Store.Jobs(store.JobFilter{Device: name, States: []api.JobState{api.JobAssigned, api.JobRunning}})
 		for _, j := range jobs {
 			if jj, err := s.Store.Requeue(j.ID, "device "+name+" paused"); err == nil {
 				s.JobChanged(jj)
+				s.dropForced(name)
 			}
 		}
 	}
@@ -102,9 +109,9 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	resp.Shutdown = s.Store.ShutdownAsked(id.Name)
 	resp.Probe = s.Surface.Probe(id.Name)
 	if d, err := s.Store.Device(id.Name); err == nil {
-		resp.Paused = d.Paused
-		s.Events.Publish(api.Event{Type: api.EventDevice, At: time.Now().UTC(), Device: &d})
+		resp.Paused, resp.Forced = d.Paused, s.forcedWaits(id.Name)
 	}
+	s.deviceChanged(id.Name)
 	s.Sched.Kick()
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -182,7 +189,7 @@ func (s *Server) buildLease(j store.JobRow) (api.Lease, bool) {
 		s.Log.Error("record lease toolbox", "job", j.ID, "err", err)
 	}
 	// If no device of the network offers the default, this one is the largest and gives what it has.
-	j.Spec = j.Spec.Within(dev.Limits.Memory)
+	j.Spec = sched.Leased(j, dev)
 	return api.Lease{Job: j.Job, LeaseGen: j.LeaseGen, Toolbox: tb, Secrets: secrets}, true
 }
 

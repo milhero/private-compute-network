@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
-	_ "time/tzdata" // Windows and small containers have no time zone database
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"

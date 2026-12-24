@@ -131,6 +131,21 @@ ALTER TABLE jobs ADD COLUMN reused TEXT NOT NULL DEFAULT '';
 CREATE INDEX jobs_tree ON jobs(tree, spec_key) WHERE tree != '';
 `
 
+// schemaV22 keeps how long a device may compute although it would be paused, and what people decided
+// about where and when a queued job runs. The device of a job was already there, as pinned; asked_device
+// is the one it was submitted for, which stays known when somebody decides otherwise. needs_memory
+// remembers that a job ran out of memory on a device that gave it less than it asks for.
+const schemaV22 = `
+ALTER TABLE devices ADD COLUMN extension_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN extension_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN placed_force INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN placed_first INTEGER NOT NULL DEFAULT 0; -- when it was put first, 0 for not
+ALTER TABLE jobs ADD COLUMN placed_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN asked_device TEXT NOT NULL DEFAULT '';
+UPDATE jobs SET asked_device = pinned;
+ALTER TABLE jobs ADD COLUMN needs_memory INTEGER NOT NULL DEFAULT 0; -- what it asks for, once less was not enough
+`
+
 // Errors returned by the store.
 var (
 	ErrNotFound     = errors.New("not found")
@@ -155,6 +170,7 @@ type Store struct {
 	// the check off.
 	BusyPercent float64
 	overload    overload
+	lacking     lacking
 }
 
 // Open opens or creates the database at path. masterKey (32 bytes) encrypts secrets.
@@ -184,7 +200,7 @@ func Open(path string, masterKey []byte) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
-	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21}
+	migrations := []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22}
 	for start := time.Now(); ; {
 		done, err := s.migrateNext(migrations)
 		var busy *sqlite.Error

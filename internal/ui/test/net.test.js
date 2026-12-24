@@ -48,6 +48,19 @@ test('events change devices in place and keep the outlook of a job', () => {
   assert.deepEqual([n.jobs.length, n.jobs[0].estimates.length, n.jobs[0].waiting], [1, 1, 'busy']);
 });
 
+test('an event keeps the end of a job only for the same start', () => {
+  const n = net(new Error()), job = {id: 'j-1', state: 'running', started: '2026-12-23T18:00:00Z'};
+  const listed = {...job, estimates: [{device: 'pc'}], waiting_device: 'pc', ends: '2026-12-23T18:12:00Z', ends_late: '2026-12-23T18:20:00Z', uses: {cpus: 2}};
+  n.apply({job: listed});
+  n.apply({job});
+  assert.deepEqual([n.jobs[0].ends, n.jobs[0].endsLate, n.jobs[0].needs.cpus], [Date.UTC(2026, 11, 23, 18, 12), Date.UTC(2026, 11, 23, 18, 20), 2]);
+  n.apply({job: {...job, started: '2026-12-23T18:05:00Z'}});
+  assert.deepEqual([n.jobs[0].ends, n.jobs[0].endsLate, n.jobs[0].needs.cpus], [null, null, 2]);
+  n.apply({job: {id: 'j-2', state: 'queued', waiting: 'busy', waiting_reason: {code: 'busy'}, waiting_device: 'pc', estimates: [{device: 'pc'}]}});
+  n.apply({job: {id: 'j-2', state: 'queued'}});
+  assert.equal(n.jobs.find(j => j.id === 'j-2').waitingDevice, 'pc');
+});
+
 test('long lists come in pages', async () => {
   const all = Array.from({length: 2500}, (_, i) => ({id: 'j-' + i}));
   const n = net(path => {
@@ -88,11 +101,11 @@ test('a log arrives whole, wherever it is cut', async () => {
 test('everything is counted year by year, back to one without a job', async () => {
   const year = (...totals) => () => answer({bucket: 'day', buckets: [], totals});
   const n = net(year({key: 'pc', jobs: 2, compute: '1m'}), year({key: 'pc', jobs: 1, compute: '30s'}), year());
-  const all = await n.statsOf('all', 'device', Date.now());
+  const all = await n.statsOf('all', Date.now());
   assert.deepEqual([all.totals[0].jobs, all.totals[0].compute, n.asked.length], [3, 90, 3]);
   const [from, to] = [0, 1].map(i => new URL(n.asked[i][1], 'http://hub').searchParams);
   assert.equal(from.get('from'), to.get('to'));
-  await n.statsOf('week', 'device', Date.now());
+  await n.statsOf('week', Date.now());
   assert.equal(n.asked.length, 4);
 });
 

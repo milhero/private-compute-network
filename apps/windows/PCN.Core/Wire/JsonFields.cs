@@ -59,6 +59,9 @@ internal static class JsonFields
     public static TimeSpan? Duration(this JsonElement obj, string name) =>
         GoDuration.Parse(obj.String(name)) is { } d && d > TimeSpan.Zero ? d : null;
 
+    /// <summary>A length that may be negative, such as what a factor adds to a run.</summary>
+    public static TimeSpan? SignedDuration(this JsonElement obj, string name) => GoDuration.Parse(obj.String(name));
+
     public static IReadOnlyList<string> StringList(this JsonElement obj, string name)
     {
         if (!obj.TryField(name, out var v) || v.ValueKind != JsonValueKind.Array) return [];

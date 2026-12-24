@@ -41,48 +41,19 @@ public final class NetworkModel {
     /// The forwarded hub routes answered with `hub_unreachable` although the last status said otherwise.
     private var hubFailedSinceStatus = false
 
-    public var hubReachable: Bool {
-        connection == .connected && thisMac?.hubReachable == true && !hubFailedSinceStatus
+    /// Everything above as one value, which the pages are built from.
+    public var state: NetworkState {
+        NetworkState(connection: connection, thisMac: thisMac, devices: devices, jobs: jobs,
+                     lastHubUpdate: lastHubUpdate, hubFailed: hubFailedSinceStatus)
     }
 
-    public var menuBarState: MenuBarState {
-        MenuBarState.derive(
-            connection: connection,
-            hubReachable: hubReachable,
-            thisMac: thisMac,
-            runningOnThisMac: hubReachable && !(thisMacDevice?.running.isEmpty ?? true)
-        )
-    }
-
-    public var thisMacDevice: Device? {
-        guard let name = thisMac?.device else { return nil }
-        return devices.first { $0.name == name }
-    }
-
-    /// This Mac first, then the others by name.
-    public var sortedDevices: [Device] {
-        let me = thisMac?.device
-        return devices.sorted { a, b in
-            if (a.name == me) != (b.name == me) { return a.name == me }
-            return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
-    }
-
-    /// Jobs occupying a device, longest running first.
-    public var runningJobs: [Job] {
-        jobs.filter { $0.state.isActive }
-            .sorted { ($0.started ?? $0.created ?? .distantFuture) < ($1.started ?? $1.created ?? .distantFuture) }
-    }
-
-    /// Waiting jobs, next in line first.
-    public var queuedJobs: [Job] {
-        jobs.filter { $0.state == .queued }
-            .sorted { ($0.created ?? .distantFuture) < ($1.created ?? .distantFuture) }
-    }
-
-    public func job(id: String) -> Job? {
-        jobs.first { $0.id == id }
-    }
+    public var hubReachable: Bool { state.hubReachable }
+    public var menuBarState: MenuBarState { state.menuBarState }
+    public var thisMacDevice: Device? { state.thisMacDevice }
+    public var sortedDevices: [Device] { state.sortedDevices }
+    public var runningJobs: [Job] { state.runningJobs }
+    public var queuedJobs: [Job] { state.queuedJobs }
+    public func job(id: String) -> Job? { state.job(id: id) }
 
     /// Devices that "Wake PC" can target: those the hub knows how to wake, except this Mac.
     public var wakeCandidates: [Device] {
@@ -202,7 +173,7 @@ public final class NetworkModel {
         case .notConfigured: setConnection(.notConfigured(setup()))
         case .agentUnreachable: setConnection(.agentUnreachable)
         case .unauthorized: setConnection(.unauthorized)
-        case .hubUnreachable, .unavailable, .server, .invalidResponse, .refused, .busy: setConnection(.agentError)
+        case .hubUnreachable, .unavailable, .server, .invalidResponse, .refused, .busy, .notPossible: setConnection(.agentError)
         case nil: if !(error is CancellationError) { setConnection(.agentError) }
         }
     }
@@ -242,7 +213,17 @@ public final class NetworkModel {
             // until the next list brings a fresh one.
             if !job.state.isTerminal && job.estimates.isEmpty {
                 job.estimates = jobs[index].estimates
-                if job.state == .queued && job.waiting == nil { job.waiting = jobs[index].waiting }
+                if job.state == .queued && job.waiting == nil {
+                    job.waiting = jobs[index].waiting
+                    job.waitingReason = job.waitingReason ?? jobs[index].waitingReason
+                    job.waitingDevice = job.waitingDevice ?? jobs[index].waitingDevice
+                }
+                // An end belongs to one run: a job that started again has a new one.
+                if job.started == jobs[index].started {
+                    job.ends = job.ends ?? jobs[index].ends
+                    job.endsLate = job.endsLate ?? jobs[index].endsLate
+                }
+                job.needs = job.needs ?? jobs[index].needs
             }
             jobs[index] = job
         } else {
@@ -296,6 +277,24 @@ public final class NetworkModel {
     /// Asks the hub to cancel a job, then reads the lists again. Throws the hub's refusal.
     public func cancel(job id: String) async throws {
         try await backend.cancel(job: id)
+        await refresh()
+    }
+
+    /// Decides by hand where and when a waiting job runs, then reads the lists again. Throws the
+    /// hub's refusal.
+    public func place(job id: String, _ placement: Placement) async throws {
+        try await backend.place(job: id, placement)
+        await refresh()
+    }
+
+    /// Lets a device compute until a time whatever pauses it meanwhile, or ends that with nil, then
+    /// reads the lists again. Throws the hub's refusal.
+    public func extend(device name: String, until: Date?) async throws {
+        if let until {
+            try await backend.extend(device: name, until: until)
+        } else {
+            try await backend.endExtension(device: name)
+        }
         await refresh()
     }
 

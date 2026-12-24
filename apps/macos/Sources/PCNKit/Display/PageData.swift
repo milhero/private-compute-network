@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// What the window's pages load beyond the live state: statistics, load curves and job lists.
+/// What the window's pages load beyond the live state: statistics, measurements and job lists.
 /// Answers are kept for half a minute, so switching pages does not ask the hub again; a
 /// finished job drops them, and the pages load again.
 @MainActor
@@ -52,49 +52,23 @@ public final class PageData {
         }
     }
 
-    /// The period's statistics by device, and those of the same stretch of the period before.
-    public func stats(_ period: Period, now: Date) async throws -> (current: Stats, previous: Stats) {
-        let range = PeriodRange.for(period, now: now, zone: zone)
-        let zoneName = Zones.iana(zone)
-        let key = "\(period.rawValue):\(range.from.timeIntervalSince1970)"
-        let backend = backend
-        async let current = cached("stats:" + key) {
-            try await backend.stats(from: range.from, to: range.to, bucket: range.bucket, timeZone: zoneName, group: .device)
-        }
-        async let previous = cached("previous:" + key) {
-            try await backend.stats(from: range.previousFrom, to: range.previousTo, bucket: range.bucket, timeZone: zoneName, group: .device)
-        }
-        return try await (current, previous)
-    }
-
-    /// What each device and each project did in a span of days. The hub answers for a year at most,
-    /// so "all" goes back year by year until one without a job.
-    public func statistics(_ span: StatisticsSpan, now: Date) async throws -> (devices: Stats, projects: Stats) {
+    /// What each device did in a span of days. The hub answers for a year at most, so "all" goes back
+    /// year by year until one without a job.
+    public func statistics(_ span: StatisticsSpan, now: Date) async throws -> Stats {
         let range = span.range(now: now, zone: zone)
         let zoneName = Zones.iana(zone)
         let backend = backend, zone = zone
-        func load(_ group: StatsGroup) async throws -> Stats {
-            try await cached("statistics:\(span.rawValue):\(group.rawValue):\(range.to.timeIntervalSince1970)") {
-                var parts: [Stats] = []
-                var (from, to) = (range.from, range.to)
-                repeat {
-                    let part = try await backend.stats(from: from, to: to, bucket: range.bucket, timeZone: zoneName, group: group)
-                    parts.insert(part, at: 0)
-                    to = from
-                    from = Zones.instant(wall: Zones.wall(from, zone: zone).adding(days: -StatisticsSpan.window), zone: zone)
-                } while span == .all && !parts[0].totals.isEmpty && parts.count < StatisticsSpan.mostWindows
-                return Statistics.joined(parts)
-            }
+        return try await cached("statistics:\(span.rawValue):\(range.to.timeIntervalSince1970)") {
+            var parts: [Stats] = []
+            var (from, to) = (range.from, range.to)
+            repeat {
+                let part = try await backend.stats(from: from, to: to, bucket: range.bucket, timeZone: zoneName, group: .device)
+                parts.insert(part, at: 0)
+                to = from
+                from = Zones.instant(wall: Zones.wall(from, zone: zone).adding(days: -StatisticsSpan.window), zone: zone)
+            } while span == .all && !parts[0].totals.isEmpty && parts.count < StatisticsSpan.mostWindows
+            return Statistics.joined(parts)
         }
-        async let devices = load(.device)
-        async let projects = load(.project)
-        return try await (devices, projects)
-    }
-
-    /// Every device's load over the last hour, for the sidebar's curves.
-    public func load() async throws -> LoadHistory {
-        let backend = backend
-        return try await cached("load") { try await backend.load(minutes: Sidebar.curveMinutes) }
     }
 
     /// What a device measured over a span, for its page.
@@ -111,10 +85,10 @@ public final class PageData {
         return try await cached(key) { try await backend.jobs(query) }
     }
 
-    /// Every job created since `since`, page by page, the newest `max` at most.
-    public func allJobs(since: Date, max: Int = mostJobs) async throws -> [Job] {
+    /// Every job created since `since`, or ever with nil, page by page, the newest `max` at most.
+    public func allJobs(since: Date?, max: Int = mostJobs) async throws -> [Job] {
         let backend = backend
-        return try await cached("all:\(since.timeIntervalSince1970):\(max)") {
+        return try await cached("all:\(since?.timeIntervalSince1970 ?? 0):\(max)") {
             var all: [Job] = []
             var before: String?
             while all.count < max {

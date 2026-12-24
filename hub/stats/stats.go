@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"time"
+	_ "time/tzdata" // Windows and small containers have no time zone database
 
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/hub/store"

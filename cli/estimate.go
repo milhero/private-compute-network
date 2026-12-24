@@ -100,6 +100,11 @@ func printEstimate(w io.Writer, e api.Estimate) {
 		if d.Busy {
 			note = "busy, waits about " + short(d.Wait.D()) + "; " + note
 		}
+		for _, more := range []string{runText(d), getsText(d)} {
+			if more != "" {
+				note += ", " + more
+			}
+		}
 		if d.Slows >= api.Duration(time.Second) {
 			note += ", slows what runs there by " + short(d.Slows.D())
 		}
@@ -110,4 +115,7 @@ func printEstimate(w io.Writer, e api.Estimate) {
 			d.Confidence, note, mark)
 	}
 	tw.Flush()
+	if likely := usesLikely(e.Uses); likely != "" {
+		fmt.Fprintln(w, "  needs "+likely)
+	}
 }

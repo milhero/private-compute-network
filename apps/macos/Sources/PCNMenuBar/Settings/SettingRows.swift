@@ -6,8 +6,6 @@ import SwiftUI
 struct SettingRow<Control: View>: View {
     let title: String
     var detail: String?
-    /// Device names are set in the monospaced face, as everywhere in the app.
-    var mono = false
     var problem: String?
     var note: String?
     @ViewBuilder var control: Control
@@ -19,7 +17,6 @@ struct SettingRow<Control: View>: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(mono ? .system(.body, design: .monospaced) : .body)
                     if let detail {
                         Text(detail)
                             .font(.caption)
@@ -76,15 +73,6 @@ struct AgentSlider: View {
     /// A slider needs room to move; a range of one value still gets a step.
     private var bounds: ClosedRange<Double> {
         Double(range.lowerBound)...Double(max(range.upperBound, range.lowerBound + 1))
-    }
-}
-
-/// The color of a device, a dot as it is drawn in the window.
-struct ColorDot: View {
-    let color: Color
-
-    var body: some View {
-        Circle().fill(color).frame(width: 10, height: 10)
     }
 }
 

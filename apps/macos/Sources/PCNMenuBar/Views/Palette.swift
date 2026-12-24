@@ -2,9 +2,9 @@ import AppKit
 import PCNKit
 import SwiftUI
 
-/// The app's colours, every one taken from `Tokens` in its light and dark value; no colour is
-/// written anywhere else. Colour only says a state: done and ready green, failed red, waiting
-/// or blocked orange, paused gray, computing in the accent the user chose.
+/// The app's colors, every one taken from `Tokens` in its light and dark value; no color is
+/// written anywhere else. Each of the four that are not gray has one meaning: computes, failed, out
+/// of the ordinary, done.
 enum Palette {
     static let background = pair(Tokens.Light.background, Tokens.Dark.background)
     static let sidebar = pair(Tokens.Light.sidebar, Tokens.Dark.sidebar)
@@ -14,80 +14,28 @@ enum Palette {
     static let line = pair(Tokens.Light.line, Tokens.Dark.line)
     static let text = pair(Tokens.Light.text, Tokens.Dark.text)
     static let secondaryText = pair(Tokens.Light.textSecondary, Tokens.Dark.textSecondary)
-    static let tertiaryText = pair(Tokens.Light.textTertiary, Tokens.Dark.textTertiary)
-    static let success = pair(Tokens.Light.success, Tokens.Dark.success)
+    static let accent = pair(Tokens.Light.accent, Tokens.Dark.accent)
+    static let onAccent = pair(Tokens.Light.onAccent, Tokens.Dark.onAccent)
     static let failure = pair(Tokens.Light.failure, Tokens.Dark.failure)
-    static let waiting = pair(Tokens.Light.waiting, Tokens.Dark.waiting)
-    static let paused = pair(Tokens.Light.paused, Tokens.Dark.paused)
+    static let attention = pair(Tokens.Light.attention, Tokens.Dark.attention)
+    static let done = pair(Tokens.Light.done, Tokens.Dark.done)
 
-    /// One of `Tokens.accentNames`; an unknown name gives blue.
-    static func accent(_ name: String) -> Color {
-        let name = Tokens.Light.accents[name] == nil ? AppSettings.defaultAccent : name
-        return pair(Tokens.Light.accents[name]!, Tokens.Dark.accents[name]!)
-    }
-
-    /// A device's colour by the name the hub gave it; before it gave one, a colour chosen by the
-    /// device name, so the device looks the same on every start (as in the Windows app).
-    static func device(_ colorName: String?, device: String) -> Color {
-        let name = colorName.flatMap { Tokens.Light.devices[$0] == nil ? nil : $0 } ?? stableDeviceColor(device)
-        return pair(Tokens.Light.devices[name]!, Tokens.Dark.devices[name]!)
-    }
-
-    static func stableDeviceColor(_ device: String) -> String {
-        Tokens.deviceNames[device.unicodeScalars.reduce(0) { $0 + Int($1.value) } % Tokens.deviceNames.count]
-    }
-
-    static func color(for state: MenuBarState, accent: Color) -> Color {
-        switch state {
+    static func color(for mark: Mark) -> Color {
+        switch mark {
         case .computing: accent
-        case .paused: paused
-        case .blocked: waiting
-        case .hubUnreachable, .agentNotRunning: failure
-        case .idle: success
+        case .failed: failure
+        case .special: attention
+        case .done, .away: done
+        case .waiting, .paused: secondaryText
         }
     }
 
-    static func color(for activity: DeviceActivity, accent: Color) -> Color {
-        switch activity {
-        case .computing: accent
-        case .idle: success
-        case .paused: paused
-        case .blocked: waiting
-        case .offline: failure
-        }
+    /// The same color for a part of the machine in every chart: processor, graphics, memory.
+    static func series(_ sensor: String) -> Color {
+        sensor == DevicePage.memory ? done : sensor.hasPrefix("gpu") ? text : accent
     }
 
-    /// A device in the window's sidebar: computing in the accent, ready green, paused gray,
-    /// blocked orange, offline red; one that was never set up is gray and drawn faded.
-    static func color(for show: DeviceShow, accent: Color) -> Color {
-        switch show {
-        case .computing: accent
-        case .ready: success
-        case .paused, .notSetUp: paused
-        case .blocked: waiting
-        case .offline: failure
-        }
-    }
-
-    /// Text on an accent surface: black on a light accent, white on the others.
-    static func onAccent(_ name: String) -> Color {
-        let value = Tokens.Light.accents[name] ?? Tokens.Light.accents[AppSettings.defaultAccent]!
-        func part(_ shift: UInt32) -> Double { Double((value >> shift) & 0xFF) / 255 }
-        let luminance = 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
-        return luminance > 0.6 ? .black : .white
-    }
-
-    static func color(for state: JobState, accent: Color) -> Color {
-        switch state {
-        case .succeeded: success
-        case .failed, .timedOut, .lost: failure
-        case .queued: waiting
-        case .running, .assigned: accent
-        default: paused
-        }
-    }
-
-    /// A colour from its two token values, switching with the appearance it is drawn in.
+    /// A color from its two token values, switching with the appearance it is drawn in.
     static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(nsColor: nsPair(light, dark))
     }
@@ -103,13 +51,6 @@ enum Palette {
         func part(_ shift: UInt32) -> CGFloat { CGFloat((value >> shift) & 0xFF) / 255 }
         return NSColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: part(24))
     }
-}
-
-extension EnvironmentValues {
-    /// The accent the user chose, for what is computing and for selections.
-    @Entry var accent: Color = Palette.accent(AppSettings.defaultAccent)
-    /// Text on the accent.
-    @Entry var onAccent: Color = Palette.onAccent(AppSettings.defaultAccent)
 }
 
 extension MenuBarState {

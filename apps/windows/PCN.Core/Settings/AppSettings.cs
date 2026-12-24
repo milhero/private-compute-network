@@ -48,9 +48,6 @@ public sealed record AppSettings
     public FormatSource Formats { get; init; } = FormatSource.Language;
     public AppTheme Theme { get; init; } = AppTheme.System;
 
-    /// <summary>One of <see cref="Design.Tokens.AccentNames"/>.</summary>
-    public string Accent { get; init; } = DefaultAccent;
-
     public FontSize FontSize { get; init; } = FontSize.Normal;
 
     /// <summary>Closing the window keeps the app in the tray; off, closing quits.</summary>
@@ -71,7 +68,14 @@ public sealed record AppSettings
     /// <summary>Null until the window was closed once.</summary>
     public WindowBounds? Window { get; init; }
 
-    public const string DefaultAccent = "blue";
+    /// <summary>The failed jobs the user marked as settled, the latest last; they no longer show as open.</summary>
+    public IReadOnlyList<string> Settled { get; init; } = [];
+
+    /// <summary>A failed job counts as open for a day, so older marks are not needed again.</summary>
+    private const int MostSettled = 100;
+
+    public AppSettings Settle(IEnumerable<string> jobs) =>
+        this with { Settled = Settled.Concat(jobs).Distinct().TakeLast(MostSettled).ToList() };
 
     /// <summary>Whether the user wants to hear about a job that ended this way.</summary>
     public bool Notifies(JobState state) => state.IsFailure() ? NotifyOnFail : state == JobState.Succeeded && NotifyOnFinish;
@@ -161,10 +165,6 @@ public sealed class SettingsStore(string path)
                 Language = Enum(root, "language", defaults.Language),
                 Formats = Enum(root, "formats", defaults.Formats),
                 Theme = Enum(root, "theme", defaults.Theme),
-                Accent = root.TryGetProperty("accent", out var accent) && accent.ValueKind == JsonValueKind.String
-                    && Design.Tokens.AccentNames.Contains(accent.GetString())
-                    ? accent.GetString()!
-                    : defaults.Accent,
                 FontSize = Enum(root, "fontSize", defaults.FontSize),
                 CloseToTray = Bool(root, "closeToTray") ?? defaults.CloseToTray,
                 NotifyOnFinish = finish ?? defaults.NotifyOnFinish,
@@ -178,6 +178,9 @@ public sealed class SettingsStore(string path)
                     ? target
                     : null,
                 Window = ReadWindow(root),
+                Settled = root.TryGetProperty("settled", out var settled) && settled.ValueKind == JsonValueKind.Array
+                    ? settled.EnumerateArray().Where(j => j.ValueKind == JsonValueKind.String).Select(j => j.GetString()!).ToList()
+                    : defaults.Settled,
             };
         }
         catch (JsonException)
@@ -224,7 +227,6 @@ public sealed class SettingsStore(string path)
             writer.WriteString("language", Lower(settings.Language));
             writer.WriteString("formats", Lower(settings.Formats));
             writer.WriteString("theme", Lower(settings.Theme));
-            writer.WriteString("accent", settings.Accent);
             writer.WriteString("fontSize", Lower(settings.FontSize));
             writer.WriteBoolean("closeToTray", settings.CloseToTray);
             writer.WriteBoolean("notifyOnFail", settings.NotifyOnFail);
@@ -240,6 +242,12 @@ public sealed class SettingsStore(string path)
                 writer.WriteNumber("height", w.Height);
                 writer.WriteBoolean("maximized", w.Maximized);
                 writer.WriteEndObject();
+            }
+            if (settings.Settled.Count > 0)
+            {
+                writer.WriteStartArray("settled");
+                foreach (var job in settings.Settled) writer.WriteStringValue(job);
+                writer.WriteEndArray();
             }
             writer.WriteEndObject();
         }

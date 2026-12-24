@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using PCN.Core.Models;
 using PCN.Core.Presence;
 using PCN.Core.Wire;
@@ -115,10 +116,6 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
         return Decode(await SendAsync(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false), WireFormat.ParseStats);
     }
 
-    public async Task<LoadHistory> GetLoadAsync(int minutes, CancellationToken cancellationToken = default) =>
-        Decode(await SendAsync(HttpMethod.Get, $"/v1/load?minutes={minutes}", null, cancellationToken).ConfigureAwait(false),
-            WireFormat.ParseLoadHistory);
-
     public async Task<DeviceMeasurements> GetMeasurementsAsync(string device, int hours, IReadOnlyList<string> values, CancellationToken cancellationToken = default) =>
         Decode(await SendAsync(HttpMethod.Get, $"/v1/devices/{EscapeSegment(device)}/measurements?hours={hours}&values={string.Join(",", values)}", null, cancellationToken)
             .ConfigureAwait(false), WireFormat.ParseMeasurements);
@@ -154,6 +151,26 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
     public async Task CancelJobAsync(string job, CancellationToken cancellationToken = default) =>
         await SendAsync(HttpMethod.Post, $"/v1/jobs/{EscapeSegment(job)}/cancel", null, cancellationToken).ConfigureAwait(false);
 
+    public async Task PlaceAsync(string job, Placement placement, CancellationToken cancellationToken = default)
+    {
+        // What is not decided is left out; an empty object leaves the job to the hub again.
+        var body = new JsonObject();
+        if (placement.Device is { } device) body["device"] = device;
+        if (placement.Force) body["force"] = true;
+        if (placement.First) body["first"] = true;
+        await SendAsync(HttpMethod.Put, $"/v1/jobs/{EscapeSegment(job)}/placement", Encoding.UTF8.GetBytes(body.ToJsonString()), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task ExtendAsync(string device, DateTimeOffset until, CancellationToken cancellationToken = default)
+    {
+        var body = Encoding.UTF8.GetBytes(new JsonObject { ["until"] = JobQuery.Utc(until) }.ToJsonString());
+        await SendAsync(HttpMethod.Put, $"/v1/devices/{EscapeSegment(device)}/extension", body, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task EndExtensionAsync(string device, CancellationToken cancellationToken = default) =>
+        await SendAsync(HttpMethod.Delete, $"/v1/devices/{EscapeSegment(device)}/extension", null, cancellationToken).ConfigureAwait(false);
+
     public async Task<LocalSettings> GetSettingsAsync(CancellationToken cancellationToken = default) =>
         Decode(await SendAsync(HttpMethod.Get, "/v1/local/settings", null, cancellationToken).ConfigureAwait(false),
             WireFormat.ParseLocalSettings);
@@ -166,19 +183,6 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
         Decode(await SendAsync(HttpMethod.Post, "/v1/local/cache/clear", null, cancellationToken).ConfigureAwait(false),
             WireFormat.ParseFreed);
 
-    public async Task SetColorAsync(string device, string color, CancellationToken cancellationToken = default)
-    {
-        using var buffer = new MemoryStream();
-        using (var w = new System.Text.Json.Utf8JsonWriter(buffer))
-        {
-            w.WriteStartObject();
-            w.WriteString("color", color);
-            w.WriteEndObject();
-        }
-        var body = buffer.ToArray();
-        await SendAsync(HttpMethod.Put, $"/v1/devices/{EscapeSegment(device)}/appearance", body, cancellationToken).ConfigureAwait(false);
-    }
-
     public async Task SetAutoWakeAsync(string device, bool auto, CancellationToken cancellationToken = default) =>
         await SendAsync(HttpMethod.Put, $"/v1/devices/{EscapeSegment(device)}/wake", Encoding.UTF8.GetBytes(auto ? """{"auto":true}""" : """{"auto":false}"""),
             cancellationToken).ConfigureAwait(false);
@@ -187,9 +191,9 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
 
     public async Task<Invitation> InviteAsync(IReadOnlyList<string> roles, CancellationToken cancellationToken = default)
     {
-        var body = Encoding.UTF8.GetBytes(new System.Text.Json.Nodes.JsonObject
+        var body = Encoding.UTF8.GetBytes(new JsonObject
         {
-            ["roles"] = new System.Text.Json.Nodes.JsonArray([.. roles.Select(r => System.Text.Json.Nodes.JsonValue.Create(r))]),
+            ["roles"] = new JsonArray([.. roles.Select(r => JsonValue.Create(r))]),
         }.ToJsonString());
         return Decode(await SendAsync(HttpMethod.Post, "/v1/invitations", body, cancellationToken).ConfigureAwait(false),
             WireFormat.ParseInvitation);
@@ -201,7 +205,7 @@ public sealed class LocalApiClient : IBackend, IWindowApi, IDisposable
 
     public async Task<Invitation> ConfirmInvitationAsync(string id, string number, CancellationToken cancellationToken = default)
     {
-        var body = Encoding.UTF8.GetBytes(new System.Text.Json.Nodes.JsonObject { ["number"] = number }.ToJsonString());
+        var body = Encoding.UTF8.GetBytes(new JsonObject { ["number"] = number }.ToJsonString());
         return Decode(await SendAsync(HttpMethod.Post, $"/v1/invitations/{EscapeSegment(id)}/confirm", body, cancellationToken)
             .ConfigureAwait(false), WireFormat.ParseInvitation);
     }

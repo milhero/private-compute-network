@@ -60,24 +60,6 @@ public static class WireFormat
         }
         : null;
 
-    public static LoadHistory ParseLoadHistory(ReadOnlyMemory<byte> utf8)
-    {
-        using var doc = Open(utf8);
-        var e = doc.RootElement;
-        if (e.ValueKind != JsonValueKind.Object) throw new FormatException("The load history is not a JSON object.");
-        var devices = new Dictionary<string, IReadOnlyList<LoadPoint>>();
-        if (e.TryField("devices", out var d) && d.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var device in d.EnumerateObject())
-            {
-                devices[device.Name] = device.Value.ValueKind == JsonValueKind.Array
-                    ? device.Value.List(p => p.Time("at") is { } at ? new LoadPoint(at, p.Double(p.TryField("busiest_percent", out _) ? "busiest_percent" : "cpu_percent")) : null)
-                    : [];
-            }
-        }
-        return new LoadHistory(e.Int("minutes"), devices);
-    }
-
     public static DeviceMeasurements ParseMeasurements(ReadOnlyMemory<byte> utf8)
     {
         using var doc = Open(utf8);
@@ -221,7 +203,7 @@ public static class WireFormat
                 foreach (var field in f.EnumerateObject())
                     if (field.Value.ValueKind == JsonValueKind.String) fields[field.Name] = field.Value.GetString()!;
             }
-            return new ApiError(code, e.String("message") ?? "") { Fields = fields };
+            return new ApiError(code, e.String("message") ?? "") { Fields = fields, Reason = ReadReason(e, "reason") };
         }
         catch (JsonException)
         {
@@ -272,7 +254,10 @@ public static class WireFormat
             Paused = PauseModes.Parse(e.String("paused")),
             Blocked = e.NonEmptyString("blocked"),
             BlockedReason = ReadReason(e, "blocked_reason"),
-            Color = e.NonEmptyString("color"),
+            Extension = e.TryField("extension", out var x) && x.Time("until") is { } until
+                ? new Extension(until, x.NonEmptyString("by"), PauseModes.Parse(x.String("then")))
+                : null,
+            BusyUntil = e.Time("busy_until"),
             Limits = new DeviceLimits
             {
                 MaxJobs = limits.Int("max_jobs"),
@@ -348,6 +333,15 @@ public static class WireFormat
             Forecast = e.Duration("forecast"),
             Waiting = e.NonEmptyString("waiting"),
             WaitingReason = ReadReason(e, "waiting_reason"),
+            WaitingDevice = e.NonEmptyString("waiting_device"),
+            Ends = e.Time("ends"),
+            EndsLate = e.Time("ends_late"),
+            Needs = e.TryField("uses", out var u) && u.ValueKind == JsonValueKind.Object
+                ? new JobNeeds(u.Double("cpus"), u.Size("memory"), u.Double("asks_cpus"), u.Size("asks_memory"))
+                : null,
+            Placement = e.TryField("placement", out var p) && p.ValueKind == JsonValueKind.Object
+                ? new Placement { Device = p.NonEmptyString("device"), Force = p.Bool("force"), First = p.Bool("first"), By = p.NonEmptyString("by") }
+                : null,
             RunTime = e.TryField("timings", out var t) && t.ValueKind == JsonValueKind.Object ? t.Duration("run") : null,
             Estimates = e.List("estimates", ReadEstimate),
             Comparison = e.List("comparison", ReadEstimate),
@@ -385,9 +379,14 @@ public static class WireFormat
             Eligible = e.Bool("eligible"),
             Reason = e.NonEmptyString("reason"),
             ReasonCode = ReadReason(e, "reason_code"),
+            CanForce = e.Bool("can_force"),
             Basis = e.NonEmptyString("basis"),
             BasisCode = ReadReason(e, "basis_code"),
             Run = e.Duration("run"),
+            Usual = e.Duration("usual"),
+            Factors = e.List("factors", ReadFactor),
+            Cpus = e.Double("cpus"),
+            Memory = e.Size("memory"),
             Busy = e.Bool("busy"),
             Wait = e.Duration("wait"),
             Wake = e.Duration("wake"),
@@ -399,14 +398,22 @@ public static class WireFormat
     private static Reason? ReadReason(JsonElement obj, string name)
     {
         if (!obj.TryField(name, out var r) || r.ValueKind != JsonValueKind.Object || r.NonEmptyString("code") is not { } code) return null;
+        return new Reason(code, ReadArgs(r));
+    }
+
+    private static Dictionary<string, string> ReadArgs(JsonElement e)
+    {
         var args = new Dictionary<string, string>();
-        if (r.TryField("args", out var a) && a.ValueKind == JsonValueKind.Object)
+        if (e.TryField("args", out var a) && a.ValueKind == JsonValueKind.Object)
         {
             foreach (var arg in a.EnumerateObject())
                 if (arg.Value.ValueKind == JsonValueKind.String) args[arg.Name] = arg.Value.GetString()!;
         }
-        return new Reason(code, args);
+        return args;
     }
+
+    private static RunFactor? ReadFactor(JsonElement e) =>
+        e.NonEmptyString("code") is { } code && e.SignedDuration("extra") is { } extra ? new RunFactor(code, ReadArgs(e), extra) : null;
 
     public static LocalStatus ReadLocalStatus(JsonElement e) => new()
     {

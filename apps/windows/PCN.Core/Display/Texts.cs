@@ -237,13 +237,11 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
 
     public string ModeDetail(WhileActive mode) => this["Mode_" + mode + "_Detail"];
 
-    /// <summary>The name of an accent or device colour; the token name if none is known.</summary>
-    public string ColorName(string color) => strings.Get("Color_" + color) is var name && name != "Color_" + color ? name : color;
-
     /// <summary>Why a page could not load, in words for the person in front of it.</summary>
     public string LoadProblem(Exception error) => error switch
     {
         // The hub's own refusals, passed on by the agent, say what was wrong in their code.
+        BackendException { Code: "not_possible", Reason: { } reason } e => Reason(reason, e.Message),
         BackendException { Code: "not_wakeable" } => this[TextKeys.LoadNotWakeable],
         BackendException { Code: "busy" } => this[TextKeys.LoadBusy],
         BackendException { Code: "forbidden" } => this[TextKeys.LoadForbidden],
@@ -296,14 +294,6 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
 
     [GeneratedRegex(@"^must be one of (.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex FieldOneOf();
-
-    /// <summary>"+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".</summary>
-    public string Delta(int delta, Period period)
-    {
-        var number = Math.Abs(delta).ToString(Culture);
-        var signed = delta > 0 ? "+" + number : delta < 0 ? "\u2212" + number : "\u00B1" + number;
-        return Format(period switch { Period.Today => K.DeltaToday, Period.Week => K.DeltaWeek, _ => K.DeltaMonth }, signed);
-    }
 
     /// <summary>The label under a chart bar: the hour ("14"), the weekday ("Mo") or, for a month, the day ("7").</summary>
     public string BarLabel(DateTimeOffset start, StatsBucket bucket, bool month = false)
@@ -386,7 +376,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
             (this[K.DeviceMemory], Bytes(limits.Memory)),
             (this[K.DeviceGraphics], this[limits.Gpu ? K.DeviceYes : K.DeviceNo]),
             (this[K.DeviceLimitJobs], JobCount(limits.MaxJobs)),
-            (this[K.NavProjects], device.Projects.Count > 0 ? string.Join(", ", device.Projects) : this[K.DeviceAllProjects]),
+            (this[K.DeviceProjects], device.Projects.Count > 0 ? string.Join(", ", device.Projects) : this[K.DeviceAllProjects]),
         ];
     }
 
@@ -514,11 +504,6 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         Format(more ? K.PageRangeMore : K.PageRange, ((page - 1) * size + 1).ToString("N0", Culture),
             Math.Min(page * size, rows).ToString("N0", Culture), rows.ToString("N0", Culture));
 
-    /// <summary>Under "No active jobs": the job that finished last, or how to start the first one.</summary>
-    public string JobsNone(IReadOnlyList<Job> jobs, DateTimeOffset now) =>
-        jobs.Where(j => j.State.IsTerminal() && j.Finished is not null).MaxBy(j => j.Finished) is { } last
-            ? Format(K.JobsLast, JobName(last), Ago(last.Finished!.Value, now)) : this[K.JobsNoneYet];
-
     /// <summary>A line without the detail in brackets at its end, for a place too narrow for both.</summary>
     public static string Brief(string text) =>
         text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var at ? text[..at] : text;
@@ -603,7 +588,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         var details = new List<string> { job.Spec.Project };
         if (job.Device is not null || job.Reused is not null) details.Add(Place(job));
         if (job.Elapsed(now) is { } elapsed) details.Add(Clock(elapsed));
-        if (job.State == JobState.Failed && job.ExitCode is { } code) details.Add(Format(K.ExitCode, code));
+        if (job.State == JobState.Failed && job.ExitCode is { } code) details.Add(ExitText(code));
         return (title, string.Join(Separator, details.Where(d => d.Length > 0)));
     }
 
@@ -639,7 +624,7 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
         string? text = reason.Code switch
         {
             "other" => Reason(Arg("text") ?? fallback),
-            "process" or "gpu_busy" or "cpu_busy" or "runtime_down" => Named("Code_" + reason.Code, reason.Args),
+            "process" or "gpu_busy" or "cpu_busy" or "runtime_down" or "held" or "waking" or "no_toolbox" => Named("Code_" + reason.Code, reason.Args),
             "disk_low" => Named(K.CodeDiskLow, new Dictionary<string, string>
             {
                 ["free"] = HumanBytes(Arg("free")),
@@ -650,6 +635,8 @@ public sealed partial class Texts(IStrings strings, CultureInfo? culture = null,
             _ => strings.Get("Code_" + reason.Code) is var plain && plain != "Code_" + reason.Code ? plain : null,
         };
         if (text is null) return Reason(fallback ?? reason.Code);
+        if (reason.Code is "runs_here" or "runs_elsewhere" && Arg("passed") == "0")
+            text = Named(K.CodeNonePassed, new Dictionary<string, string> { ["text"] = text });
         if (reason.Code is "runs_here" or "runs_elsewhere" or "no_history" && Arg("busy_percent") is { } busy)
             text = Named(K.CodeBusyPercent, new Dictionary<string, string> { ["text"] = text, ["percent"] = busy });
         return text;

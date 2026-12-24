@@ -133,6 +133,19 @@ func Condition(influences []api.Influence, state map[string]float64) float64 {
 	return math.Min(maxCondition, math.Max(minCondition, math.Exp(sum)))
 }
 
+// strongest is the measured value that changes the run time most in this state.
+func strongest(influences []api.Influence, state map[string]float64) (sensor string) {
+	var most float64
+	for _, f := range influences {
+		if v, ok := state[f.Sensor]; ok && f.Spread > 0 {
+			if e := math.Abs(math.Log1p(f.Effect) * standard(v, f.Mean, f.Spread)); e > most {
+				sensor, most = f.Sensor, e
+			}
+		}
+	}
+	return sensor
+}
+
 func standard(v, mean, spread float64) float64 {
 	return math.Max(-farOut, math.Min(farOut, (v-mean)/spread))
 }
