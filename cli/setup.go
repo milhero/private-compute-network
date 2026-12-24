@@ -36,11 +36,11 @@ type setup struct {
 	root    bool
 }
 
-// The kind of computer this is; tests replace it.
-var thisSystem, thisArch = runtime.GOOS, runtime.GOARCH
+// The kind of computer this is and whether root runs pcn; tests replace them.
+var thisSystem, thisArch, asRoot = runtime.GOOS, runtime.GOARCH, os.Geteuid() == 0
 
 func (a *App) setupCmd() *cobra.Command {
-	s := setup{App: a, system: thisSystem, root: os.Geteuid() == 0}
+	s := setup{App: a, system: thisSystem, root: asRoot}
 	var fresh bool
 	cmd := &cobra.Command{
 		Use:   "setup [code]",

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,12 +31,9 @@ type bench struct {
 
 func newComputer(t *testing.T, h *testhub.Hub, system string) (*testApp, *bench) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root is set up in another way")
-	}
-	was, arch := thisSystem, thisArch
-	thisSystem, thisArch = system, "arm64"
-	t.Cleanup(func() { thisSystem, thisArch = was, arch })
+	was, arch, root := thisSystem, thisArch, asRoot
+	thisSystem, thisArch, asRoot = system, "arm64", false
+	t.Cleanup(func() { thisSystem, thisArch, asRoot = was, arch, root })
 	t.Setenv("PCN_HOME", t.TempDir()) // no hub of the machine the tests run on
 	app := newApp(t, t.TempDir())
 	c := &bench{t: t, hub: h, config: app.Paths.Config}
