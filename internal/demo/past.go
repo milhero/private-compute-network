@@ -35,9 +35,28 @@ func (n *Network) remember(now time.Time) error {
 	if err := p.begin(); err != nil {
 		return err
 	}
-	for ago := 59; ago > 0; ago-- {
-		at := now.Add(-time.Duration(ago) * time.Minute)
-		for _, m := range awake() {
+	return p.measure()
+}
+
+// measured is how far back the devices were measured.
+const measured = 7 * 24 * time.Hour
+
+// measure fills in what the devices reported, the closer to now the more often.
+func (p *past) measure() error {
+	step := 20 * time.Minute
+	for ago := measured; ago > 0; ago -= step {
+		switch ago {
+		case 24 * time.Hour:
+			step = 5 * time.Minute
+		case time.Hour:
+			step = time.Minute
+		}
+		at := p.now.Add(-ago)
+		p.set(at)
+		for _, m := range machines {
+			if ago < m.off {
+				continue
+			}
 			busy := map[string]work{}
 			for _, d := range p.done {
 				if d.device == m.name && d.from.Before(at) && d.to.After(at) {
@@ -45,7 +64,12 @@ func (n *Network) remember(now time.Time) error {
 				}
 			}
 			load := m.load(busy, p.r.Float64())
-			n.server.Load.Add(m.name, at, load.CPUPercent, load.Busiest())
+			if err := p.n.store.Measure(m.name, load); err != nil {
+				return err
+			}
+			if ago < time.Hour {
+				p.n.server.Load.Add(m.name, at, load.CPUPercent, load.Busiest())
+			}
 		}
 	}
 	return nil
@@ -186,7 +210,7 @@ func (p *past) job(w work, created time.Time) error {
 	}
 	p.set(end)
 	_, err = p.n.store.Finish(id, best.name, api.FinishReport{LeaseGen: 1, State: state, ExitCode: &exit, Timings: api.Timings{Run: api.Duration(end.Sub(start))}})
-	if p.now.Sub(end) < time.Hour {
+	if p.now.Sub(end) < measured {
 		p.done = append(p.done, did{id, best.name, w, start, end})
 	}
 	return err

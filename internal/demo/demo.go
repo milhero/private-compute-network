@@ -38,6 +38,7 @@ type machine struct {
 	cores int
 	mem   api.Bytes
 	slots int
+	gpu   bool
 	// slow is how much longer a job takes than on the fastest.
 	slow float64
 	// idle is its load without a job, in percent.
@@ -48,9 +49,9 @@ type machine struct {
 
 var machines = []machine{
 	{name: "laptop", roles: []api.Role{api.RoleAgent, api.RoleClient, api.RoleAdmin}, os: "darwin", arch: "arm64", cores: 10, mem: 16 * api.GiB, slots: 1, slow: 1.4, idle: 14},
-	{name: "desktop", roles: []api.Role{api.RoleAgent}, os: "linux", arch: "amd64", cores: 16, mem: 32 * api.GiB, slots: 2, slow: 1, idle: 4},
+	{name: "desktop", roles: []api.Role{api.RoleAgent}, os: "linux", arch: "amd64", cores: 16, mem: 32 * api.GiB, slots: 2, gpu: true, slow: 1, idle: 4},
 	{name: "mini", roles: []api.Role{api.RoleAgent}, os: "linux", arch: "amd64", cores: 4, mem: 16 * api.GiB, slots: 1, slow: 2.3, idle: 2},
-	{name: "old-laptop", roles: []api.Role{api.RoleAgent}, os: "linux", arch: "amd64", cores: 4, mem: 8 * api.GiB, slots: 1, slow: 3, off: 26 * time.Hour},
+	{name: "old-laptop", roles: []api.Role{api.RoleAgent}, os: "linux", arch: "amd64", cores: 4, mem: 8 * api.GiB, slots: 1, slow: 3, idle: 6, off: 26 * time.Hour},
 }
 
 // Network is a demo that runs.
@@ -222,21 +223,28 @@ func awake() []machine {
 // load is what a device reports with these jobs on it.
 func (m machine) load(jobs map[string]work, noise float64) api.Load {
 	l := api.Load{Cores: m.cores, MemTotal: m.mem, MemFree: m.mem * 7 / 10, DiskFree: 240 * api.GiB, CacheUsed: 6 * api.GiB, Jobs: map[string]api.JobUsage{}}
-	busy := m.idle * (0.6 + 0.8*noise)
+	busy, graphics := m.idle*(0.6+0.8*noise), 2*noise
 	for id, w := range jobs {
 		cpus := min(w.cpus, float64(m.cores)) * (0.7 + 0.25*noise)
 		memory := api.Bytes(float64(w.mem) * (0.55 + 0.1*noise))
 		l.Jobs[id] = api.JobUsage{CPUs: cpus, Memory: memory, CPULimit: w.cpus, MemoryLimit: w.mem, Processes: 20}
 		busy += cpus / float64(m.cores) * 100
 		l.MemFree -= min(memory, l.MemFree/2)
+		if w.kind == api.KindVideo {
+			graphics = 60 + 25*noise
+		}
 	}
 	l.CPUPercent = min(busy, 100)
+	l.Sensors = map[string]float64{api.SensorCPUTemp: 38 + 0.4*l.CPUPercent}
+	if m.gpu {
+		l.Sensors[api.SensorGPU], l.Sensors[api.SensorGPUTemp], l.Sensors[api.SensorGPUWatts] = graphics, 34+0.4*graphics, 15+1.8*graphics
+	}
 	return l
 }
 
 func (m machine) heartbeat(l api.Load) api.Heartbeat {
 	return api.Heartbeat{
 		OS: m.os, Arch: m.arch, Runtime: "docker", Isolated: true, Load: l, Features: api.AgentFeatures(),
-		Limits: api.Limits{MaxJobs: m.slots, CPUs: float64(m.cores), Memory: m.mem * 3 / 4},
+		Limits: api.Limits{MaxJobs: m.slots, CPUs: float64(m.cores), Memory: m.mem * 3 / 4, GPU: m.gpu},
 	}
 }

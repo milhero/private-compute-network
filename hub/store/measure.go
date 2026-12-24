@@ -28,8 +28,8 @@ const (
 	KeepHours   = 2 * 365 * 24 * time.Hour
 )
 
-// measure adds one load report to the device's current minute and hour and to its running jobs.
-func (s *Store) measure(name string, load api.Load) error {
+// Measure adds one load report to the device's current minute and hour and to its running jobs.
+func (s *Store) Measure(name string, load api.Load) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
