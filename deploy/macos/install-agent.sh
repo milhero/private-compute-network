@@ -55,6 +55,26 @@ pool6="$(range network_pool_v6 "$pool6" fd00:7063:6e00::/48)"
 run() {
 	if $dry; then echo "would run: $*"; else "$@"; fi
 }
+# restart DOMAIN LABEL PLIST [sudo]: launchctl does not wait for a service that is still ending its jobs, and
+# refuses to start it again until it is gone.
+restart() {
+	local domain="$1" label="$2" plist="$3" as="${4:-}"
+	if $dry; then
+		echo "would run: ${as:+$as }launchctl bootout $domain/$label"
+		echo "would run: ${as:+$as }launchctl bootstrap $domain $plist"
+		return
+	fi
+	$as launchctl bootout "$domain/$label" 2>/dev/null || true
+	for _ in $(seq 60); do
+		launchctl print "$domain/$label" >/dev/null 2>&1 || break
+		sleep 1
+	done
+	for _ in 1 2 3 4; do
+		$as launchctl bootstrap "$domain" "$plist" 2>/dev/null && return
+		sleep 1
+	done
+	$as launchctl bootstrap "$domain" "$plist"
+}
 # put FILE MODE: writes stdin to a root-owned file.
 put() {
 	local tmp
@@ -127,8 +147,7 @@ printf '%s\n' "$anchor" | put /etc/pf.anchors/pcn 0644
 run sudo install -d -m 0755 -o root -g wheel /usr/local/libexec
 sed -e "s|@POOL@|$pool|g" "$here/pcn-isolation.in" | put /usr/local/libexec/pcn-isolation 0755
 put /Library/LaunchDaemons/pcn.isolation.plist 0644 < "$here/pcn.isolation.plist"
-run sudo launchctl bootout system/pcn.isolation 2>/dev/null || true
-run sudo launchctl bootstrap system /Library/LaunchDaemons/pcn.isolation.plist
+restart system pcn.isolation /Library/LaunchDaemons/pcn.isolation.plist sudo
 
 echo "== 3. agent service"
 agents="$HOME/Library/LaunchAgents"
@@ -141,8 +160,7 @@ else
 	mkdir -p "$agents" "$logs"
 	printf '%s\n' "$content" > "$plist"
 fi
-run launchctl bootout "gui/$(id -u)/pcn.agent" 2>/dev/null || true
-run launchctl bootstrap "gui/$(id -u)" "$plist"
+restart "gui/$(id -u)" pcn.agent "$plist"
 conf="${PCN_HOME:-$HOME/Library/Application Support/Private Compute Network}/config/agent.crt"
 if [[ -f "$conf" ]]; then
 	echo "agent (re)started; check with: pcn-agent check"
