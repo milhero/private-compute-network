@@ -77,6 +77,42 @@ test('projects', async () => {
   assert.ok(fastest.textContent.startsWith('desktop') && fastest.textContent.includes(t('Projects_Fastest')), shop.textContent);
 });
 
+test('statistics, and the runs behind a number', async () => {
+  location.hash = 'statistics';
+  const used = name => root.all(n => n.getAttribute('class') === 'usage' && n.textContent.startsWith(name));
+  await loaded(t('Nav_Statistics'), () => used('desktop').length > 0 && used('trailer').length > 0);
+  for (const range of [t('Period_Today'), t('Span_All'), t('Span_Days', 30)]) {
+    click(range);
+    await loaded(t('Nav_Statistics'), () => text().includes({[t('Period_Today')]: t('Chart_Today'), [t('Span_All')]: t('Stats_ChartSince', '')}[range] ?? t('Stats_ChartDays', 30)));
+  }
+  assert.ok(text().includes(t('Stats_Unused')), 'old-laptop did nothing');
+  used('trailer')[0].click();
+  await loaded(t('Nav_History'), () => root.all(n => n.getAttribute('role') === 'row').length > 5);
+  assert.ok(root.all(n => n.getAttribute('role') === 'row').slice(1).every(n => n.textContent.includes('trailer')));
+});
+
+test('a device', async () => {
+  location.hash = 'device/desktop';
+  await loaded('desktop', () => text().includes(t('Device_Temperature')) && root.all(n => n.localName === 'path' && n.getAttribute('d')?.includes('L')).length >= 5);
+  assert.ok(text().includes(t('Device_Graphics')) && text().includes(t('Device_LimitCores')));
+  click(t('Color_pink'));
+  await loaded('desktop', () => buttons(t('Color_pink'))[0].getAttribute('aria-pressed') === 'true');
+  click(t('PauseNow'));
+  await loaded('desktop', () => buttons(t('ResumeDevice')).length > 0);
+  click(t('ResumeDevice'));
+  await loaded('desktop', () => buttons(t('PauseNow')).length > 0);
+  root.all(n => n.localName === 'button' && n.getAttribute('class') === 'row').at(-1).click();
+  await loaded('desktop', () => root.querySelector('pre'));
+  assert.match(location.hash, /^#device\/desktop\/j-/);
+  click(t('Log_Close'));
+  await loaded('desktop', () => !root.querySelector('pre'));
+  click(t('Device_AllJobs'));
+  await loaded(t('Nav_History'), () => root.all(n => n.getAttribute('role') === 'row').length > 5);
+  location.hash = 'device/nobody';
+  await loaded('nobody', () => text().includes(t('Load_NotFound')));
+  location.hash = 'projects';
+});
+
 test('invite a device and take it back', async () => {
   click(t('ManageDevices') + ' …');
   await loaded(t('Nav_Projects'), () => buttons(t('AddDevice')).length > 0);

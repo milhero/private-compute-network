@@ -1,7 +1,11 @@
 // Asks the hub, through the server these pages come from, and keeps what is known of the network.
-import {isEnded, readDevice, readJob} from './read.js';
+import {joined, ranges, startOfDay} from './model.js';
+import {isEnded, readDevice, readJob, readMeasured, readStats} from './read.js';
 
 const pollEvery = 5_000, fresh = 30_000, keep = 300_000, page = 1000;
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// The hub counts 366 days at once at most.
+const year = 365, mostYears = 20;
 
 export class Problem extends Error {
   constructor(code, status = 0) {
@@ -22,6 +26,7 @@ export class Net {
     this.jobs = [];
     this.updated = null;
     this.answers = new Map();
+    this.shown = new Map();
     this.revision = 0;
   }
 
@@ -165,6 +170,35 @@ export class Net {
         });
     }
     return known;
+  }
+
+  // The same for a page that is asked for something else, such as a longer time: until that is there, the
+  // answer before it stays.
+  useNext(place, key, load) {
+    const known = this.use(key, load);
+    if (known.value !== undefined || known.problem) this.shown.set(place, known);
+    return this.shown.get(place) ?? known;
+  }
+
+  async stats({from, to, bucket, group}) {
+    return readStats(await this.get('/v1/stats?' + new URLSearchParams({from: new Date(from).toISOString(), to: new Date(to).toISOString(), bucket, tz: zone, group})));
+  }
+
+  // What each device or project did in a range of days. Everything is asked for year by year, back to one
+  // without a job.
+  async statsOf(range, group, now) {
+    const parts = [], days = ranges[range] ?? year;
+    let to = startOfDay(now, 1);
+    do {
+      const from = startOfDay(to, -days);
+      parts.unshift(await this.stats({from, to, bucket: range === 'today' ? 'hour' : 'day', group}));
+      to = from;
+    } while (range === 'all' && parts[0].totals.length > 0 && parts.length < mostYears);
+    return joined(parts);
+  }
+
+  async measured(device, hours, values) {
+    return readMeasured(await this.get(`/v1/devices/${encodeURIComponent(device)}/measurements?` + new URLSearchParams({hours, values})));
   }
 
   async jobList(filter) {

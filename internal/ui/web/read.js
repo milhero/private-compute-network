@@ -53,7 +53,19 @@ export function readDevice(d) {
   return {
     name: d.name, roles: list(d.roles), color: d.color || null, online: Boolean(d.online), paused: Boolean(d.paused),
     blocked: d.blocked || null, blockedReason: d.blocked_reason ?? null, running: list(d.running),
-    lastSeen: time(d.last_seen), wakeable: Boolean(d.wake), cpu: d.load?.cpu_percent ?? 0, usage: d.load?.jobs ?? {},
+    lastSeen: time(d.last_seen), wakeable: Boolean(d.wake), projects: list(d.projects), ...readLimits(d.limits ?? {}), ...readNow(d.load ?? {}),
+  };
+}
+
+const readLimits = l => ({limits: {cpus: l.cpus ?? 0, memory: l.memory ?? 0, gpu: Boolean(l.gpu), jobs: l.max_jobs ?? 0}});
+
+function readNow(l) {
+  // In WSL the memory of Windows around it counts.
+  const host = l.host_mem_total > 0;
+  return {
+    cpu: l.cpu_percent ?? 0, usage: l.jobs ?? {}, cores: l.cores ?? 0, sensors: l.sensors ?? {},
+    memory: {free: (host ? l.host_mem_free : l.mem_free) ?? 0, total: (host ? l.host_mem_total : l.mem_total) ?? 0, sensor: host ? 'host_mem_free' : 'mem_free'},
+    disk: {free: l.disk_free ?? 0, cache: l.cache_used ?? 0},
   };
 }
 
@@ -73,6 +85,15 @@ export function readStats(s) {
 export function readLoad(l) {
   return Object.fromEntries(Object.entries(l.devices ?? {}).map(([name, points]) =>
     [name, list(points).map(p => ({at: time(p.at), cpu: p.cpu_percent ?? 0}))]));
+}
+
+// What a device measured over time, and what the hub learned from it.
+export function readMeasured(m) {
+  return {
+    points: list(m.points).map(p => ({at: time(p.at), values: Object.fromEntries(Object.entries(p.values ?? {}).map(([name, [samples, mean]]) => [name, {samples, mean}]))})),
+    slowdown: m.slowdown ?? 0, runs: m.runs ?? 0,
+    influences: list(m.influences).map(i => ({sensor: i.sensor ?? '', effect: i.effect ?? 0, mean: i.mean ?? 0, spread: i.spread ?? 0})),
+  };
 }
 
 // How long a job has been running, or ran. A job that took an earlier result never did.

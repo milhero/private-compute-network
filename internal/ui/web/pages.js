@@ -1,21 +1,17 @@
-// The four pages: overview, jobs, history and projects.
+// The pages overview, jobs, history and projects.
 import {h} from './dom.js';
 import {bars, day, legend} from './charts.js';
-import {button, choice, colorOfState, details, dot, failure, icon, jobRow, line, pageOf, segments} from './parts.js';
-import {colorOf, jobGroups, overview, periodRange, projectDays, projects, rangeStart, startOfDay, timeline} from './model.js';
-import {elapsed, isActive, readStats} from './read.js';
+import {button, card, choice, colorOfState, details, deviceColor, dot, failure, figures, icon, jobRow, line, pageOf, segments} from './parts.js';
+import {jobGroups, overview, periodRange, projectDays, projects, rangeStart, startOfDay, timeline} from './model.js';
+import {elapsed, isActive} from './read.js';
 import {separator} from './format.js';
 
 const dayLength = 86_400_000;
-const card = (kind, ...content) => h('section', {class: 'card ' + kind}, content);
-const deviceColor = (app, name) => 'device-' + colorOf(app.net.members, name);
-const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function overviewPage(app) {
   const {f, net, state, now} = app, {period} = state;
   const range = periodRange(period, now);
-  const stats = (key, from, to) => net.use(`stats ${key} ${range.from}`, async () =>
-    readStats(await net.get('/v1/stats?' + new URLSearchParams({from: new Date(from).toISOString(), to: new Date(to).toISOString(), bucket: range.bucket, tz: zone, group: 'device'}))));
+  const stats = (key, from, to) => net.use(`stats ${key} ${range.from}`, () => net.stats({from, to, bucket: range.bucket, group: 'device'}));
   const current = stats('now', range.from, range.to), previous = stats('before', range.previousFrom, range.previousTo);
   const today = startOfDay(now);
   // From a day earlier: a job that began before midnight and ran into today is on today's chart, too.
@@ -23,16 +19,15 @@ export function overviewPage(app) {
   const latest = net.use('latest', () => net.jobList({limit: 20}));
   const problem = current.problem ?? previous.problem ?? loaded.problem ?? latest.problem;
   const jobs = newest(loaded.value, latest.value, net.jobs);
-  const model = overview({current: current.value, previous: previous.value, jobs, now});
+  const model = overview({period, current: current.value, previous: previous.value, jobs, now});
   const chartTitle = {today: 'Chart_Today', week: 'Chart_Week', month: 'Chart_Month'}[period];
   const activity = timeline({jobs, devices: app.devices.map(d => d.device), from: today, to: startOfDay(now, 1), now});
   return pageOf(f.t('Nav_Overview'),
     segments(period, [['today', f.t('Period_Today')], ['week', f.t('Period_Week')], ['month', f.t('Period_Month')]], period => app.set({period}), f.t('Nav_Overview')),
-    problem ? failure(app, problem) : h('div', {class: 'figures'}, figures(f, model, period, current.value).map(([title, value, detail, kind]) =>
-      card('figure', h('h2', null, title), h('strong', null, value), line(detail, kind ?? 'soft')))),
+    problem ? failure(app, problem) : figures(counts(f, model, period, current.value)),
     h('div', {class: 'columns even'},
       card('', runningNow(app, model)),
-      card('', h('div', {class: 'title'}, h('h2', null, f.t(chartTitle)), legend(app, model.chart)), current.value ? bars(app, model.chart, period) : h('div', {class: 'chart'}))),
+      card('', h('div', {class: 'title'}, h('h2', null, f.t(chartTitle)), legend(app, model.chart)), current.value ? bars(app, model.chart) : h('div', {class: 'chart'}))),
     h('div', {class: 'columns wide'},
       card('', h('div', {class: 'title'}, h('h2', null, f.t('Timeline_Today')), h('span', {class: 'soft'}, f.t('Timeline_Hint'))), dayChart(app, activity, app.showLog)),
       card('', h('h2', null, f.t('Recent')),
@@ -48,7 +43,7 @@ function newest(...lists) {
   return [...by.values()];
 }
 
-function figures(f, m, period, loaded) {
+function counts(f, m, period, loaded) {
   const count = f.t({today: 'Kpi_JobsToday', week: 'Kpi_JobsWeek', month: 'Kpi_JobsMonth'}[period]);
   if (!loaded) return [count, f.t('Kpi_Computed'), f.t('Kpi_Succeeded')].map(title => [title, '\u{a0}', '\u{a0}']);
   const idle = f.t(m.count > 0 ? 'Kpi_NoneFinished' : 'Kpi_NoJobs');
@@ -176,7 +171,7 @@ export class History {
         choice(filter.project, [[null, f.t('Filter_AllProjects')], ...known], project => this.choose({project}), f.t('Column_Project')),
         choice(filter.device, [[null, f.t('Filter_AllDevices')], ...devices], device => this.choose({device}), f.t('Column_Device')),
         choice(filter.state, [[null, f.t('Filter_AllStates')], ...states.map(s => [s, f.state(s)])], state => this.choose({state}), f.t('Column_Status')),
-        choice(filter.range, [['today', f.t('Range_Today')], ['week', f.t('Range_Week')], ['month', f.t('Range_Month')], ['all', f.t('Range_All')]], range => this.choose({range}), f.t('Column_Start'))),
+        choice(filter.range, [['today', f.t('Range_Today')], ['threeDays', f.t('Range_ThreeDays')], ['week', f.t('Range_Week')], ['month', f.t('Range_Month')], ['all', f.t('Range_All')]], range => this.choose({range}), f.t('Column_Start'))),
       card('table', h('div', {role: 'table', 'aria-label': f.t('Nav_History')},
         h('div', {role: 'row', class: 'head'}, ['Job', 'Project', 'Device', 'Start', 'Duration', 'Status'].map(c => h('span', {role: 'columnheader'}, f.t('Column_' + c)))),
         this.rows.map(job => this.row(net.jobs.find(j => j.id === job.id) ?? job, now))),

@@ -84,3 +84,24 @@ test('a log arrives whole, wherever it is cut', async () => {
   await n.log('j-1', undefined, piece => { text += piece; });
   assert.equal(text, 'grün ✓\n');
 });
+
+test('everything is counted year by year, back to one without a job', async () => {
+  const year = (...totals) => () => answer({bucket: 'day', buckets: [], totals});
+  const n = net(year({key: 'pc', jobs: 2, compute: '1m'}), year({key: 'pc', jobs: 1, compute: '30s'}), year());
+  const all = await n.statsOf('all', 'device', Date.now());
+  assert.deepEqual([all.totals[0].jobs, all.totals[0].compute, n.asked.length], [3, 90, 3]);
+  const [from, to] = [0, 1].map(i => new URL(n.asked[i][1], 'http://hub').searchParams);
+  assert.equal(from.get('from'), to.get('to'));
+  await n.statsOf('week', 'device', Date.now());
+  assert.equal(n.asked.length, 4);
+});
+
+test('an answer stays until the next one is there', async () => {
+  const n = net(), ask = (key, value) => n.useNext('page', key, async () => value);
+  ask('a', 1);
+  await null;
+  assert.equal(ask('a', 1).value, 1);
+  assert.equal(ask('b', 2).value, 1);
+  await null;
+  assert.equal(ask('b', 2).value, 2);
+});

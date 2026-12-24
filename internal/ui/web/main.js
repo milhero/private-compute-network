@@ -7,12 +7,15 @@ import {Log} from './log.js';
 import {tips} from './charts.js';
 import {button} from './parts.js';
 import {History, jobsPage, overviewPage, projectsPage} from './pages.js';
+import {statisticsPage} from './statistics.js';
+import {devicePage} from './device.js';
 import {devicesOf, sidebarView} from './devices.js';
 import {isActive, isEnded} from './read.js';
 
 const pages = {
   overview: ['Nav_Overview', overviewPage], jobs: ['Jobs', jobsPage],
   history: ['Nav_History', app => app.history.page()], projects: ['Nav_Projects', projectsPage],
+  statistics: ['Nav_Statistics', statisticsPage], device: [null, devicePage],
 };
 
 const locale = navigator.languages.find(l => l.slice(0, 2) in texts) ?? 'en';
@@ -23,10 +26,10 @@ const isKey = text => /^[0-9a-f]{64}$/.test(text);
 class App {
   constructor(net, info) {
     Object.assign(this, {net, info, f, now: Date.now(), known: null, note: null});
-    this.state = {page: 'overview', period: 'today', device: null, details: null, log: null, cancelling: null, managing: null};
+    this.state = {page: 'overview', device: null, period: 'today', range: 'week', span: 'day', details: null, log: null, cancelling: null, managing: null};
     this.history = new History(this);
     this.showLog = job => this.open(isEnded(job) ? 'history' : 'jobs', job);
-    this.openLog = job => this.open(this.state.page, job);
+    this.openLog = job => this.open(this.place, job);
   }
 
   set(change) {
@@ -42,24 +45,34 @@ class App {
     });
   }
 
-  open(page, job) {
+  // The page that is open, as the address has it.
+  get place() { return this.state.page === 'device' ? 'device/' + encodeURIComponent(this.state.device) : this.state.page; }
+
+  open(place, job) {
     this.known = job;
-    location.hash = page + '/' + encodeURIComponent(job.id);
+    location.hash = place + '/' + encodeURIComponent(job.id);
   }
 
-  closeLog() { location.hash = this.state.page; }
+  closeLog() { location.hash = this.place; }
+
+  // The history with nothing but the runs somebody asked for.
+  showRuns(filter) {
+    this.history.choose({project: null, device: null, state: null, ...filter});
+    location.hash = 'history';
+  }
 
   // The address says which page and which log are open.
   follow() {
     const hash = location.hash.slice(1);
     if (isKey(hash)) return location.reload();
-    const [page, id] = hash.split('/').map(decodeURIComponent);
+    const [page, ...rest] = hash.split('/').map(decodeURIComponent);
+    const device = page === 'device' && rest.shift() || null, [id] = rest;
     let {log} = this.state;
     if (log?.id !== id) {
       log?.close();
       log = id ? new Log(this, id, [this.known, ...this.net.jobs].find(j => j?.id === id)) : null;
     }
-    this.set({page: page in pages ? page : 'overview', log});
+    this.set({page: page in pages && (device || page !== 'device') ? page : 'overview', device, log});
   }
 
   get scrolled() { return root.querySelector('main')?.scrollTop ?? 0; }
@@ -114,7 +127,7 @@ class App {
     // In the order of the sidebar, wherever devices are listed.
     this.devices = devicesOf(this);
     const [title, page] = pages[state.page];
-    document.title = f.t(title) + ' – Private Compute Network';
+    document.title = (title ? f.t(title) : state.device) + ' – Private Compute Network';
     draw(root, [
       sidebarView(this), page(this), state.log?.view(),
       state.managing?.view(), state.cancelling && this.cancelView(state.cancelling),

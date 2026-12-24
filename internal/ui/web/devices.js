@@ -1,11 +1,9 @@
 // The sidebar with the pages and devices, and the dialog that lets devices in and removes them.
 import {h} from './dom.js';
 import {curve} from './charts.js';
-import {button, colorOfShow, dot, icon, line} from './parts.js';
-import {colorOf, purposes, sidebar, sixDigits} from './model.js';
+import {button, colorOfShow, deviceColor, dot, icon, line} from './parts.js';
+import {purposes, sidebar, sixDigits} from './model.js';
 import {readLoad} from './read.js';
-
-const colors = ['blue', 'purple', 'teal', 'green', 'orange', 'pink', 'indigo', 'yellow'];
 
 export function devicesOf({net, info, now}) {
   const load = net.use('load', async () => readLoad(await net.get('/v1/load?minutes=60')));
@@ -17,7 +15,7 @@ export function sidebarView(app) {
   const waiting = net.jobs.filter(j => j.state === 'queued').length;
   const item = (page, text, count) => h('a', {href: '#' + page, 'aria-current': state.page === page ? 'page' : null}, icon(page), h('span', null, text), count > 0 && h('b', null, f.number(count)));
   return h('nav', {class: 'sidebar', key: 'sidebar'},
-    h('div', {class: 'pages'}, item('overview', f.t('Nav_Overview')), item('jobs', f.t('Jobs'), waiting), item('history', f.t('Nav_History')), item('projects', f.t('Nav_Projects'))),
+    h('div', {class: 'pages'}, item('overview', f.t('Nav_Overview')), item('jobs', f.t('Jobs'), waiting), item('history', f.t('Nav_History')), item('projects', f.t('Nav_Projects')), item('statistics', f.t('Nav_Statistics'))),
     h('h3', null, f.t('Devices')),
     h('div', {class: 'devices'}, devices.map(d => deviceRow(app, d)),
       devices.length === 0 && net.connected && h('p', {class: 'soft'}, f.t('NoDevices')),
@@ -28,27 +26,12 @@ export function sidebarView(app) {
 }
 
 function deviceRow(app, {device, show, load, curve: points}) {
-  const {f, net, state, now} = app, open = state.device === device.name && show !== 'new';
-  const status = f.deviceStatus(device, net.jobs, now);
-  const act = (path, body) => app.attempt(async () => {
-    await net.send('POST', `/v1/devices/${encodeURIComponent(device.name)}/${path}`, body);
-    await net.refresh();
-  });
-  return h('div', {class: open ? 'device open' : 'device', key: device.name},
-    h('button', {type: 'button', disabled: show === 'new', 'aria-expanded': String(open), onclick: () => app.set({device: open ? null : device.name})},
-      dot(colorOfShow[show]), line(device.name, 'mono'), h('span', {class: 'second'}, load === null ? '' : f.percent(load)),
-      line(status, 'soft'), points.some(p => p !== null) && curve(points, 'device-' + colorOf(net.members, device.name))),
-    open && h('div', {class: 'acts'},
-      !device.online && device.wakeable && button(f.t('WakeDevice'), () => act('wake'), 'small'),
-      device.paused ? button(f.t('ResumeDevice'), () => act('pause', {mode: ''}), 'small')
-        : [h('span', {class: 'soft'}, f.t('PauseDevice')), button(f.t('PauseNow'), () => act('pause', {mode: 'now'}), 'small'), button(f.t('PauseAfterJob'), () => act('pause', {mode: 'after-job'}), 'small')],
-      h('div', {class: 'colors', role: 'group', 'aria-label': f.t('DeviceColors')}, colors.map(c => h('button', {
-        type: 'button', title: f.t('Color_' + c), 'aria-label': f.t('Color_' + c), 'aria-pressed': String(colorOf(net.members, device.name) === c), style: {background: `var(--device-${c})`},
-        onclick: () => app.attempt(async () => {
-          await net.send('PUT', `/v1/devices/${encodeURIComponent(device.name)}/appearance`, {color: c});
-          await net.refresh();
-        }),
-      })))));
+  const {f, net, state, now} = app, {name} = device;
+  const content = [dot(colorOfShow[show]), line(name, 'mono'), h('span', {class: 'second'}, load === null ? '' : f.percent(load)),
+    line(f.deviceStatus(device, net.jobs, now), 'soft'), points.some(p => p !== null) && curve(points, deviceColor(app, name))];
+  // One that never was here has nothing to show yet.
+  if (show === 'new') return h('div', {class: 'device', key: name}, content);
+  return h('a', {class: 'device', key: name, href: '#device/' + encodeURIComponent(name), 'aria-current': state.device === name ? 'page' : null}, content);
 }
 
 // Leads through letting one device in: what it is for, the command for it, the number it shows.

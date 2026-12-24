@@ -96,11 +96,21 @@ export class Format {
     return this.date(at, 'moment', {day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
   }
 
-  // The label under a bar of the chart: the hour, the day of the week or, for a month, the day.
-  barLabel(start, bucket, month) {
-    const d = new Date(start);
-    if (bucket === 'hour') return String(d.getHours());
-    return month ? String(d.getDate()) : this.date(start, 'weekday', {weekday: 'short'}).replace(/\.$/, '');
+  // The label under a bar of a chart.
+  barLabel(start, unit) {
+    switch (unit) {
+      case 'hour': return String(new Date(start).getHours());
+      case 'weekday': return this.date(start, unit, {weekday: 'short'}).replace(/\.$/, '');
+      case 'day': return String(new Date(start).getDate());
+      case 'week': return this.date(start, unit, {day: 'numeric', month: 'numeric'});
+    }
+    return this.date(start, 'month', {month: 'short'});
+  }
+
+  // What a bar covers, for the pointer.
+  barSpan(start, unit) {
+    if (unit === 'week') return this.t('Stats_From', this.day(start));
+    return unit === 'month' ? this.date(start, 'year', {month: 'long', year: 'numeric'}) : this.barLabel(start, unit);
   }
 
   delta(count, period) {
@@ -200,6 +210,102 @@ export class Format {
     if (!job) return this.t('Device_Computing');
     const more = device.running.length - 1, name = this.jobName(job);
     return more === 0 ? name : more === 1 ? this.t('AndOneMore', name) : this.t('AndMore', name, more);
+  }
+
+  // What a device has and how much of it is in use now.
+  deviceFigures({cpu, cores, sensors, memory, disk}) {
+    const said = (...parts) => parts.filter(Boolean).join(separator);
+    const measured = name => name in sensors ? this.measured(name, sensors[name]) : '';
+    const list = [[this.t('Device_Processor'), this.percent(cpu), said(cores > 0 && this.t('Device_Cores', cores), measured('cpu_temp'))]];
+    if ('gpu_percent' in sensors) list.push([this.t('Device_Graphics'), this.percent(sensors.gpu_percent), said(measured('gpu_temp'), measured('gpu_watts'))]);
+    if (memory.total > 0) list.push([this.t('Device_MemoryFree'), this.bytes(memory.free), this.t('Device_Of', this.bytes(memory.total))]);
+    if (disk.free > 0) list.push([this.t('Device_DiskFree'), this.bytes(disk.free), disk.cache > 0 ? this.t('Device_Cache', this.bytes(disk.cache)) : '\u{a0}']);
+    return list;
+  }
+
+  // What jobs may use of a device.
+  deviceLimits({limits, cores, projects}) {
+    const count = this.decimal(limits.cpus);
+    return [
+      [this.t('Device_LimitCores'), cores > 0 ? this.t('Device_OfTotal', count, cores) : count],
+      [this.t('Device_Memory'), this.bytes(limits.memory)],
+      [this.t('Device_Graphics'), this.t(limits.gpu ? 'Device_Yes' : 'Device_No')],
+      [this.t('Device_LimitJobs'), this.jobCount(limits.jobs)],
+      [this.t('Nav_Projects'), projects.length ? projects.join(', ') : this.t('Device_AllProjects')],
+    ];
+  }
+
+  // What the hub found out about how long jobs take on a device, the strongest first.
+  deviceSlows({limits}, {slowdown, influences, runs}) {
+    // A number stays together with its unit.
+    const whole = text => text.replaceAll(' ', '\u{a0}');
+    const found = influences.filter(i => Math.abs(i.effect) >= 0.01).sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect)).slice(0, 3)
+      .map(({sensor, effect, mean, spread}) => this.t(effect > 0 ? 'Device_Longer' : 'Device_Shorter', this.texts['Sensor_' + sensor] ?? sensor.replaceAll('_', ' '),
+        whole(this.measured(sensor, mean + spread)), whole(this.measured(sensor, mean)), whole(this.percent(100 * Math.abs(effect)))));
+    // A device that takes one job at a time never has two side by side.
+    if (limits.jobs !== 1 && runs > 0 && slowdown >= 0.05) found.unshift(this.t('Device_Beside', whole(this.percent(100 * slowdown))));
+    return found.length ? found : [this.t('Device_NothingSlows', this.number(runs))];
+  }
+
+  // A measured value with the unit its name implies.
+  measured(sensor, value) {
+    const unit = {temp: 'Device_Celsius', mhz: 'Device_Megahertz', watts: 'Device_Watts'}[sensor.split('_').at(-1)];
+    if (unit) return this.t(unit, this.number(value, {maximumFractionDigits: 0}));
+    if (sensor === 'memory' || sensor.endsWith('_percent')) return this.percent(value);
+    if (['disk_read', 'disk_write', 'net_in', 'net_out', 'swap_io'].includes(sensor)) return this.t('Device_PerSecond', this.bytes(value));
+    if (['mem_free', 'mem_cached', 'host_mem_free', 'swap_used', 'disk_free', 'gpu_mem_used'].includes(sensor)) return this.bytes(value);
+    return this.decimal(value);
+  }
+
+  decimal(value) { return this.number(value, {maximumFractionDigits: 1}); }
+
+  curveName(name) { return name === 'memory' ? this.t('Device_Memory') : name.slice(0, 3).toUpperCase(); }
+
+  // "14:20: CPU 24 % · GPU 100 %", null where nothing was measured.
+  curveTip(span, at, lines, i) {
+    const parts = lines.filter(l => l.points[i] !== null).map(l => this.curveName(l.name) + ' ' + this.measured(l.name, l.points[i]));
+    if (parts.length === 0) return null;
+    return (span === 'week' ? this.barLabel(at, 'weekday') + ' ' : '') + this.timeOfDay(at) + ': ' + parts.join(separator);
+  }
+
+  // Statistics.
+
+  range(days) { return days === null ? this.t('Span_All') : days === 1 ? this.t('Period_Today') : this.t('Span_Days', days); }
+
+  jobCount(count) { return count === 1 ? this.t('Stats_OneJob') : this.t('Stats_JobCount', this.number(count)); }
+
+  // "Compute time today", "… in the last 7 days" or "… since Dec 17, 2026".
+  statisticsTitle({range, days, since}) {
+    if (range === 'today') return this.t('Chart_Today');
+    if (range !== 'all') return this.t('Stats_ChartDays', days);
+    return since === null ? this.t('Kpi_Computed') : this.t('Stats_ChartSince', this.day(since));
+  }
+
+  // The day, or today the hour, that computed most.
+  busiest({range, busiest}) {
+    if (!busiest) return '';
+    return range === 'today' ? this.t('Stats_BusiestHour', this.timeOfDay(busiest.start), this.length(busiest.total))
+      : this.t('Stats_BusiestDay', this.day(busiest.start), this.length(busiest.total));
+  }
+
+  statisticsFigures(m) {
+    const none = this.t('Kpi_NoJobs');
+    const spread = m.range === 'today' ? this.t('Stats_DevicesUsed', m.devices.filter(d => d.jobs > 0).length, m.devices.length)
+      : this.t('Stats_PerActiveDay', this.decimal(m.count / Math.max(1, m.activeDays)));
+    const list = [
+      [this.t('Jobs'), this.number(m.count), m.count > 0 ? spread : none],
+      [this.t('Kpi_Computed'), m.compute > 0 ? this.length(m.compute) : '–', m.count > 0 ? this.t('Stats_PerJob', this.length(m.compute / m.count)) : none],
+      m.counted === 0 ? [this.t('Kpi_Succeeded'), '–', none]
+        : [this.t('Kpi_Succeeded'), this.percent(m.succeeded / m.counted * 100), m.failed ? this.t('Kpi_Failed', this.number(m.failed)) : this.t('Kpi_NoneFailed'), m.failed ? 'bad' : 'soft'],
+    ];
+    if (m.saved > 0) list.push([this.t('Kpi_Faster'), this.length(m.saved), this.t('Kpi_FasterDetail')]);
+    return list;
+  }
+
+  // "on 5 of 7 days", "not used", or nothing for a single day.
+  used({jobs, activeDays}, days) {
+    if (jobs === 0) return this.t('Stats_Unused');
+    return days > 1 ? this.t('Stats_ActiveDays', activeDays, days) : '';
   }
 
   // Why a device takes no job, or a job has no device. A code this version does not know shows the hub's

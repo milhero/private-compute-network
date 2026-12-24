@@ -42,16 +42,22 @@ export function colorOf(devices, name) {
   return colorNames[sum % colorNames.length];
 }
 
-export function overview({current, previous, jobs, now}) {
-  const sum = (stats, key) => (stats?.totals ?? []).reduce((n, row) => n + row[key], 0);
+const sum = (stats, key) => (stats?.totals ?? []).reduce((n, row) => n + row[key], 0);
+const lengthOf = segments => segments.reduce((n, s) => n + s.time, 0);
+const chartOf = (bars, unit) => ({unit, bars, max: Math.max(0, ...bars.map(b => b.total))});
+
+// A bar for each hour or day, with a segment per device.
+function barsOf({buckets, bucket, to}, now) {
+  return buckets.map((b, i) => {
+    const end = buckets[i + 1]?.start ?? to ?? b.start + (bucket === 'hour' ? hour : 24 * hour);
+    const segments = b.rows.filter(r => r.compute > 0).map(r => ({device: r.key, time: r.compute}));
+    return {start: b.start, segments, total: lengthOf(segments), now: b.start <= now && now < end};
+  });
+}
+
+export function overview({period, current, previous, jobs, now}) {
   const count = sum(current, 'jobs'), succeeded = sum(current, 'succeeded'), failed = sum(current, 'failed');
   const queued = jobs.filter(j => j.state === 'queued').sort(oldest);
-  const buckets = current?.buckets ?? [];
-  const bars = buckets.map((b, i) => {
-    const end = buckets[i + 1]?.start ?? current.to ?? b.start + (current.bucket === 'hour' ? hour : 24 * hour);
-    const segments = b.rows.filter(r => r.compute > 0).map(r => ({device: r.key, time: r.compute}));
-    return {start: b.start, segments, total: segments.reduce((n, s) => n + s.time, 0), now: b.start <= now && now < end};
-  });
   return {
     count, delta: count - sum(previous, 'jobs'), succeeded, failed, counted: succeeded + failed,
     compute: sum(current, 'compute'),
@@ -59,7 +65,7 @@ export function overview({current, previous, jobs, now}) {
     saved: Math.max(0, current?.saved ?? 0),
     running: jobs.filter(isActive).sort(firstStarted).map(job => progress(job, now)),
     next: queued.slice(0, 2), waiting: queued.length,
-    chart: {bucket: current?.bucket ?? 'hour', bars, max: Math.max(0, ...bars.map(b => b.total))},
+    chart: chartOf(current ? barsOf(current, now) : [], {today: 'hour', week: 'weekday', month: 'day'}[period]),
     recent: jobs.filter(j => isEnded(j) && j.finished !== null).sort((a, b) => b.finished - a.finished).slice(0, 4),
   };
 }
@@ -147,9 +153,106 @@ export function jobGroups({jobs, devices}) {
   return waiting.length ? [...groups, {device: null, jobs: waiting}] : groups;
 }
 
-// When the jobs of the history start to count; null for all of them.
-export function rangeStart(range, now) {
-  return {today: startOfDay(now), week: startOfDay(now, -6), month: startOfDay(now, -29)}[range] ?? null;
+// How far back the history and the statistics go: so many days, today included, or everything.
+export const ranges = {today: 1, threeDays: 3, week: 7, month: 30, all: null};
+
+// When the jobs of a range start to count; null for all of them.
+export const rangeStart = (range, now) => ranges[range] ? startOfDay(now, 1 - ranges[range]) : null;
+
+// Several answers in a row as one.
+export function joined(parts) {
+  const totals = new Map();
+  for (const row of parts.flatMap(p => p.totals)) {
+    const all = totals.get(row.key) ?? {key: row.key, jobs: 0, succeeded: 0, failed: 0, compute: 0};
+    for (const key of ['jobs', 'succeeded', 'failed', 'compute']) all[key] += row[key];
+    totals.set(row.key, all);
+  }
+  return {...parts.at(-1), buckets: parts.flatMap(p => p.buckets), totals: [...totals.values()], saved: parts.reduce((n, p) => n + p.saved, 0)};
+}
+
+export function statistics({range, devices: stats, projects, members, now}) {
+  // Everything begins with the first job, not with the empty days before it.
+  const first = range === 'all' ? stats.buckets.findIndex(b => b.rows.length > 0) : 0;
+  const buckets = first < 0 ? [] : stats.buckets.slice(first);
+  const bars = barsOf({...stats, buckets}, now);
+  const member = name => members.find(d => d.name === name);
+  // A command line can own a job that never got a device; it is no device to list.
+  const used = stats.totals.filter(row => !member(row.key) || runsJobs(member(row.key)));
+  const unused = members.filter(d => runsJobs(d) && !stats.totals.some(row => row.key === d.name)).map(d => ({key: d.name, jobs: 0, compute: 0}));
+  const succeeded = sum(stats, 'succeeded'), failed = sum(stats, 'failed');
+  return {
+    range, count: sum(stats, 'jobs'), compute: sum(stats, 'compute'), succeeded, failed, counted: succeeded + failed, saved: Math.max(0, stats.saved),
+    days: ranges[range] ?? buckets.length, activeDays: buckets.filter(b => b.rows.length > 0).length,
+    since: range === 'all' ? buckets[0]?.start ?? null : null,
+    busiest: bars.reduce((most, bar) => bar.total > (most?.total ?? 0) ? bar : most, null),
+    devices: usage([...used, ...unused], stats.buckets), projects: usage(projects.totals, projects.buckets), chart: grouped(bars, range),
+  };
+}
+
+// How much of the compute time each device or project had, the busiest first.
+function usage(rows, buckets) {
+  const all = lengthOf(rows.map(r => ({time: r.compute})));
+  return rows.map(r => ({
+    name: r.key, jobs: r.jobs, compute: r.compute, share: all > 0 ? r.compute / all : 0,
+    activeDays: buckets.filter(b => b.rows.some(row => row.key === r.key && row.jobs > 0)).length,
+  })).sort((a, b) => b.compute - a.compute || b.jobs - a.jobs || byName(a.name, b.name));
+}
+
+// A long history has too many days for a bar each: weeks up to half a year, then months.
+function grouped(bars, range) {
+  if (range !== 'all' || bars.length <= 31) return chartOf(bars, {today: 'hour', threeDays: 'weekday', week: 'weekday'}[range] ?? 'day');
+  const unit = bars.length <= 183 ? 'week' : 'month';
+  const groups = new Map();
+  for (const bar of bars) {
+    const d = new Date(bar.start);
+    // Weeks start on Monday.
+    const key = unit === 'week' ? startOfDay(bar.start, -((d.getDay() + 6) % 7)) : new Date(d.getFullYear(), d.getMonth()).getTime();
+    const group = groups.get(key) ?? groups.set(key, {start: bar.start, times: new Map(), now: false}).get(key);
+    for (const s of bar.segments) group.times.set(s.device, (group.times.get(s.device) ?? 0) + s.time);
+    group.now ||= bar.now;
+  }
+  return chartOf([...groups.values()].map(({start, times, now}) => {
+    const segments = [...times].map(([device, time]) => ({device, time})).sort((a, b) => byName(a.device, b.device));
+    return {start, segments, total: lengthOf(segments), now};
+  }), unit);
+}
+
+// How far back the curves of a device go, in how many steps.
+export const spans = {
+  hour: {hours: 1, step: minute, count: 60}, day: {hours: 24, step: 10 * minute, count: 144}, week: {hours: 7 * 24, step: hour, count: 7 * 24},
+};
+
+// What the curves need from the hub.
+export const curveValues = ['cpu_percent', 'gpu_percent', 'mem_free', 'host_mem_free', 'cpu_temp', 'gpu_temp'];
+
+// The curves of a device: the mean of each step, null where nothing was measured. Those in load are in
+// percent of what the device has.
+export function curves({points, device, span, now}) {
+  const {step, count} = spans[span];
+  // The current step is the last one.
+  const end = Math.floor(now / step) * step + step, start = end - step * count;
+  const mean = (sensor, name = sensor, change = v => v) => {
+    const sums = Array(count).fill(0), samples = Array(count).fill(0);
+    for (const {at, values} of points) {
+      const i = Math.floor((at - start) / step), value = values[sensor];
+      if (i < 0 || i >= count || !value) continue;
+      sums[i] += value.mean * value.samples;
+      samples[i] += value.samples;
+    }
+    return {name, points: sums.map((sum, i) => samples[i] > 0 ? change(sum / samples[i]) : null)};
+  };
+  const measured = lines => lines.filter(l => l.points.some(p => p !== null));
+  const {total, sensor} = device.memory;
+  const ticks = [];
+  for (let t = start; t <= end; t += span === 'hour' ? minute : 10 * minute) {
+    const d = new Date(t), h = d.getHours(), m = d.getMinutes();
+    if (span === 'hour' ? m % 10 === 0 : m === 0 && (span === 'day' ? h % 3 === 0 : h === 12)) ticks.push(t);
+  }
+  return {
+    span, start, end, step, ticks,
+    load: measured([mean('cpu_percent'), mean('gpu_percent'), ...(total > 0 ? [mean(sensor, 'memory', free => Math.min(Math.max(100 * (1 - free / total), 0), 100))] : [])]),
+    heat: measured([mean('cpu_temp'), mean('gpu_temp')]),
+  };
 }
 
 export const projectDays = 30;

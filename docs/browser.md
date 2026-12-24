@@ -5,9 +5,10 @@ pcn ui
 ```
 
 opens your network in the browser: what runs where and for how long, what waits and why, logs as they are
-written, the history, and how fast each device is. You can cancel jobs, pause and wake devices, and add
-or remove them. It works on Linux, macOS and Windows and needs nothing besides `pcn`. The pages follow
-the language of the browser (English or German) and its light or dark mode.
+written, the history, statistics, and how fast each device is. A click on a device shows its load and
+temperature over time, what slows jobs on it and what they may use. You can cancel jobs, pause and wake
+devices, and add or remove them. It works on Linux, macOS and Windows and needs nothing besides `pcn`.
+The pages follow the language of the browser (English or German) and its light or dark mode.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/ui-dark.png">
