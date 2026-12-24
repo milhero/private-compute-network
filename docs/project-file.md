@@ -27,7 +27,7 @@ jobs:
     shards: 4                # split into parts that run side by side, see below
     # reuse: 7d              # take an earlier result for the same files, see below  [off]
     resources:
-      cpus: 4                #                                              [2]
+      cpus: 4                # as many as it can use; fewer do as well      [2]
       memory: 8G             # K, M, G, T        [4G, or less if no device has that]
       gpu: false
     network: internet        # internet | none                              [internet]

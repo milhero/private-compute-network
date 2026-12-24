@@ -60,10 +60,13 @@ func LearnSlowdown(groups [][]Sample, prior float64) float64 {
 	return best
 }
 
-// remaining is how long a running job still needs. A job that overran its forecast is assumed to
+// Remaining is how long a running job still needs. A job that overran its forecast is assumed to
 // need a quarter of its elapsed time more, so an overrun never looks like an imminent free slot.
-func remaining(a Active) time.Duration {
-	return max(a.Forecast-a.Elapsed, a.Elapsed/4, 30*time.Second)
+func (a Active) Remaining() time.Duration {
+	if a.Left > 0 {
+		return a.Left
+	}
+	return max(a.Forecast-a.Elapsed, a.Elapsed/4, leastLeft)
 }
 
 // beside works out a run that starts while others run: how long it takes, and how much longer the
@@ -77,7 +80,7 @@ func beside(run time.Duration, cpus float64, others []Active, d DeviceState) (st
 	var longest time.Duration
 	for _, a := range others {
 		load += a.CPUs / cores
-		longest = max(longest, remaining(a))
+		longest = max(longest, a.Remaining())
 	}
 	f := Factor(d.Slowdown, load)
 	stretched = scale(run, f)
@@ -88,21 +91,7 @@ func beside(run time.Duration, cpus float64, others []Active, d DeviceState) (st
 	for _, a := range others {
 		mine := load - a.CPUs/cores
 		grows := Factor(d.Slowdown, mine+cpus/cores)/Factor(d.Slowdown, mine) - 1
-		slows += scale(min(remaining(a), stretched), grows)
+		slows += scale(min(a.Remaining(), stretched), grows)
 	}
 	return stretched, slows
-}
-
-// withoutFirst leaves out the running job that ends first: the one whose place a waiting job takes.
-func withoutFirst(active []Active) []Active {
-	if len(active) == 0 {
-		return nil
-	}
-	first := 0
-	for i, a := range active {
-		if remaining(a) < remaining(active[first]) {
-			first = i
-		}
-	}
-	return slices.Delete(slices.Clone(active), first, first+1)
 }

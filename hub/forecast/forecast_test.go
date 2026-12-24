@@ -34,7 +34,7 @@ func TestOwnHistoryWeighsNewerRuns(t *testing.T) {
 	h := []store.Run{run("pc", 2*time.Minute), run("pc", 2*time.Minute), run("pc", 2*time.Minute), run("pc", 9*time.Minute), run("pc", 9*time.Minute)}
 	e := Estimate(Input{Spec: spec(), Devices: []DeviceState{dev("pc", 0)}, History: h})
 	pc := find(e, "pc")
-	if pc.Run.D() != 2*time.Minute || pc.Confidence != api.ConfidenceHigh {
+	if pc.Run.D() != 2*time.Minute || pc.Confidence != api.ConfidenceLow {
 		t.Fatalf("run %s confidence %s", pc.Run.D(), pc.Confidence)
 	}
 	if pc.High.D() < 2*time.Minute || pc.Low.D() > pc.Run.D() {

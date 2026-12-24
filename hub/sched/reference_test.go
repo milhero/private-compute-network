@@ -158,7 +158,7 @@ func TestReferenceNetworkKeepsItsDecisions(t *testing.T) {
 		{name: "build", want: "mac (server 3m20s) | mac 1m0s, pc 1m20s, vps 3m20s", job: "build"},
 		{name: "first run of a job", want: "mac | mac 10m0s, pc 10m0s, vps 10m0s", job: "new"},
 		{name: "tests with a database", want: "pc | pc 4m0s, mac too little memory, vps too little memory", job: "tests", mod: func(s *api.JobSpec) { s.Services = map[string]api.Service{"db": {Image: "mariadb:10.11"}} }},
-		{name: "large job", want: "pc | pc 10m0s, mac too few CPUs, vps too few CPUs", job: "large", mod: func(s *api.JobSpec) { s.Resources = api.Resources{CPUs: 8, Memory: 12 * api.GiB} }},
+		{name: "large job", want: "pc | pc 10m0s, mac too little memory, vps too little memory", job: "large", mod: func(s *api.JobSpec) { s.Resources = api.Resources{CPUs: 8, Memory: 12 * api.GiB} }},
 		{name: "GPU render", want: "pc | pc 30m0s, mac no GPU, vps no GPU", job: "render", mod: func(s *api.JobSpec) { s.Kind = api.KindVideo; s.Resources.GPU = true }},
 		{name: "too large for all", want: "waits | mac too little memory, pc too little memory, vps too little memory", job: "huge", mod: func(s *api.JobSpec) { s.Resources.Memory = 64 * api.GiB }},
 		{name: "amd64 only", want: "pc (server 3m20s) | pc 1m20s, vps 3m20s, mac architecture", job: "build", mod: func(s *api.JobSpec) { s.Arch = []string{"amd64"} }},

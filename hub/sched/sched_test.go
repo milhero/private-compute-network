@@ -241,6 +241,10 @@ func TestDecideHoldsOnlyForClearlyFasterBusyDevice(t *testing.T) {
 	if d := decide(est(2*time.Minute, 10*time.Minute), HoldMax+time.Second); d.device != "vps" {
 		t.Fatal("held a job longer than HoldMax")
 	}
+	// Whoever waits learns which device it is for, and that another one is free.
+	if why := decide(est(2*time.Minute, 10*time.Minute), 0).why(); why == nil || why.Text() != "waiting for pc, which finishes it sooner than vps" {
+		t.Fatalf("held: %+v", why)
+	}
 	if d := decide(api.Estimate{Devices: []api.DeviceEstimate{{Device: "pc", Eligible: true, Busy: true}}}, time.Hour); d.device != "" {
 		t.Fatal("assigned to a busy device")
 	}
@@ -537,7 +541,7 @@ func TestPickSaysWhyWithCode(t *testing.T) {
 		t.Fatalf("on battery: %+v", r)
 	}
 	named := job(nil)
-	named.Pinned = "pc"
+	named.Placement = &api.Placement{Device: "pc"}
 	if name, r, ok := Pick(named, battery, nil); !ok || name != "pc" {
 		t.Fatalf("sent there by name: %+v", r)
 	}

@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"io"
+	"strconv"
 )
 
 // Labels set on every object the agent creates. Nothing without LabelManaged is ever touched.
@@ -13,7 +14,23 @@ const (
 	LabelJob     = "pcn.job"
 	// LabelCPUs keeps a container's CPU limit (0 for none), to restore it after throttling.
 	LabelCPUs = "pcn.cpus"
+	// LabelShares keeps a container's CPU weight for the same reason.
+	LabelShares = "pcn.shares"
 )
+
+// CPU weights: what a container gets of a full processor, relative to the others beside it.
+const (
+	sharesNormal    = 1024
+	sharesPreferred = 4096
+	sharesThrottled = 2 // the lowest Docker allows
+)
+
+func shares(preferred bool) string {
+	if preferred {
+		return strconv.Itoa(sharesPreferred)
+	}
+	return strconv.Itoa(sharesNormal)
+}
 
 // Throttler is implemented by engines that can change the CPU share of running containers.
 type Throttler interface {
@@ -55,11 +72,14 @@ type RunSpec struct {
 	Mounts  []Mount
 	User    string
 	CPUs    float64
-	Memory  int64
-	Pids    int
-	GPU     bool
-	Network string
-	Tmpfs   []string
+	// Preferred gives the job a larger share of a full processor than the containers beside it. Engines
+	// that run each container in a machine of its own leave that to the system.
+	Preferred bool
+	Memory    int64
+	Pids      int
+	GPU       bool
+	Network   string
+	Tmpfs     []string
 	// DNS replaces the engine's resolvers, for devices whose own resolver is on a blocked network.
 	DNS []string
 	// NoIPv6 turns IPv6 off inside the container. The isolation rules filter IPv4 by address;
@@ -80,9 +100,11 @@ type ServiceSpec struct {
 	Tmpfs   []string
 	Memory  int64
 	CPUs    float64
-	Network string
-	DNS     []string
-	NoIPv6  bool
+	// Preferred is that of the job.
+	Preferred bool
+	Network   string
+	DNS       []string
+	NoIPv6    bool
 }
 
 func (s RunSpec) container() string {

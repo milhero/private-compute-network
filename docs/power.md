@@ -19,6 +19,35 @@ A machine on mains power does not go to sleep by itself while it runs a job; on 
 sleeps as usual, and the hub gives the job to another device. Closing the lid can still put a laptop
 to sleep. On Linux `install-agent.sh` adds the polkit rule this needs, except in virtual machines.
 
+## An exception for once
+
+An automation may pause the devices every evening, for example with a "good night" scene. On an evening when
+they should go on, say until when:
+
+```sh
+pcn extend 02:00        # all devices, servers aside
+pcn extend 90m pc
+pcn extend off
+```
+
+The apps have it as "Keep computing until ...", Home Assistant as the action `pcn.extend`, and a coding agent
+sets it with `pcn_extend` when told so in the chat. The hub keeps the exception, so it holds for every session,
+app and automation at once, and each of them shows until when and who set it.
+
+- A pause that comes meanwhile waits. When the time is up it takes effect as `after-job`: the running job
+  finishes and no new one starts.
+- Until then the hub may also wake the device for work outside the usual hours, unless waking is off for it.
+- "Pause now" ends the exception at once. An exception lasts 24 hours at most.
+
+## Starting a job anyway
+
+A job assigned by hand with "Start now, do not wait" (`pcn assign ID DEVICE --force`) starts even while the
+device is paused, in use, on battery or full, and is not slowed down when someone comes back to the keyboard.
+Such a job, and one moved to the front of the queue, gets a larger share of the processor than the other jobs
+on the device: Docker containers run with a higher CPU weight. It still gets no more cores and memory than the
+device gives to jobs. With Apple's container runtime every job is a virtual machine of its own, whose priority
+only an administrator can raise, so there such a job starts at once but shares the processor equally.
+
 ## Waking
 
 Tell the hub how to wake the PC once (`deploy/windows/setup-pc.ps1` prints the values):

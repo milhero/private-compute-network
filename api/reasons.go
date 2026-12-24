@@ -44,12 +44,20 @@ const (
 	ReasonCodeBusy            = "busy"
 	ReasonCodeTooFewCPUs      = "too_few_cpus"
 	ReasonCodeTooLittleMemory = "too_little_memory"
-	ReasonCodeAgentOutdated   = "agent_outdated"
-	ReasonCodeNoDevice        = "no_device"
+	// ReasonCodeTooSlow: the job would run into its timeout there, and another device is quick enough.
+	ReasonCodeTooSlow = "too_slow"
+	// ReasonCodeNoToolbox: neither the hub nor the device has the job's toolbox for its kind of processor.
+	ReasonCodeNoToolbox     = "no_toolbox" // toolbox
+	ReasonCodeAgentOutdated = "agent_outdated"
+	ReasonCodeNoDevice      = "no_device"
+	// ReasonCodeHeld: a device is free, but the job waits for a busy one that still finishes it sooner.
+	ReasonCodeHeld = "held" // device: the one it waits for, instead: the free one
+	// ReasonCodeWaking: the hub wakes a sleeping device for the job.
+	ReasonCodeWaking = "waking" // device
 )
 
 // Codes for what a forecast's run time is based on. Each may carry busy_percent when the run
-// time was stretched because the device is already busy.
+// time was stretched because the device is already busy, and passed: 0 when none of the runs succeeded.
 const (
 	ReasonCodeRunsHere      = "runs_here"      // runs: how many runs on this device
 	ReasonCodeRunsElsewhere = "runs_elsewhere" // runs: how many runs on others, scaled by benchmark
@@ -67,6 +75,7 @@ var plainTexts = map[string]string{
 	ReasonCodeNoGPU:           "no GPU",
 	ReasonCodeTooFewCPUs:      "too few CPUs",
 	ReasonCodeTooLittleMemory: "too little memory",
+	ReasonCodeTooSlow:         "too slow for its time limit",
 	ReasonCodeAgentOutdated:   "pcn-agent needs an update",
 	ReasonCodeNoDevice:        "no device runs jobs yet",
 	ReasonCodeInUse:           "in use",
@@ -137,6 +146,12 @@ func (r *Reason) Text() string {
 		return a["runtime"] + " is not running"
 	case ReasonCodeOther:
 		return a["text"]
+	case ReasonCodeHeld:
+		return "waiting for " + a["device"] + ", which finishes it sooner than " + a["instead"]
+	case ReasonCodeWaking:
+		return "waking " + a["device"]
+	case ReasonCodeNoToolbox:
+		return "no " + a["toolbox"] + " toolbox"
 	case ReasonCodeRunsHere, ReasonCodeRunsElsewhere, ReasonCodeNoHistory:
 		return basisText(r)
 	}
@@ -156,6 +171,9 @@ func basisText(r *Reason) string {
 		t = runs(a["runs"], "run elsewhere, scaled by benchmark", "runs elsewhere, scaled by benchmark")
 	case ReasonCodeNoHistory:
 		t = "no history, default for " + a["kind"]
+	}
+	if a["passed"] == "0" {
+		t += ", none passed"
 	}
 	if p, ok := a["busy_percent"]; ok {
 		t += ", " + p + " % busy"

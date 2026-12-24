@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/hub/sched"
 	"github.com/milhero/private-compute-network/hub/store"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
@@ -152,7 +153,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]api.Job, 0, len(jobs))
-	var outlook func(store.JobRow) (*api.Reason, []api.DeviceEstimate)
+	var outlook func(store.JobRow) sched.Outlook
 	for _, j := range jobs {
 		if !id.canSee(j) {
 			continue
@@ -190,10 +191,11 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 }
 
 // withOutlook adds why a queued job waits and when an open job would be done on each device.
-func withOutlook(v api.Job, st *store.Store, outlook func(store.JobRow) (*api.Reason, []api.DeviceEstimate)) api.Job {
+func withOutlook(v api.Job, st *store.Store, outlook func(store.JobRow) sched.Outlook) api.Job {
 	if row, err := st.JobRow(v.ID); err == nil {
-		v.WaitingReason, v.Estimates = outlook(row)
-		v.Waiting = v.WaitingReason.Text()
+		o := outlook(row)
+		v.Waiting, v.WaitingReason, v.WaitingDevice, v.Estimates = o.Waiting.Text(), o.Waiting, o.Device, o.Estimates
+		v.Uses, v.Ends, v.EndsLate = o.Uses, o.Ends, o.EndsLate
 	}
 	return v
 }
@@ -351,6 +353,21 @@ func (s *Server) finishJob(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.storeError(w, err)
 		return
+	}
+	if row.Device == id.Name && row.LeaseGen == rep.LeaseGen {
+		if why, needs := s.again(row, rep); why != "" {
+			j, err := s.Store.HandBack(row.ID, id.Name, rep.LeaseGen, needs, why)
+			if err != nil {
+				s.storeError(w, err)
+				return
+			}
+			_ = s.Store.Audit("hub", "requeue", j.ID, why)
+			s.JobChanged(j)
+			s.deviceChanged(id.Name)
+			s.Sched.Kick()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
 	// A job without outputs has nothing to sign for but its success, which only a later run needs that
 	// wants to reuse it.

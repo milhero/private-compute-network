@@ -22,8 +22,10 @@ func parseIostatCPU(out []byte) (float64, bool) {
 	return 100 - idle, true
 }
 
-// parseVMStat reads the memory that can be had at once from `vm_stat`: free, inactive and
-// speculative pages times the page size its first line names.
+// parseVMStat reads the memory a job can have from `vm_stat`, times the page size its first line names.
+// macOS keeps files in memory as long as nobody needs it, so little of it is ever free. What it gives up at
+// once counts too: files it holds and what programs marked as purgeable, the same that Activity Monitor
+// leaves out of "memory used". Inactive pages are the older measure, and the larger one counts.
 func parseVMStat(out []byte) (free uint64, ok bool) {
 	var page uint64
 	pages := map[string]uint64{}
@@ -47,5 +49,7 @@ func parseVMStat(out []byte) (free uint64, ok bool) {
 	if page == 0 || !okFree {
 		return 0, false
 	}
-	return (f + pages["Pages inactive"] + pages["Pages speculative"]) * page, true
+	inactive := pages["Pages inactive"] + pages["Pages speculative"]
+	cached := pages["File-backed pages"] + pages["Pages purgeable"]
+	return (f + max(inactive, cached)) * page, true
 }

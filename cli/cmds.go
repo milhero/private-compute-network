@@ -136,6 +136,17 @@ func (a *App) jobCmd() *cobra.Command {
 			if j.Forecast > 0 {
 				fmt.Fprintf(tw, "forecast\t%s run time\n", short(j.Forecast.D()))
 			}
+			for _, e := range j.Estimates {
+				if why := runText(e); why != "" && e.Device == j.Device && !j.State.Terminal() {
+					fmt.Fprintf(tw, "\t%s\n", why)
+				}
+			}
+			if ends := endsText(j, time.Now()); ends != "" {
+				fmt.Fprintf(tw, "done\t%s\n", ends)
+			}
+			if likely := usesLikely(j.Uses); likely != "" {
+				fmt.Fprintf(tw, "needs\t%s\n", likely)
+			}
 			if est := jobEstimates(j, true); est != "" {
 				fmt.Fprintf(tw, "per device\t%s\n", est)
 			}

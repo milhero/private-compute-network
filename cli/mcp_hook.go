@@ -20,6 +20,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/client"
 	"github.com/milhero/private-compute-network/internal/shellcmd"
 	"github.com/milhero/private-compute-network/internal/snapshot"
 )
@@ -119,7 +120,7 @@ func (a *App) redirect(ctx context.Context, in hookInput, now time.Time) string 
 		return ""
 	}
 	noWake := !wakeHours().contains(now)
-	spec.AvoidTags, spec.NoWake = []string{api.TagVPS}, noWake
+	spec.AvoidTags, spec.NoWake, spec.WakeExtended = []string{api.TagVPS}, noWake, noWake
 	self, ok := a.thisDevice(ctx)
 	if !ok {
 		return ""
@@ -133,7 +134,7 @@ func (a *App) redirect(ctx context.Context, in hookInput, now time.Time) string 
 	if err != nil {
 		return ""
 	}
-	best, here, ok := worthwhile(est, self, noWake)
+	best, here, ok := worthwhile(est, self, noWake && !a.anyExtended(ctx, c, now))
 	if !ok {
 		return ""
 	}
@@ -309,12 +310,13 @@ func (a *App) startable(ctx context.Context, dir, job, device string, wait bool,
 		}
 	}
 	const instead = "run the commands of the job on this machine instead"
+	wakes := wakeHours().contains(now) || asleep != nil && a.extended(ctx, c, asleep.Device, now)
 	switch {
-	case !wait && (asleep == nil || !wakeHours().contains(now)):
+	case !wait && (asleep == nil || !wakes):
 		return nil
 	case asleep == nil:
 		return fmt.Errorf("no device can take %s now (%s); %s", job, strings.Join(why, ", "), instead)
-	case !wakeHours().contains(now):
+	case !wakes:
 		return fmt.Errorf("only %s could take %s, and it is asleep and not woken at this hour; %s", asleep.Device, job, instead)
 	case device != "":
 		return nil // asked for by name
@@ -331,6 +333,20 @@ func (a *App) startable(ctx context.Context, dir, job, device string, wait bool,
 		return fmt.Errorf("%s; %s", why, instead)
 	}
 	return nil
+}
+
+// extended reports whether the owner lets a device compute for longer, which also allows waking it at this
+// hour; see api.Extension.
+func (a *App) extended(ctx context.Context, c *client.Client, device string, now time.Time) bool {
+	devices, err := c.Devices(ctx)
+	return err == nil && slices.ContainsFunc(devices, func(d api.Device) bool {
+		return d.Extended(now) && (device == "" || d.Name == device)
+	})
+}
+
+// anyExtended is extended for whichever device it may be.
+func (a *App) anyExtended(ctx context.Context, c *client.Client, now time.Time) bool {
+	return a.extended(ctx, c, "", now)
 }
 
 // notWorthWaking says why a job had better stay on this machine when the only devices that could

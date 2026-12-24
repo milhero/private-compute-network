@@ -66,7 +66,9 @@ func (a *Agent) checkPresence(ctx context.Context) {
 	a.blockedBy, a.inUse, a.known, a.onBattery = blocked, st.InUse, st.Known, st.OnBattery
 	var change []*task
 	for _, t := range a.running {
-		if want || t.throttled {
+		// A job a person started here anyway keeps what it asked for.
+		forced := t.job.Placement != nil && t.job.Placement.Force
+		if want && !forced || t.throttled {
 			change = append(change, t)
 		}
 	}

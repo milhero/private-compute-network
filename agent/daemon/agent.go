@@ -68,8 +68,10 @@ type Agent struct {
 
 	probedHub netip.Addr // the hub's address at the last isolation check
 
-	mu      sync.Mutex
-	paused  api.PauseMode
+	mu     sync.Mutex
+	paused api.PauseMode
+	// forced is set while a job that a person started here waits on the hub.
+	forced  bool
 	blocked *api.Reason
 	// diskLow says why the device takes no work while its disk is almost full.
 	diskLow *api.Reason
@@ -467,7 +469,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		a.hubSince = time.Now()
 	}
 	a.lastHub = time.Now()
-	a.paused = resp.Paused
+	a.paused, a.forced = resp.Paused, resp.Forced
 	for _, id := range resp.Cancel {
 		if t := a.running[id]; t != nil {
 			a.Log.Info("hub asked to stop job", "job", id)
@@ -542,6 +544,10 @@ func effectiveLimits(l api.Limits) api.Limits {
 func (a *Agent) canTake() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.forced {
+		// A person started the job here. The hub gives out no other while the device takes none by itself.
+		return a.blocked == nil && a.diskLow == nil && time.Since(a.lastHub) < hubStaleAfter
+	}
 	r := a.blockReason()
 	// On battery the hub still sends the jobs that name this device.
 	free := r == nil || r.Code == api.ReasonCodeOnBattery
@@ -574,6 +580,9 @@ func (a *Agent) leaseLoop(ctx context.Context) {
 			continue
 		}
 		backoff = time.Second
+		a.mu.Lock()
+		a.forced = false // the next heartbeat tells whether another one waits
+		a.mu.Unlock()
 		if l != nil {
 			a.startTask(ctx, l)
 		}
@@ -657,7 +666,7 @@ func (a *Agent) runTask(agentCtx, jobCtx context.Context, cancel context.CancelF
 		res.State, res.Error = api.JobFailed, t.stopped
 	}
 	a.mu.Unlock()
-	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings, ImageDigest: res.ImageDigest, ServiceDigests: res.ServiceDigests}
+	rep := api.FinishReport{LeaseGen: gen, State: res.State, ExitCode: res.ExitCode, Error: res.Error, Timings: res.Timings, NoToolbox: res.NoToolbox, ImageDigest: res.ImageDigest, ServiceDigests: res.ServiceDigests}
 	if res.Outputs != "" {
 		var sha string
 		err := a.whileUnreachable(agentCtx, log, "upload outputs", func() (err error) {

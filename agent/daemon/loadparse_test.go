@@ -32,6 +32,11 @@ func TestParseVMStat(t *testing.T) {
 	if !ok || free != 57344000 {
 		t.Fatalf("%d %v", free, ok)
 	}
+	// Files kept in memory make way at once; without them a Mac always looks full.
+	cached := vmStat + "Pages purgeable:                           10000.\nFile-backed pages:                        90000.\nAnonymous pages:                         162500.\n"
+	if free, ok := parseVMStat([]byte(cached)); !ok || free != 101000*16384 {
+		t.Fatalf("with cached files: %d %v", free, ok)
+	}
 	if _, ok := parseVMStat([]byte("nothing here\n")); ok {
 		t.Fatal("garbage parsed")
 	}

@@ -98,6 +98,9 @@ func (s *Server) JobChanged(j api.Job) {
 
 func (s *Server) deviceChanged(name string) {
 	if d, err := s.Store.Device(name); err == nil {
+		if devs, err := s.Store.Devices(); err == nil && len(d.Running) > 0 {
+			d.BusyUntil = s.Sched.BusyUntil(devs)[name]
+		}
 		s.Events.Publish(api.Event{Type: api.EventDevice, At: time.Now().UTC(), Device: &d})
 	}
 }
@@ -127,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /v1/devices", s.auth(any, s.listDevices))
 	mux.Handle("POST /v1/devices/{name}/pause", s.auth(watch, s.pauseDevice))
+	mux.Handle("PUT /v1/devices/{name}/extension", s.auth(watch, s.extendDevice))
+	mux.Handle("DELETE /v1/devices/{name}/extension", s.auth(watch, s.endExtension))
 	mux.Handle("POST /v1/devices/{name}/wake", s.auth(watch, s.wakeDevice))
 	mux.Handle("PUT /v1/devices/{name}/wake", s.auth(watch, s.setWake))
 
@@ -144,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/jobs/{id}/logs", s.auth(any, s.getLogs))
 	mux.Handle("GET /v1/jobs/{id}/attestation", s.auth(submit, s.getAttestation))
 	mux.Handle("POST /v1/jobs/{id}/cancel", s.auth([]api.Role{api.RoleClient, api.RoleSubmit, api.RoleOperator}, s.cancelJob))
+	mux.Handle("PUT /v1/jobs/{id}/placement", s.auth([]api.Role{api.RoleClient, api.RoleOperator}, s.placeJob))
 	mux.Handle("POST /v1/jobs/report-local", s.auth(submit, s.reportLocal))
 	mux.Handle("POST /v1/estimate", s.auth([]api.Role{api.RoleClient, api.RoleObserver, api.RoleOperator, api.RoleSubmit}, s.estimate))
 

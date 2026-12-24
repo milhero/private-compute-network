@@ -122,6 +122,17 @@ func TestFailureStillCollectsReport(t *testing.T) {
 	jobDirGone(t, r, "j-fail")
 }
 
+// All a job that ran out of memory leaves behind is an exit code few people know.
+func TestAKilledJobSaysWhy(t *testing.T) {
+	r, fake := newRunner(t)
+	fake.RunFunc = func(context.Context, runtime.RunSpec, io.Writer) (int, error) { return 137, nil }
+	var log bytes.Buffer
+	res := r.Run(context.Background(), Job{Lease: lease("j-killed"), Snapshot: archive(t, nil), Logs: &log})
+	if res.State != api.JobFailed || !strings.Contains(res.Error, "more than the "+(4*api.GiB).Human()) || !strings.Contains(log.String(), res.Error) {
+		t.Fatalf("%s %q %s", res.State, res.Error, log.String())
+	}
+}
+
 func TestOutputsTooLargeFailTheJob(t *testing.T) {
 	r, fake := newRunner(t)
 	r.MaxResult = 1 << 10

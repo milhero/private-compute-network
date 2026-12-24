@@ -161,6 +161,9 @@ type JobSpec struct {
 	// NoWake keeps the hub from waking a device for this job; one that is up or already booting may
 	// still take it. It is set by the submitter, not in the project file.
 	NoWake bool `json:"no_wake,omitempty" yaml:"-"`
+	// WakeExtended makes an exception from NoWake for devices with an Extension: the submitter leaves
+	// sleeping devices alone at this hour, unless their owner said that they may compute.
+	WakeExtended bool `json:"wake_extended,omitempty" yaml:"-"`
 	// Reuse lets a run take the result of an earlier one instead, for this long after it: the same
 	// files, job and images, on a device of the same architecture. 0 means every run runs.
 	Reuse Duration `json:"reuse,omitempty" yaml:"reuse"`
@@ -173,7 +176,7 @@ type JobSpec struct {
 // Key stands for everything that decides what a job does. Two specs with the same key run the same
 // commands in the same surroundings; what only decides where or whether the job runs is left out.
 func (s JobSpec) Key() string {
-	s.AvoidTags, s.NoWake, s.Reuse = nil, false, 0
+	s.AvoidTags, s.NoWake, s.WakeExtended, s.Reuse = nil, false, false, 0
 	b, err := json.Marshal(s)
 	if err != nil {
 		return ""
@@ -228,6 +231,18 @@ type Job struct {
 	Waiting string `json:"waiting,omitempty"`
 	// WaitingReason is Waiting as a code.
 	WaitingReason *Reason `json:"waiting_reason,omitempty"`
+	// WaitingDevice is the device Waiting is about: the one that would finish the job first once that is
+	// over. Empty when it holds for all of them.
+	WaitingDevice string `json:"waiting_device,omitempty"`
+	// Ends says for a job that runs when it will likely be done, going by earlier runs that took at least
+	// as long as this one already does, and EndsLate when at the latest in nine of ten cases. Like
+	// Estimates the hub fills them in when the job is read.
+	Ends     time.Time `json:"ends,omitzero"`
+	EndsLate time.Time `json:"ends_late,omitzero"`
+	// Uses is what the hub plans with instead of what the job asks for, once earlier runs show it.
+	Uses *Uses `json:"uses,omitempty"`
+	// Placement is what a person decided about where and when the job runs; nil when the hub decides.
+	Placement *Placement `json:"placement,omitempty"`
 	// Estimates says, for a job that has not finished, when it would be done on each device that
 	// runs jobs, best first, as if it started there now. The hub fills it in when the job is
 	// read; it is not stored, and job events do not carry it.
@@ -312,13 +327,16 @@ type Device struct {
 	Projects []string `json:"projects,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	// Color is the device's color in the apps, one of DeviceColors.
-	Color    string    `json:"color,omitempty"`
-	OS       string    `json:"os,omitempty"`
-	Arch     string    `json:"arch,omitempty"`
-	Runtime  string    `json:"runtime,omitempty"`
-	Online   bool      `json:"online"`
+	Color   string `json:"color,omitempty"`
+	OS      string `json:"os,omitempty"`
+	Arch    string `json:"arch,omitempty"`
+	Runtime string `json:"runtime,omitempty"`
+	Online  bool   `json:"online"`
+	// Paused is the pause in effect; an Extension lifts it for a while.
 	Paused   PauseMode `json:"paused,omitempty"`
 	Isolated bool      `json:"isolated"`
+	// Extension is set while the device may compute although it would be paused.
+	Extension *Extension `json:"extension,omitempty"`
 	// Blocked explains why the device takes no work right now, e.g. "gaming" or "on battery".
 	Blocked string `json:"blocked,omitempty"`
 	// BlockedReason is Blocked as a code.
@@ -326,9 +344,13 @@ type Device struct {
 	Limits        Limits   `json:"limits"`
 	Load          Load     `json:"load"`
 	Running       []string `json:"running,omitempty"`
-	Version       string   `json:"version,omitempty"`
+	// BusyUntil is set while the device has no room for another job: when it will likely take one again.
+	BusyUntil time.Time `json:"busy_until,omitzero"`
+	Version   string    `json:"version,omitempty"`
 	// Features is what the agent can do, see AgentFeatures.
 	Features []string `json:"features,omitempty"`
+	// LacksToolboxes are the toolboxes a job lately could not get on the device, by name.
+	LacksToolboxes []string `json:"lacks_toolboxes,omitempty"`
 	// Score is the device's benchmark (SHA-256 MB/s on one core), used to convert run times.
 	Score    float64   `json:"score,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
@@ -403,8 +425,12 @@ type Heartbeat struct {
 // them in a toolbox.
 const FeatureImages = "images"
 
+// FeatureForced: the agent takes a job that a person starts there although the device is paused, in use or
+// full. An older one would not ask for it.
+const FeatureForced = "forced"
+
 // AgentFeatures is what agents of this version report.
-func AgentFeatures() []string { return []string{FeatureImages} }
+func AgentFeatures() []string { return []string{FeatureImages, FeatureForced} }
 
 // Features lists what an agent must be able to do to run the job.
 func (s JobSpec) Features() []string {
@@ -427,6 +453,9 @@ type HeartbeatResponse struct {
 	// Renew asks the agent to renew its certificate now: the hub granted it a role the current
 	// certificate lacks.
 	Renew bool `json:"renew,omitempty"`
+	// Forced asks the agent to fetch work although it is paused, in use or full: a person started a job
+	// on it, see Placement.
+	Forced bool `json:"forced,omitempty"`
 }
 
 // ToolboxRef names a toolbox image version for one architecture.
@@ -476,6 +505,8 @@ type FinishReport struct {
 	Error      string   `json:"error,omitempty"`
 	ResultBlob string   `json:"result_blob,omitempty"`
 	Timings    Timings  `json:"timings"`
+	// NoToolbox is set when the job could not start because the device has no way to get its toolbox.
+	NoToolbox bool `json:"no_toolbox,omitempty"`
 	// ImageDigest (sha256:...) is what the device's copy of the job's Image is; a tag may move.
 	ImageDigest string `json:"image_digest,omitempty"`
 	// ServiceDigests is the same for the images of the services, by service name.
@@ -582,6 +613,8 @@ type APIError struct {
 	// Fields names what is wrong with each field of a request, by its path such as
 	// limits.cpus; "" for the request as a whole.
 	Fields map[string]string `json:"fields,omitempty"`
+	// Reason says why a device cannot take a job, as a code.
+	Reason *Reason `json:"reason,omitempty"`
 }
 
 func (e *APIError) Error() string { return e.Code + ": " + e.Message }
@@ -601,6 +634,8 @@ const (
 	ErrCodeWrongNumber  = "wrong_number"
 	ErrCodeNameTaken    = "name_taken"
 	ErrCodeWrongProgram = "wrong_program"
+	// ErrCodeNotPossible: a job cannot run on the device it was put on; Reason says why.
+	ErrCodeNotPossible = "not_possible"
 )
 
 // LocalName is the one thing the agent's local API tells without a token: which device this is.

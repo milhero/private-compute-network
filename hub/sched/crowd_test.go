@@ -32,7 +32,7 @@ func TestLearnCrowdFromOverlaps(t *testing.T) {
 	if k := c.slowdown["pc"]; math.Abs(k-0.4) > 0.06 {
 		t.Fatalf("learned %.2f, want 0.4", k)
 	}
-	solo := c.solo([]store.Run{{ID: "a4", Device: "pc", Timings: api.Timings{Run: api.Duration(12 * time.Minute)}}})
+	solo := c.solo([]store.Run{{ID: "a4", Device: "pc", Timings: api.Timings{Run: api.Duration(12 * time.Minute)}}}, nil)
 	if d := solo[0].Solo; d < 590*time.Second || d > 610*time.Second {
 		t.Fatalf("alone %s, want about 10m", d)
 	}
@@ -55,8 +55,23 @@ func TestPlansWithTheCoresAJobReallyUses(t *testing.T) {
 	if u := learnCrowd(runs, nil, devices).cpus(asks); math.Abs(u-3.6) > 0.01 {
 		t.Errorf("uses 3 at most plus a margin: %.2f", u)
 	}
-	if u := learnCrowd(runs[:2], nil, devices).cpus(asks); u != 0 {
-		t.Errorf("two runs are too few: %.2f", u)
+	if u := learnCrowd(runs[:1], nil, devices).cpus(asks); math.Abs(u-4) > 0.01 {
+		t.Errorf("one run counts with twice as much: %.2f", u)
+	}
+	failed := map[string]bool{"a": true, "b": true, "c": true}
+	if u := learnCrowd(runs[:2], failed, devices).cpus(asks); u != 0 {
+		t.Errorf("two failed runs are too few: %.2f", u)
+	}
+	if u := learnCrowd(runs, failed, devices).cpus(asks); math.Abs(u-3.6) > 0.01 {
+		t.Errorf("a job that never succeeded is still known after three runs: %.2f", u)
+	}
+	if u := learnCrowd(runs, map[string]bool{"c": true}, devices).cpus(asks); math.Abs(u-3.75) > 0.01 {
+		t.Errorf("a failed run counts beside others that succeeded: %.2f", u)
+	}
+	starved := runs[0]
+	starved.Measured = &api.JobMeasured{Job: runs[0].Measured.Job, Device: api.Measures{api.SensorCPUWait: {N: 1, Mean: 50, Max: 50}}}
+	if u := learnCrowd([]store.DeviceRun{starved}, nil, devices).cpus(asks); math.Abs(u-8) > 0.01 {
+		t.Errorf("it waited half of the time and wants twice as much: %.2f", u)
 	}
 	asks.Resources.CPUs = 10
 	if u := learnCrowd(runs, nil, devices).cpus(asks); u != 0 {

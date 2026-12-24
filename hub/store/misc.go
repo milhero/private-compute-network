@@ -94,6 +94,9 @@ func (s *Store) PutToolbox(t api.ToolboxRef) error {
 	_, err := s.db.Exec(`INSERT INTO toolboxes(name, version, arch, blob, created) VALUES(?,?,?,?,?)
 		ON CONFLICT(name, version, arch) DO UPDATE SET blob = excluded.blob, created = excluded.created`,
 		t.Name, t.Version, t.Arch, t.Blob, ms(s.Now()))
+	if err == nil {
+		s.lacking.found(t.Name)
+	}
 	return err
 }
 

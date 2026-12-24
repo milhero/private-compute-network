@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"embed"
+	_ "embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -49,24 +49,20 @@ jobs:
     outputs:
       reports: [reports]
 
-Run a new job once with pcn_run: the hub compares devices only by earlier runs. Work you start wakes a sleeping device only between 8 and 22 o'clock. Unknown keys are rejected. Never write secret values into it: name them under secrets and let the user store them with pcn secret set <project> <NAME>.`
+Run a new job once with pcn_run: the hub compares devices only by earlier runs. Work you start wakes a sleeping device only between 8 and 22 o'clock.
 
-//go:embed icons/app-light.svg icons/app-dark.svg
-var mcpIconFiles embed.FS
+What the user decides about their devices is kept by the hub and holds for every session. When they say that work may go on until some time tonight, record it with pcn_extend: a pause that comes meanwhile, such as a home automation at bedtime, then waits until that time, and the devices may be woken until then. pcn_devices shows it as extension. When they want a waiting job on a certain device, started in spite of a pause or a full device, or before the others, use pcn_assign. Do neither on your own.
+
+Unknown keys are rejected. Never write secret values into it: name them under secrets and let the user store them with pcn secret set <project> <NAME>.`
+
+//go:embed icons/app.svg
+var mcpIcon []byte
 
 func mcpIcons() []mcp.Icon {
-	var icons []mcp.Icon
-	for _, theme := range []mcp.IconTheme{"light", "dark"} {
-		b, err := mcpIconFiles.ReadFile("icons/app-" + string(theme) + ".svg")
-		if err != nil {
-			continue
-		}
-		icons = append(icons, mcp.Icon{
-			Source:   "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(b),
-			MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: theme,
-		})
-	}
-	return icons
+	return []mcp.Icon{{
+		Source:   "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(mcpIcon),
+		MIMEType: "image/svg+xml", Sizes: []string{"any"},
+	}}
 }
 
 func readOnly(title string) *mcp.ToolAnnotations {
@@ -152,6 +148,23 @@ type idArgs struct {
 	ID string `json:"id" jsonschema:"job id, e.g. j-abcdef1234"`
 }
 
+type extendArgs struct {
+	Until  string `json:"until" jsonschema:"a time on this computer's clock such as 02:00, a duration such as 90m, a full time with its offset such as 2026-12-25T02:00:00+01:00, or off to end it; at most 24 hours ahead"`
+	Device string `json:"device,omitempty" jsonschema:"only this device; without it all that may be paused at night"`
+}
+
+type extendResult struct {
+	Until   string       `json:"until,omitempty" jsonschema:"the time that was set, on this computer's clock"`
+	Devices []api.Device `json:"devices"`
+}
+
+type assignArgs struct {
+	ID     string `json:"id" jsonschema:"job id, e.g. j-abcdef1234; the job must be waiting"`
+	Device string `json:"device,omitempty" jsonschema:"run on this device only"`
+	Force  bool   `json:"force,omitempty" jsonschema:"start it on device now although the hub would not"`
+	First  bool   `json:"first,omitempty" jsonschema:"before all other waiting jobs"`
+}
+
 type logsArgs struct {
 	ID    string `json:"id" jsonschema:"job id"`
 	Lines int    `json:"lines,omitempty" jsonschema:"how many lines from the end, default 200"`
@@ -197,7 +210,7 @@ func (a *App) mcpServer() *mcp.Server {
 		Icons:       mcpIcons(),
 	}, &mcp.ServerOptions{Instructions: mcpInstructions})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "pcn_devices", Annotations: readOnly("Devices"), Description: "List the machines of the Private Compute Network with their state, load and running jobs."},
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_devices", Annotations: readOnly("Devices"), Description: "List the machines of the Private Compute Network with their state, load and running jobs. busy_until says when a full one will likely have room again."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, any, error) {
 			c, err := a.client()
 			if err != nil {
@@ -227,7 +240,7 @@ func (a *App) mcpServer() *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "pcn_estimate", Annotations: readOnly("Estimate a job"), Description: "Forecast for a job from the project's .pcn.yml: for every device the expected time until done, " +
-		"its range and confidence, or why the device is left out. Use it before pcn_run to see where and how fast a job would run."},
+		"its range and confidence, or why the device is left out. usual is the run time it normally has there and factors what makes it longer now; uses compares what earlier runs needed with what the job asks for. Use it before pcn_run to see where and how fast a job would run."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in estimateArgs) (*mcp.CallToolResult, any, error) {
 			if in.Dir == "" || in.Job == "" {
 				return nil, nil, errors.New("dir and job are required")
@@ -245,10 +258,11 @@ func (a *App) mcpServer() *mcp.Server {
 			if err := a.startable(ctx, in.Dir, in.Job, in.Device, in.Wait, time.Now()); err != nil {
 				return nil, nil, err
 			}
+			atNight := !wakeHours().contains(time.Now())
 			var logs, msgs lockedBuffer
 			sub := *a
 			sub.Dir, sub.Out, sub.Err = in.Dir, &logs, &msgs
-			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device, Failed: in.Failed, Fresh: in.Fresh, NoWake: !wakeHours().contains(time.Now())})
+			jobs, err := sub.run(ctx, runOptions{Job: in.Job, Wait: in.Wait, Device: in.Device, Failed: in.Failed, Fresh: in.Fresh, NoWake: atNight, WakeExtended: atNight})
 			res := runResult{LogTail: tail(logs.String(), 200), Messages: strings.TrimSpace(msgs.String())}
 			if len(jobs) > 0 {
 				res.Job = jobs[0]
@@ -307,6 +321,48 @@ func (a *App) mcpServer() *mcp.Server {
 				return nil, nil, err
 			}
 			j, err := c.Cancel(ctx, in.ID)
+			return nil, j, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_extend", Annotations: changes("Compute for longer", false), Description: "Let devices keep taking jobs until a time, whatever pauses them meanwhile (a home automation at bedtime, for example). " +
+		"The hub keeps it for every session, app and automation; the pause then takes effect when the time is up. Call it only when the user says that their devices may compute until then, " +
+		"and tell them the time and zone that were set."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in extendArgs) (*mcp.CallToolResult, any, error) {
+			until, err := parseUntil(in.Until, time.Now())
+			if err != nil {
+				return nil, nil, err
+			}
+			c, err := a.client()
+			if err != nil {
+				return nil, nil, err
+			}
+			var names []string
+			if in.Device != "" {
+				names = []string{in.Device}
+			}
+			devices, err := extend(ctx, c, until, names)
+			if err != nil {
+				return nil, nil, err
+			}
+			res := extendResult{Devices: devices}
+			if !until.IsZero() {
+				res.Until = until.Local().Format("Mon 2006-01-02 15:04 MST")
+			}
+			return nil, res, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "pcn_assign", Annotations: changes("Assign a waiting job", false), Description: "Decide where and when a waiting job runs, instead of the hub: on one device, " +
+		"with force even while that device is paused, in use, on battery or full, and with first before all other waiting jobs. With first alone the device stays as it is; with only the id everything is left to the hub. " +
+		"Call it only when the user asks for it. pcn_job lists under estimates which devices can take the job, and with can_force which ones only by force."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in assignArgs) (*mcp.CallToolResult, any, error) {
+			c, err := a.client()
+			if err != nil {
+				return nil, nil, err
+			}
+			p, err := keepDevice(ctx, c, in.ID, api.Placement{Device: in.Device, Force: in.Force, First: in.First})
+			if err != nil {
+				return nil, nil, err
+			}
+			j, err := c.Place(ctx, in.ID, p)
 			return nil, j, err
 		})
 	return s

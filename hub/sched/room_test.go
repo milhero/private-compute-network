@@ -27,7 +27,7 @@ func TestAnotherJobNeedsRoom(t *testing.T) {
 	asks := func(cpus float64, memory api.Bytes) store.JobRow {
 		return job(func(s *api.JobSpec) { s.Resources.CPUs, s.Resources.Memory = cpus, memory })
 	}
-	one := Usage{Jobs: 1, CPUs: 4, ExpectedCPUs: 4, Memory: 8 * api.GiB, Expected: 8 * api.GiB, Growth: 5 * api.GiB}
+	one := Usage{Jobs: 1, ExpectedCPUs: 4, Expected: 8 * api.GiB, Growth: 5 * api.GiB}
 	for _, c := range []struct {
 		name string
 		job  store.JobRow
@@ -36,8 +36,8 @@ func TestAnotherJobNeedsRoom(t *testing.T) {
 		ok   bool
 	}{
 		{"beside one", asks(4, 8*api.GiB), autoDev(nil), one, true},
-		{"three of four cores on eleven", asks(4, 2*api.GiB), autoDev(nil), Usage{Jobs: 2, CPUs: 8, ExpectedCPUs: 8, Expected: 8 * api.GiB}, true},
-		{"cores used up", asks(4, api.GiB), autoDev(nil), Usage{Jobs: 3, CPUs: 12, ExpectedCPUs: 12}, false},
+		{"three of four cores on eleven", asks(4, 2*api.GiB), autoDev(nil), Usage{Jobs: 2, ExpectedCPUs: 8, Expected: 8 * api.GiB}, true},
+		{"cores used up", asks(4, api.GiB), autoDev(nil), Usage{Jobs: 3, ExpectedCPUs: 12}, false},
 		{"processor already full", asks(1, api.GiB), autoDev(func(d *api.Device) { d.Load.CPUPercent = 92 }), one, false},
 		{"first job ignores the load", asks(4, 8*api.GiB), autoDev(func(d *api.Device) { d.Load.CPUPercent, d.Load.MemFree = 95, api.GiB }), Usage{}, true},
 		{"over the memory limit", asks(1, 14*api.GiB), autoDev(nil), one, false},
@@ -52,7 +52,7 @@ func TestAnotherJobNeedsRoom(t *testing.T) {
 			d.Load.Sensors = map[string]float64{api.SensorMemCached: float64(8 * api.GiB)}
 		}), one, false},
 		{"Windows needs its memory", asks(1, 8*api.GiB), autoDev(func(d *api.Device) { d.Load.HostMemFree, d.Load.HostMemTotal = 10*api.GiB, 32*api.GiB }), one, false},
-		{"fixed number stays as it was", asks(4, 8*api.GiB), autoDev(func(d *api.Device) { d.Limits.AutoJobs, d.Limits.MaxJobs, d.Load.CPUPercent = false, 2, 95 }), one, true},
+		{"a fixed number does not ask for the load", asks(4, 8*api.GiB), autoDev(func(d *api.Device) { d.Limits.AutoJobs, d.Limits.MaxJobs, d.Load.CPUPercent = false, 2, 95 }), one, true},
 	} {
 		if _, reason, ok := Pick(c.job, []api.Device{c.d}, map[string]Usage{"pc": c.u}); ok != c.ok {
 			t.Errorf("%s: ok=%v (%s)", c.name, ok, reason.Text())
@@ -164,7 +164,7 @@ func TestABusyServerTakesOnlyWhatMustRunThere(t *testing.T) {
 	}{
 		{"a job that could run elsewhere", func(*store.JobRow) {}, false},
 		{"a deploy step", func(j *store.JobRow) { j.Spec.Locality = api.LocalityVPSOnly }, true},
-		{"pinned to it", func(j *store.JobRow) { j.Pinned = "vps" }, true},
+		{"pinned to it", func(j *store.JobRow) { j.Placement = &api.Placement{Device: "vps"} }, true},
 		{"waited a while", func(j *store.JobRow) { j.Waited = BusyHold - time.Second }, false},
 		{"waited long enough", func(j *store.JobRow) { j.Waited = BusyHold }, true},
 	} {
@@ -205,7 +205,7 @@ func TestABusyServerDoesNotWakeAnotherDeviceForLittle(t *testing.T) {
 	}{{30 * time.Second, ""}, {20 * time.Minute, "pc"}} {
 		j := job(nil)
 		history := []store.Run{{Device: "vps", State: api.JobSucceeded, Timings: api.Timings{Run: api.Duration(c.run)}}}
-		est := sch.estimateWith(j, 0, []api.Device{vps, pc}, nil, nil, history)
+		est := sch.estimate(j, 0, newBoard([]api.Device{vps, pc}, nil), history)
 		if d := decide(est, time.Minute); d.device != "" || d.wake != c.wake {
 			t.Errorf("%v: %+v", c.run, d)
 		}

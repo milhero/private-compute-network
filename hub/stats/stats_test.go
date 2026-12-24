@@ -3,6 +3,8 @@ package stats
 import (
 	"encoding/json"
 	"net/url"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,5 +200,16 @@ func TestHalfHourShift(t *testing.T) {
 	at := time.Date(2026, 10, 4, 4, 10, 0, 0, lh)
 	if !counted(t, q, at) {
 		t.Fatalf("job at %v not counted", at)
+	}
+}
+
+// pcn demo counts, too, on Windows, which has no time zone database.
+func TestBringsItsTimeZones(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Skip(err)
+	}
+	if !slices.Contains(strings.Fields(string(out)), "time/tzdata") {
+		t.Fatal("stats does not bring the time zones it looks up")
 	}
 }

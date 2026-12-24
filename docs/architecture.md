@@ -47,17 +47,73 @@ With `limits.max_jobs: 0` a device takes as many jobs as it has room for. The hu
 time, from what the device reports every ten seconds. The first job needs only to fit the limits;
 another one starts beside it while
 
-- the cores the jobs ask for stay within the device's CPU limit (10 % more at most),
+- the cores the jobs will likely keep busy stay within the device's CPU limit (10 % more at most),
 - the processor is less than 85 % busy,
 - the memory the jobs will likely use stays within the memory limit, and
 - that memory is free right now, with 2 GB left over. For a PC with the agent in WSL the free memory
   of Windows counts too, which the desktop app reports, so a browser with many tabs or a game's
   launcher keeps its memory.
 
-What a job will likely use is the highest memory its last runs were seen using plus 30 %, once three
-runs were measured; until then it is what the job asks for. A job still may use all it asks for.
-A number above 0 in `limits.max_jobs` is a fixed limit, and the hub then plans with what the jobs
-ask for.
+What a job will likely use follows from its earlier runs, see below. It still may use all it asks for.
+A number above 0 in `limits.max_jobs` is a fixed limit. The jobs then only have to fit the memory limit
+and 1.5 times the CPU limit, whatever else the device does.
+
+### What a job asks for, and what it needs
+
+A new project guesses its `cpus` and `memory`, usually too high. So the hub goes by what it sees:
+
+- **Cores** are a wish. A device with fewer takes the job too, with all it has; its forecast is longer when
+  earlier runs used more cores than that. Beside other jobs it counts with the cores its busiest run kept
+  busy on average and a margin: twice as many after the first successful run, 1.5 times after the second,
+  1.2 times from the third on, and never more than it asks for.
+- **Memory** counts as asked for until a run was measured. After the first successful one the hub plans with
+  twice what it used, after the second with 1.6 times, from the third on with 1.3 times the highest of them,
+  and never with more than the job asks for. Then a device that gives jobs less than asked for may take it.
+- **When that was not enough**, because the job ran out of memory where it got less than it asked for, it goes
+  back to the queue by itself and runs where it gets all of it. The hub remembers this for the job's later runs.
+- **When a device cannot get the job's toolbox**, for instance because nobody built it for its processor, the job
+  goes to another device, and for half an hour no other job with that toolbox is sent there.
+- **A time limit** counts too: a device where the job would likely run into its `timeout` is left out as long as
+  another one makes it in time. Where the job was already done in time it may take all of its `timeout` again,
+  elsewhere nine tenths of it.
+
+A job goes back at most as often as any job may be tried, and never when a person put it on that device.
+
+### How long it takes
+
+The forecast for a device is the weighted median of the job's last 20 runs there, recent ones first. Without
+runs there it converts those from other devices by their benchmark. That is what is *usual*. On top come what the
+other jobs beside it cost, what other programs do, and what the sensors tell. Each of them is
+named with the minutes it adds, so that "12 min" reads "usually 8 min, +4 min from other programs (60 %)".
+
+What other programs do right now counts for five minutes, because at a computer someone works at a peak is
+mostly over by then. For the rest of the run the average of the last hour counts, so that a server that is always
+busy is seen as such.
+
+How sure a forecast is follows from how much the runs differ, not only from their number: *high* takes three
+runs on that device of which the slow ones take at most twice as long as the quick ones. A job that never
+succeeded has no usual time; its forecast says so and is always *low*.
+
+While a job runs the hub looks again: of the earlier runs only those count that took at least as long as this one
+already does. The apps show when it will likely be done, how much later than usual that is, and in the tooltip
+when at the latest in nine of ten cases.
+
+A job that waits says for which device and why, and when it will likely be its turn: once the jobs that run
+there, and those that wait before it, leave enough cores and memory for it. A reason that will not go away by
+waiting comes first.
+
+Small jobs may pass a large one that waits, as long as there is room for them and not for it. After ten minutes
+that ends: then nothing starts on the device it waits for that would put its turn off.
+
+Times are the hub's. In WSL a computer's clock may lose up to a tenth; the hub sees that by when a job started
+and ended, and corrects the times the device measured.
+
+### By hand
+
+A person may overrule the forecast for a waiting job: name its device, move it before all others, or start it
+although the device is paused, in use or full. A job at the front keeps its device free: the hub gives that
+device nothing else until the job started. What cannot work is refused with the reason: another processor
+architecture, missing isolation, too little memory, a device that is off and cannot be woken.
 
 ### Beside another job, or elsewhere?
 
@@ -71,8 +127,7 @@ With that it compares, for each device, when the new job would be done, and adds
 jobs already running there would be done because of it. So a second job goes to the PC when the PC is
 still quickest with two, to another device when that one gets both done sooner, and waits for the PC
 when running together would take longer than one after the other. `pcn estimate` and the job details
-show the numbers. What a job asks for is often more than it uses: once three of its runs were
-measured, the hub plans with the cores and memory they really used. Past run times count as if each run had been alone, so a crowded evening does not
+show the numbers. Past run times count as if each run had been alone, so a crowded evening does not
 make a device look slow.
 
 ### What devices measure
