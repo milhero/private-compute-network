@@ -336,7 +336,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		}
 		status("exit code %d", code)
 		if code == killed {
-			res.Error = fmt.Sprintf("killed, most likely because it needed more than the %s it may use on this device", spec.Resources.Memory.Human())
+			res.Error = fmt.Sprintf("killed, most likely because it needed more than the %s it may use on this device, or because the device itself ran out of memory", spec.Resources.Memory.Human())
 			status("%s", res.Error)
 		}
 	}

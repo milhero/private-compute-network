@@ -184,6 +184,10 @@ func nthSubnet(pool netip.Prefix, n int) netip.Prefix {
 	return netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(base >> 24), byte(base >> 16), byte(base >> 8), 0}), 24)
 }
 
+// firstToGo makes Linux end jobs before anything else when the whole device runs out of memory, and not the
+// programs of the person who works on it.
+var firstToGo = []string{"--oom-score-adj", "1000"}
+
 // ServiceArgs builds the docker run arguments for a helper service.
 func ServiceArgs(s ServiceSpec) []string {
 	// Database images start as root to prepare their data directory and then drop to their own
@@ -192,6 +196,7 @@ func ServiceArgs(s ServiceSpec) []string {
 		"--network-alias", s.Name, "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
 		"--cap-add", "CHOWN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
 		"--pids-limit", "4096", "--restart", "no"}
+	args = append(args, firstToGo...)
 	args = append(args, labels(s.JobID)...)
 	if s.Memory > 0 {
 		m := strconv.FormatInt(s.Memory, 10)
@@ -255,6 +260,7 @@ func (d *Docker) Exec(ctx context.Context, id string, cmd []string) (int, error)
 func RunArgs(s RunSpec) []string {
 	args := []string{"run", "--detach", "--name", s.container(), "--network", s.Network,
 		"--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--restart", "no", "--init"}
+	args = append(args, firstToGo...)
 	args = append(args, labels(s.JobID)...)
 	if s.User != "" {
 		args = append(args, "--user", s.User)
