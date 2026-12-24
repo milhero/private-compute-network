@@ -9,7 +9,8 @@ using PCN.Core.State;
 namespace PCN.Tray.Views;
 
 /// <summary>
-/// Every run, newest first, filtered by project, device, state and time, in numbered pages. Above the table the timeline of one chosen day. A click opens the log.
+/// Every run that is over, newest first, by time, project, device and result, in numbered pages, and
+/// above the table the timeline of one chosen day. A click opens the log.
 /// </summary>
 internal sealed class HistoryScreen : Screen
 {
@@ -18,16 +19,15 @@ internal sealed class HistoryScreen : Screen
     /// <summary>The most rows the hub gives at once; one answer is enough to number the pages.</summary>
     private const int Chunk = 1000;
     private const double NarrowWidth = 640;
-    private static readonly JobState[] States =
-        [JobState.Succeeded, JobState.Failed, JobState.Cancelled, JobState.TimedOut, JobState.Lost, JobState.Running, JobState.Queued];
+    private static readonly Outcome[] Outcomes = Enum.GetValues<Outcome>();
 
     private readonly ComboBox project = new();
     private readonly ComboBox device = new();
-    private readonly ComboBox state = new();
+    private readonly ComboBox outcome = new();
     private readonly ComboBox range = new();
     private readonly CalendarDatePicker day = new();
     private readonly TextBlock dayTitle;
-    private readonly StackPanel timeline = new() { Spacing = 14 };
+    private readonly StackPanel timeline = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly Grid filters = new() { ColumnSpacing = 10, RowSpacing = 10 };
     private readonly Border tableHead = new();
     private readonly StackPanel table = new();
@@ -51,14 +51,15 @@ internal sealed class HistoryScreen : Screen
         Grid.SetRowSpan(log, 2);
         Children.Add(log);
 
-        Fill(project, T[TextKeys.FilterAllProjects], TextKeys.ColumnProject);
-        Fill(device, T[TextKeys.FilterAllDevices], TextKeys.ColumnDevice);
-        Fill(state, T[TextKeys.FilterAllStates], TextKeys.ColumnStatus);
-        foreach (var s in States) state.Items.Add(T.StateName(s));
+        Fill(project, T[TextKeys.FilterAllProjects], T[TextKeys.ColumnProject]);
+        Fill(device, T[TextKeys.FilterAllDevices], T[TextKeys.ColumnDevice]);
+        Fill(outcome, T[TextKeys.FilterAllOutcomes], T[TextKeys.ColumnResult]);
+        foreach (var o in Outcomes)
+            outcome.Items.Add(T[o switch { Outcome.Succeeded => TextKeys.FilterSucceeded, Outcome.Failed => TextKeys.FilterFailed, _ => TextKeys.FilterCancelled }]);
         foreach (var key in new[] { TextKeys.RangeToday, TextKeys.RangeThreeDays, TextKeys.RangeWeek, TextKeys.RangeMonth, TextKeys.RangeAll }) range.Items.Add(T[key]);
         range.SelectedIndex = (int)HistoryFilter.Default.Range;
         AutomationProperties.SetName(range, T[TextKeys.ColumnStart]);
-        foreach (var box in new[] { project, device, state, range })
+        foreach (var box in new[] { range, project, device, outcome })
         {
             box.HorizontalAlignment = HorizontalAlignment.Stretch;
             filters.Children.Add(box);
@@ -80,16 +81,10 @@ internal sealed class HistoryScreen : Screen
         pager = new PagerView(P, T);
         pager.Chosen += (_, wanted) => Open(wanted);
 
-        var timelineHeader = Parts.Columns(Parts.Star, Parts.Auto);
-        dayTitle = Parts.Text("", 13, FontWeights.Medium, P.SecondaryText);
-        var titles = Parts.Stack(10, Orientation.Horizontal, dayTitle, Parts.Text(T[TextKeys.TimelineHint], 12, brush: P.TertiaryText));
-        titles.VerticalAlignment = VerticalAlignment.Center;
-        timelineHeader.Children.Add(titles);
-        timelineHeader.Children.Add(day.At(1));
-        var timelineCard = Parts.Card(P, Parts.Stack(12, Orientation.Vertical, timelineHeader, timeline));
-
-        var tableCard = Parts.Card(P, Parts.Stack(0, Orientation.Vertical, tableHead, table, pager), new Thickness(18, 10, 18, 12));
-        Body = Parts.Stack(Ui.Gap, Orientation.Vertical, timelineCard, filters, tableCard);
+        var section = Parts.Section("", P, timeline, day);
+        dayTitle = (TextBlock)((Grid)section.Children[0]).Children[0];
+        Body = Parts.Stack(28, Orientation.Vertical, section,
+            Parts.Stack(12, Orientation.Vertical, filters, Parts.Stack(0, Orientation.Vertical, tableHead, table, pager)));
         Arrange(false);
         Scroller.SizeChanged += (_, e) => Arrange(e.NewSize.Width < NarrowWidth);
     }
@@ -206,7 +201,7 @@ internal sealed class HistoryScreen : Screen
         {
             Pick(project, filter.Project);
             Pick(device, filter.Device);
-            state.SelectedIndex = filter.State is { } s ? Array.IndexOf(States, s) + 1 : 0;
+            outcome.SelectedIndex = filter.Outcome is { } o ? Array.IndexOf(Outcomes, o) + 1 : 0;
             range.SelectedIndex = (int)filter.Range;
         }
         finally
@@ -226,7 +221,7 @@ internal sealed class HistoryScreen : Screen
     private HistoryFilter Filter() => new(
         project.SelectedIndex > 0 ? project.SelectedItem as string : null,
         device.SelectedIndex > 0 ? device.SelectedItem as string : null,
-        state.SelectedIndex > 0 ? States[state.SelectedIndex - 1] : null,
+        outcome.SelectedIndex > 0 ? Outcomes[outcome.SelectedIndex - 1] : null,
         (HistoryRange)Math.Max(0, range.SelectedIndex));
 
     /// <summary>The rows on screen stay until the new ones are there, so the table does not blink.</summary>
@@ -266,7 +261,7 @@ internal sealed class HistoryScreen : Screen
                 ShowPage();
                 if (rows.Count == 0)
                 {
-                    var none = Parts.Text(T[TextKeys.HistoryEmpty], 12.5, brush: P.TertiaryText);
+                    var none = Parts.Text(T[TextKeys.HistoryEmpty], 13, brush: P.SecondaryText);
                     none.HorizontalAlignment = HorizontalAlignment.Center;
                     none.Margin = new Thickness(0, 28, 0, 24);
                     table.Children.Add(Parts.Hairline(P));
@@ -299,7 +294,7 @@ internal sealed class HistoryScreen : Screen
             jobs =>
             {
                 timeline.Children.Clear();
-                var model = Timeline.Build(jobs, Ctx.Model.State.Devices, from, to, DateTimeOffset.Now, Ctx.Data.Zone);
+                var model = Timeline.Build(jobs, Ctx.Model.State.SortedDevices, from, to, DateTimeOffset.Now, Ctx.Data.Zone);
                 timeline.Children.Add(new TimelineChart(model, P, T, ShowLog));
             },
             message =>
@@ -315,12 +310,12 @@ internal sealed class HistoryScreen : Screen
 
     private IEnumerable<(Column Column, int Index)> Columns() => new Column[]
     {
-        new(TextKeys.ColumnJob, 2, 2, r => Parts.Mono(Texts.JobTitle(r.Job), 12.5, P.Text)),
-        new(TextKeys.ColumnProject, 1.4, 0, r => Parts.Text(r.Job.Spec.Project, 12.5, brush: P.SecondaryText)),
-        new(TextKeys.ColumnDevice, 1.2, 1, r => Parts.Mono(T.Place(r.Job), 12.5, P.SecondaryText)),
-        new(TextKeys.ColumnStart, 1.4, 1.8, r => Parts.Text(r.Start is { } start ? T.DateAndTime(start, DateTimeOffset.Now) : "–", 12.5, brush: P.SecondaryText)),
-        new(TextKeys.ColumnDuration, 0.9, 0, r => Parts.Text(r.Duration is { } d ? T.Length(d) : "–", 12.5, brush: P.SecondaryText)),
-        new(TextKeys.ColumnStatus, 1.2, 2, r => Parts.Stack(7, Orientation.Horizontal, Parts.Dot(P.For(r.Job.State)), Parts.Text(T.StateName(r.Job.State), 12.5, brush: P.Text))),
+        new(TextKeys.ColumnJob, 2, 2, r => Parts.Mono(Texts.JobTitle(r.Job), 13, P.Text)),
+        new(TextKeys.ColumnProject, 1.4, 0, r => Parts.Mono(r.Job.Spec.Project, 13, P.SecondaryText)),
+        new(TextKeys.ColumnDevice, 1, 1, r => Parts.Mono(T.Place(r.Job), 13, P.SecondaryText)),
+        new(TextKeys.ColumnStart, 1.65, 1.8, r => Parts.Text(r.Start is { } start ? T.DateAndTime(start, DateTimeOffset.Now) : "–", 13, brush: P.SecondaryText)),
+        new(TextKeys.ColumnDuration, 0.9, 0, r => Parts.Text(r.Duration is { } d ? T.Length(d) : "–", 13, brush: P.SecondaryText)),
+        new(TextKeys.ColumnResult, 1.2, 2, r => Parts.Marked(new StateMark(P, Marks.Of(r.Job.State)), Parts.Text(T.StateName(r.Job.State), 13, brush: P.SecondaryText))),
     }.Where(c => narrow != true || c.Narrow > 0).Select((c, i) => (c, i));
 
     private Grid TableRow(Func<Column, FrameworkElement> cell)
@@ -336,7 +331,7 @@ internal sealed class HistoryScreen : Screen
 
     private Grid HeaderRowOfTable()
     {
-        var row = TableRow(c => Parts.Text(T[c.Title], 12, FontWeights.Medium, P.TertiaryText));
+        var row = TableRow(c => Parts.Text(T[c.Title], 12, brush: P.SecondaryText));
         row.Padding = new Thickness(0, 4, 0, 8);
         return row;
     }

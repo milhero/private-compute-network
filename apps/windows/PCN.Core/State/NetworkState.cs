@@ -82,10 +82,11 @@ public sealed record NetworkState
         .OrderBy(j => j.Started ?? j.Created ?? DateTimeOffset.MaxValue)
         .ToList();
 
-    /// <summary>Waiting jobs, next in line first.</summary>
+    /// <summary>Waiting jobs, next in line first: those a person put first, then the oldest.</summary>
     public IReadOnlyList<Job> QueuedJobs => Jobs
         .Where(j => j.State == JobState.Queued)
-        .OrderBy(j => j.Created ?? DateTimeOffset.MaxValue)
+        .OrderBy(j => j.Placement is { First: true } ? 0 : 1)
+        .ThenBy(j => j.Created ?? DateTimeOffset.MaxValue)
         .ToList();
 
     public Job? JobById(string id) => Jobs.FirstOrDefault(j => j.Id == id);

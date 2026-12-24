@@ -20,8 +20,8 @@ public class SettingsTests
         Assert.False(defaults.NotifyOnFinish);
         Assert.True(defaults.NotifyOnFail);
         Assert.True(defaults.CloseToTray);
-        Assert.Equal((AppLanguage.System, FormatSource.Language, AppTheme.System, "blue", FontSize.Normal),
-            (defaults.Language, defaults.Formats, defaults.Theme, defaults.Accent, defaults.FontSize));
+        Assert.Equal((AppLanguage.System, FormatSource.Language, AppTheme.System, FontSize.Normal),
+            (defaults.Language, defaults.Formats, defaults.Theme, defaults.FontSize));
         Assert.Null(defaults.Window);
         Assert.Equal(PauseMode.AfterJob, defaults.PauseChoice);
         Assert.Null(defaults.WakeTarget);
@@ -35,7 +35,7 @@ public class SettingsTests
         var settings = new AppSettings
         {
             NotifyOnFinish = true, NotifyOnFail = false, PauseChoice = PauseMode.Now, WakeTarget = "workstation",
-            Language = AppLanguage.De, Formats = FormatSource.System, Theme = AppTheme.Dark, Accent = "green",
+            Language = AppLanguage.De, Formats = FormatSource.System, Theme = AppTheme.Dark,
             FontSize = FontSize.Large, CloseToTray = false, Window = new WindowBounds(-1800, 40, 1300, 800, true),
         };
 
@@ -43,6 +43,15 @@ public class SettingsTests
 
         Assert.Equal(settings, store.Load());
         Assert.False(File.Exists(store.Path + ".tmp"));
+    }
+
+    [Fact]
+    public void SettledJobsAreKeptOnceAndNotForever()
+    {
+        var settings = new AppSettings().Settle(["a", "b"]).Settle(["a"]);
+        Assert.Equal(["a", "b"], SettingsStore.Parse(SettingsStore.Serialize(settings)).Settled);
+        var many = settings.Settle(Enumerable.Range(0, 200).Select(i => "j" + i));
+        Assert.Equal((100, "j199"), (many.Settled.Count, many.Settled[^1]));
     }
 
     [Fact]
@@ -77,10 +86,10 @@ public class SettingsTests
     }
 
     [Fact]
-    public void UnknownAccentFallsBackToBlue()
+    public void UnknownValuesFallBack()
     {
-        var settings = SettingsStore.Parse(Encoding.UTF8.GetBytes("""{"version": 2, "accent": "chartreuse", "theme": "sepia", "language": "fr"}"""));
-        Assert.Equal(("blue", AppTheme.System, AppLanguage.System), (settings.Accent, settings.Theme, settings.Language));
+        var settings = SettingsStore.Parse(Encoding.UTF8.GetBytes("""{"version": 2, "accent": "green", "theme": "sepia", "language": "fr"}"""));
+        Assert.Equal((AppTheme.System, AppLanguage.System), (settings.Theme, settings.Language));
     }
 
     [Fact]

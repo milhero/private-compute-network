@@ -141,7 +141,7 @@ internal sealed class InviteDialog
                 var question = Format(TextKeys.InviteNumber, waiting.Device, waiting.System);
                 AutomationProperties.SetName(number, question);
                 List<UIElement> parts = [Parts.Wrapping(question, 14, p.Text), number];
-                if (waiting.Replaces) parts.Add(Parts.Wrapping(Format(TextKeys.InviteReplaces, waiting.Device), 12.5, p.SecondaryText));
+                if (waiting.Replaces) parts.Add(Parts.Wrapping(Format(TextKeys.InviteReplaces, waiting.Device), 13, p.SecondaryText));
                 return parts;
             case InviteStep.Done:
                 return [Parts.Wrapping(Format(TextKeys.InviteDone, invitation.Invitation?.Device ?? ""), 14, p.Text)];
@@ -154,7 +154,7 @@ internal sealed class InviteDialog
 
     private IEnumerable<UIElement> Purpose()
     {
-        var detail = Parts.Wrapping("", 12.5, p.SecondaryText);
+        var detail = Parts.Wrapping("", 13, p.SecondaryText);
         var managing = new CheckBox { Content = Parts.Text(t[TextKeys.InviteAdmin], 14, brush: p.Text), IsChecked = invitation.Managing };
         managing.Click += (_, _) => invitation.Managing = managing.IsChecked == true;
         var choices = new RadioButtons { Header = Parts.Text(t[TextKeys.InvitePurpose], 14, brush: p.Text) };

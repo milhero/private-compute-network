@@ -22,11 +22,10 @@ public enum BarUnit
     Month,
 }
 
-/// <summary>How much a device or a project was used.</summary>
-/// <param name="Color">The device's color; null for a project.</param>
+/// <summary>How much a device was used.</summary>
 /// <param name="Share">0 to 1 of the compute time of all.</param>
 /// <param name="ActiveDays">Days on which a job of it finished.</param>
-public sealed record Usage(string Name, string? Color, int Jobs, TimeSpan Compute, double Share, int ActiveDays);
+public sealed record Usage(string Name, int Jobs, TimeSpan Compute, double Share, int ActiveDays);
 
 /// <summary>Everything the statistics page shows for one span.</summary>
 public sealed record StatisticsModel
@@ -46,7 +45,6 @@ public sealed record StatisticsModel
     public ChartBar? Busiest { get; init; }
     /// <summary>Every device that runs jobs, the unused ones too; the busiest first.</summary>
     public required IReadOnlyList<Usage> Devices { get; init; }
-    public required IReadOnlyList<Usage> Projects { get; init; }
     public required ComputeChart Chart { get; init; }
     public required BarUnit Unit { get; init; }
 }
@@ -68,22 +66,22 @@ public static class Statistics
     };
 
     /// <summary>From a local midnight to the end of today. "All" starts with its newest window.</summary>
-    public static StatsQuery Query(StatisticsSpan span, DateTimeOffset now, TimeZoneInfo zone, StatsGroup group)
+    public static StatsQuery Query(StatisticsSpan span, DateTimeOffset now, TimeZoneInfo zone)
     {
         var today = TimeZoneInfo.ConvertTime(now, zone).DateTime.Date;
         return new StatsQuery(
             Zones.Instant(today.AddDays(1 - (DaysOf(span) ?? Window)), zone),
             Zones.Instant(today.AddDays(1), zone),
-            span == StatisticsSpan.Today ? StatsBucket.Hour : StatsBucket.Day, Zones.Iana(zone), group);
+            span == StatisticsSpan.Today ? StatsBucket.Hour : StatsBucket.Day, Zones.Iana(zone), StatsGroup.Device);
     }
 
     /// <summary>
     /// Asks the hub for a span. It answers for a year at most, so "all" goes back year by year
     /// until one without a job.
     /// </summary>
-    public static async Task<Stats> LoadAsync(Func<StatsQuery, Task<Stats>> ask, StatisticsSpan span, DateTimeOffset now, TimeZoneInfo zone, StatsGroup group)
+    public static async Task<Stats> LoadAsync(Func<StatsQuery, Task<Stats>> ask, StatisticsSpan span, DateTimeOffset now, TimeZoneInfo zone)
     {
-        var query = Query(span, now, zone, group);
+        var query = Query(span, now, zone);
         var parts = new List<Stats>();
         do
         {
@@ -95,12 +93,11 @@ public static class Statistics
         return Joined(parts);
     }
 
-    public static StatisticsModel Build(StatisticsSpan span, Stats stats, Stats projects, IReadOnlyList<Device> devices, DateTimeOffset now, TimeZoneInfo zone)
+    public static StatisticsModel Build(StatisticsSpan span, Stats stats, IReadOnlyList<Device> devices, DateTimeOffset now, TimeZoneInfo zone)
     {
-        var colors = Overview.Colors(devices);
         // "All" begins with the first job, not with the empty days of the window before it.
         var buckets = span == StatisticsSpan.All ? stats.Buckets.SkipWhile(b => b.Rows.Count == 0).ToList() : stats.Buckets;
-        var bars = Overview.Bars(buckets, stats.To, stats.Bucket, colors, now);
+        var bars = ChartBar.Of(buckets, stats.To, stats.Bucket, now);
         var (shown, unit) = Grouped(bars, span, zone);
         var succeeded = stats.Totals.Sum(r => r.Succeeded);
         var failed = stats.Totals.Sum(r => r.Failed);
@@ -119,19 +116,18 @@ public static class Statistics
             ActiveDays = span == StatisticsSpan.Today ? Math.Min(1, stats.Totals.Count) : buckets.Count(b => b.Rows.Count > 0),
             Since = span == StatisticsSpan.All && buckets.Count > 0 ? buckets[0].Start : null,
             Busiest = busiest is { Total.Ticks: > 0 } ? busiest : null,
-            Devices = UsageOf(runners.Concat(unused).ToList(), stats.Buckets, colors),
-            Projects = UsageOf(projects.Totals, projects.Buckets, []),
-            Chart = new ComputeChart(stats.Bucket, shown, shown.Count == 0 ? TimeSpan.Zero : shown.Max(b => b.Total)),
+            Devices = UsageOf(runners.Concat(unused).ToList(), stats.Buckets),
+            Chart = new ComputeChart(shown, shown.Count == 0 ? TimeSpan.Zero : shown.Max(b => b.Total)),
             Unit = unit,
         };
     }
 
-    private static List<Usage> UsageOf(IReadOnlyList<StatsRow> rows, IReadOnlyList<StatsSlice> buckets, Dictionary<string, string?> colors)
+    private static List<Usage> UsageOf(IReadOnlyList<StatsRow> rows, IReadOnlyList<StatsSlice> buckets)
     {
         var active = buckets.SelectMany(b => b.Rows).Where(r => r.Jobs > 0).GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.Count());
         var all = Sum(rows.Select(r => r.Compute));
         return rows
-            .Select(r => new Usage(r.Key, colors.GetValueOrDefault(r.Key), r.Jobs, r.Compute,
+            .Select(r => new Usage(r.Key, r.Jobs, r.Compute,
                 all > TimeSpan.Zero ? r.Compute / all : 0, active.GetValueOrDefault(r.Key)))
             .OrderByDescending(u => u.Compute).ThenByDescending(u => u.Jobs).ThenBy(u => u.Name, StringComparer.Ordinal)
             .ToList();
@@ -151,13 +147,12 @@ public static class Statistics
         DateTime StartOf(ChartBar bar)
         {
             var day = TimeZoneInfo.ConvertTime(bar.Start, zone).DateTime.Date;
-            // Weeks start on Monday, as in the overview.
+            // Weeks start on Monday, as in ISO 8601 and in Germany.
             return weekly ? day.AddDays(-(((int)day.DayOfWeek + 6) % 7)) : new DateTime(day.Year, day.Month, 1);
         }
         var groups = bars.GroupBy(StartOf).Select(g => new ChartBar(g.First().Start,
-            // One order in every bar, whichever device was used first in it.
-            g.SelectMany(b => b.Segments).GroupBy(s => s.Device).OrderBy(s => s.Key, StringComparer.Ordinal)
-                .Select(s => new DeviceTime(s.Key, s.First().Color, Sum(s.Select(x => x.Time)))).ToList(),
+            g.SelectMany(b => b.Devices).GroupBy(s => s.Device).OrderBy(s => s.Key, StringComparer.Ordinal)
+                .Select(s => new DeviceTime(s.Key, Sum(s.Select(x => x.Time)))).ToList(),
             g.Any(b => b.IsCurrent))).ToList();
         return (groups, weekly ? BarUnit.Week : BarUnit.Month);
     }

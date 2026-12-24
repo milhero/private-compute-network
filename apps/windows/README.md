@@ -11,49 +11,39 @@ talks to the agent's local API on `127.0.0.1`.
 
 ### The window
 
-A normal window with the app's own title bar, a sidebar and six pages. It
+A normal window with the app's own title bar, a sidebar and the pages. It
 opens from the Start menu, from the tray icon or from a notification, and
 remembers its size and place. Closing it keeps the app in the tray; under
 Settings > General it can quit instead.
 
-- **Sidebar**: the pages, a badge with the number of waiting jobs, every device
-  with a status dot, the load of its busiest part (CPU or graphics card), what
-  it does and a sparkline of the last hour, and at the bottom whether the hub is
-  connected. A click on a device opens its page; a right click pauses it (now
-  or after its job), resumes it, or wakes it up when it sleeps and can be woken.
-- **Overview**: for today, this week or this month: jobs and the change
-  against the same stretch of the period before, compute time per device, the
-  share that succeeded and, once there is a baseline, how much sooner the jobs
-  were done than on the server alone. Below that what runs now with its
-  progress and the time left, the next jobs in the queue, compute time per hour
-  or day as stacked bars, a timeline of today with one bar per job, and the
-  last finished jobs.
-- **Jobs**: running jobs grouped by device and the queue, each with why it
-  waits and how soon it would be done on each device:
-  `pc 18 min (waits 9 min) · mac 25 min (wakes up) · not on vps`. Hovering over
-  that line says why the devices after "not on" cannot take it. Every job opens
-  its log and can be cancelled. *Details*, closed at first, shows what a running
-  job uses and how long it would take on each device; for a finished job it is
-  above the log.
+- **Sidebar**: the pages, the number of waiting jobs, and every device with its
+  state, what it computes and its load; at the bottom Settings and whether the
+  hub is connected. A click on a device opens its page; a right click pauses or
+  resumes it, lets it compute for longer, or wakes it.
+- **Now**: one sentence says how things are: what computes, how much waits,
+  what failed. Failed jobs stay on top until they are settled. Below that the
+  devices with their running jobs, progress and time left; the queue, each job
+  with why it waits and when it would be done; and a timeline of today.
+- **Assign**, on every waiting job: the devices with the time the job would be
+  done on each. It can go to one of them, start there without waiting although
+  the device is paused, in use or full, or be put before all others. What does
+  not work is greyed out and says why. *Automatic* leaves it to the hub.
 - **History**: the timeline of any day and every run, newest first, filtered
-  by project, device, state and time span. The table has numbered pages of 15
-  runs. A row opens the log.
-- **Projects**: per project for the last 30 days: the share that succeeded,
-  the typical run time per device with the fastest marked, and the last runs.
-- **Statistics**: how much the devices were used today, in the last 3, 7 or 30
-  days or ever: jobs, compute time, the share that succeeded and the time saved,
-  over time, per device (unused ones too) and per project. A click on a device
-  or project shows its runs in the history.
+  by time span, project, device and result. A row opens the log.
+- **Statistics**: for today, the last 3, 7 or 30 days or ever: jobs, compute
+  time, the share that succeeded and the time saved, over time, by device and
+  by project with its typical time on each device.
 - **Device**: one device: its load, memory and temperatures now and over the
-  last hour, day or week, what the hub found to slow jobs on it, what jobs may
-  use, and its last jobs; with buttons to pause, resume or wake it.
+  last hour, day or week, what slows jobs on it, what is open to jobs, and its
+  recent jobs. *Keep computing until* makes an exception for tonight: a pause
+  that comes meanwhile, such as a home automation at bedtime, waits until then.
 - **Logs** open in a pane on the right; the log of a running job follows along.
-  A button copies the text.
+  A button copies the text. *Details* above it shows what the job uses and how
+  long it takes on each device.
 - **Settings**, in tabs:
   - *General*: language, the format of dates and numbers, start with Windows,
     and what closing the window does.
-  - *Appearance*: light, dark or like Windows, the accent colour, the font
-    size, and each device's colour, which the hub keeps for all devices.
+  - *Appearance*: light, dark or like Windows, and the font size.
   - *This PC*: whether it computes for the network (pausing asks whether now
     or after the current job when one runs here), how it behaves while someone
     uses it (full power, only spare power, or only when nobody is there), the
@@ -69,21 +59,20 @@ Settings > General it can quit instead.
   - *About*: the versions of the app and the agent, the app's folder, and the
     documentation.
 
-Long names end in an ellipsis and show in full when pointed at. Narrow windows
-put the figures of the overview in two rows; the window does not get smaller
-than 960 by 640.
+Long names end in an ellipsis and show in full when pointed at. The window does
+not get smaller than 960 by 640.
 
-Ctrl+1 to Ctrl+6 open the pages, F5 loads the open one again, Esc closes the log.
+Ctrl+1 to Ctrl+4 open the pages and the settings, F5 loads the open one again, Esc closes the log.
 
 ### The tray icon
 
 A monochrome symbol in the notification area shows this PC's state: idle,
 computing, paused, not taking jobs (for example while a game runs), hub
 unreachable, or agent not running. It comes in a light and a dark variant and
-follows the taskbar colour; while computing it uses the accent colour. Hovering
+follows the taskbar colour; while computing, its hub and computer are blue. Hovering
 shows the state as text. A left click opens the window; the right-click menu
-has Open, Pause this PC (now or after the job) or Resume, and Quit. While this
-PC is in no network, *Set up…* takes the place of Pause.
+has Open, Pause this PC (now or after the job) or Resume, Keep computing until,
+and Quit. While this PC is in no network, *Set up…* takes the place of Pause.
 
 ### In the background
 
@@ -101,7 +90,7 @@ PC is in no network, *Set up…* takes the place of Pause.
 - **Notifications**: Windows notifications for jobs that finish (quietly) or
   fail (with a sound), as chosen in the settings. Clicking one opens the
   window.
-- **Setting up**: while this PC is in no network, *Set up…* in the overview and
+- **Setting up**: while this PC is in no network, *Set up…* on the page *Now* and
   in the tray menu opens a terminal with `pcn setup`. That takes the programs
   the installer puts next to the app.
 - **When something is missing**, a stopped agent or an unreachable hub, the app
@@ -265,15 +254,14 @@ The token is never written to a log or shown in the window.
 ## Settings
 
 Kept in `%LOCALAPPDATA%\Private Compute Network\tray\settings.json`: language,
-formats, theme, accent, font size, what closing the window does,
-notifications, the preferred pause mode, which device to wake, and the
-window's size and place. "Start with Windows" lives in the registry (see
+formats, theme, font size, what closing the window does, notifications, the
+preferred pause mode, which device to wake, the failed jobs that are settled,
+and the window's size and place. "Start with Windows" lives in the registry (see
 above), and Windows keeps its own switch for the app's notifications under
 Settings > System > Notifications.
 
 The settings of this PC as a compute device (mode, limits, cache) are not kept
 by the app: they belong to the agent, which saves them in `agent.local.yml`.
-Device colours belong to the hub.
 
 An error that would have ended the app is written to `crash.log` in the same
 folder instead, and the app keeps running.
@@ -287,7 +275,7 @@ folder instead, and the app keeps running.
 | `PCN.Core/LocalApi` | `local-api.json`, HTTP client, event stream parser, errors |
 | `PCN.Core/State` | the app model (`NetworkModel`), tray state, reconnect delays, notification decisions |
 | `PCN.Core/Presence` | the presence report and the 20-second loop, behind `IPresenceSource` |
-| `PCN.Core/Display` | all texts the window shows, built from the string resources, and the page models (overview, sidebar, timeline, projects, history filters, settings sliders) |
+| `PCN.Core/Display` | all texts the window shows, built from the string resources, and the page models (now, assigning, exceptions, sidebar, timeline, statistics, history filters, settings sliders) |
 | `PCN.Core/Design` | the design tokens, generated from [apps/design](../design/README.md) (`Tokens.g.cs`) |
 | `PCN.Core/Settings` | the settings file and the sign-in command line |
 | `PCN.Core.Tests` | unit tests (xUnit) and fixtures |
@@ -295,7 +283,7 @@ folder instead, and the app keeps running.
 | `PCN.Tray/Views` | the window: title bar, sidebar, one `*Screen` per page, the log pane, charts, setting rows and shared parts |
 | `PCN.Tray/Services` | Win32 calls (presence, Windows load, window placement), notifications, Start with Windows, strings, the page data cache |
 | `PCN.Tray/Strings` | English (`en-US`) and German (`de-DE`) strings (`Resources.resw`) |
-| `PCN.Tray/Assets` | app icon and the tray icons, rendered from [apps/design](../design/README.md) |
+| `PCN.Tray/Assets` | app icon and the tray icons, drawn by [apps/design](../design/README.md) |
 
 ## Translations
 
@@ -311,13 +299,12 @@ other reason as the agent sent it.
 
 ## Icons
 
-The app icon and the tray icons come from the logo templates and colors in
-[apps/design](../design/README.md). They are rendered on macOS, together with the Mac icons:
+The app icon and the tray icons are drawn by [apps/design](../design/README.md), together with those of the
+Mac app and the web pages. From the repository root:
 
 ```sh
-swift apps/design/make-icons.swift
+go run ./apps/design/cmd/icons
 ```
 
-It writes `PCN.Tray/Assets/AppIcon.ico`, `AppIcon.png` (used for notifications) and
-`PCN.Tray/Assets/Tray/<state>-<light|dark>.ico`, where the state is `idle`, `paused`, `blocked`,
-`error` or `computing-<accent>`.
+It writes `PCN.Tray/Assets/AppIcon.ico`, `AppIcon.png` (used for notifications and in the title bar) and
+`PCN.Tray/Assets/Tray/<state>-<light|dark>.ico`, where the state is `idle`, `computing`, `paused` or `error`.

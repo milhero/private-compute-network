@@ -5,7 +5,7 @@ using PCN.Core.Models;
 namespace PCN.Tray.Services;
 
 /// <summary>
-/// What the pages load beyond the live state: statistics, load curves and job lists. Answers are
+/// What the pages load beyond the live state: statistics, measurements and job lists. Answers are
 /// kept for half a minute, so switching pages does not ask the hub again; a finished job or a
 /// changed device clears them.
 /// </summary>
@@ -37,26 +37,9 @@ internal sealed class PageData(IWindowApi api, TimeZoneInfo zone)
         }
     }
 
-    /// <summary>The period's statistics by device, and those of the same stretch of the period before.</summary>
-    public async Task<(Stats Current, Stats Previous)> StatsAsync(Period period, DateTimeOffset now)
-    {
-        var range = PeriodRange.For(period, now, Zone);
-        var current = Cached("stats:" + period + range.From.ToUnixTimeSeconds(), () => Api.GetStatsAsync(range.Current(Zone)));
-        var previous = Cached("prev:" + period + range.From.ToUnixTimeSeconds(), () => Api.GetStatsAsync(range.Previous(Zone)));
-        return (await current, await previous);
-    }
-
-    /// <summary>What each device and each project did in a span of days.</summary>
-    public async Task<(Stats Devices, Stats Projects)> StatisticsAsync(StatisticsSpan span, DateTimeOffset now)
-    {
-        Task<Stats> Ask(StatsGroup group) => Cached($"statistics:{span}{group}{TimeZoneInfo.ConvertTime(now, Zone):yyyyMMdd}",
-            () => Statistics.LoadAsync(query => Api.GetStatsAsync(query), span, now, Zone, group));
-        var devices = Ask(StatsGroup.Device);
-        var projects = Ask(StatsGroup.Project);
-        return (await devices, await projects);
-    }
-
-    public Task<LoadHistory> LoadAsync() => Cached("load", () => Api.GetLoadAsync(Sidebar.CurveMinutes));
+    /// <summary>What each device did in a span of days.</summary>
+    public Task<Stats> StatisticsAsync(StatisticsSpan span, DateTimeOffset now) =>
+        Cached($"statistics:{span}{TimeZoneInfo.ConvertTime(now, Zone):yyyyMMdd}", () => Statistics.LoadAsync(query => Api.GetStatsAsync(query), span, now, Zone));
 
     public Task<DeviceMeasurements> MeasurementsAsync(string device, DeviceSpan span) =>
         Cached($"measured:{span}:{device}", () => Api.GetMeasurementsAsync(device, DevicePage.Hours(span), DevicePage.Values));
@@ -66,9 +49,9 @@ internal sealed class PageData(IWindowApi api, TimeZoneInfo zone)
     /// <summary>The most jobs <see cref="AllJobsSinceAsync"/> reads.</summary>
     public const int MostJobs = 10_000;
 
-    /// <summary>Every job created since <paramref name="since"/>, page by page, the newest <see cref="MostJobs"/> at most.</summary>
-    public Task<IReadOnlyList<Job>> AllJobsSinceAsync(DateTimeOffset since, int max = MostJobs) =>
-        Cached("all:" + since.ToUnixTimeSeconds(), async () =>
+    /// <summary>Every job created since <paramref name="since"/> or ever, page by page, the newest <see cref="MostJobs"/> at most.</summary>
+    public Task<IReadOnlyList<Job>> AllJobsSinceAsync(DateTimeOffset? since, int max = MostJobs) =>
+        Cached("all:" + since?.ToUnixTimeSeconds(), async () =>
         {
             var all = new List<Job>();
             string? before = null;

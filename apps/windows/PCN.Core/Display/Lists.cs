@@ -2,28 +2,6 @@ using PCN.Core.Models;
 
 namespace PCN.Core.Display;
 
-/// <summary>Jobs on one device, or (with <see cref="Device"/> null) the jobs that wait for one.</summary>
-public sealed record JobGroup(string? Device, string? Color, IReadOnlyList<Job> Jobs);
-
-public static class JobsPage
-{
-    /// <summary>Running and assigned jobs per device in device order, then every waiting job, oldest first.</summary>
-    public static IReadOnlyList<JobGroup> Build(IReadOnlyList<Job> jobs, IReadOnlyList<Device> devices)
-    {
-        var colors = Overview.Colors(devices);
-        var order = devices.Select(d => d.Name).ToList();
-        var groups = jobs.Where(j => j.State.IsActive() && j.Device is not null)
-            .GroupBy(j => j.Device!)
-            .OrderBy(g => order.IndexOf(g.Key) is var i and >= 0 ? i : int.MaxValue).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new JobGroup(g.Key, colors.GetValueOrDefault(g.Key),
-                g.OrderBy(j => j.Started ?? DateTimeOffset.MaxValue).ThenBy(j => j.Created).ToList()))
-            .ToList();
-        var waiting = jobs.Where(j => j.State == JobState.Queued).OrderBy(j => j.Created ?? DateTimeOffset.MaxValue).ToList();
-        if (waiting.Count > 0) groups.Add(new JobGroup(null, null, waiting));
-        return groups;
-    }
-}
-
 public enum HistoryRange
 {
     Today,
@@ -33,10 +11,27 @@ public enum HistoryRange
     All,
 }
 
-/// <summary>The filters above the history table.</summary>
-public sealed record HistoryFilter(string? Project, string? Device, JobState? State, HistoryRange Range)
+/// <summary>How a job ended, as the history filters it.</summary>
+public enum Outcome
+{
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// <summary>The filters above the history; a filter that is null lets everything through.</summary>
+public sealed record HistoryFilter(string? Project, string? Device, Outcome? Outcome, HistoryRange Range)
 {
     public static readonly HistoryFilter Default = new(null, null, null, HistoryRange.Week);
+
+    /// <summary>The history holds what is over; what runs or waits is on the page "Now".</summary>
+    private static IReadOnlyList<JobState> States(Outcome? outcome) => outcome switch
+    {
+        Display.Outcome.Succeeded => [JobState.Succeeded],
+        Display.Outcome.Failed => [JobState.Failed, JobState.TimedOut, JobState.Lost],
+        Display.Outcome.Cancelled => [JobState.Cancelled],
+        _ => [JobState.Succeeded, JobState.Failed, JobState.TimedOut, JobState.Lost, JobState.Cancelled],
+    };
 
     public JobQuery ToQuery(DateTimeOffset now, TimeZoneInfo zone, string? before, int pageSize)
     {
@@ -49,8 +44,12 @@ public sealed record HistoryFilter(string? Project, string? Device, JobState? St
             HistoryRange.Month => Zones.Instant(today.AddDays(-29), zone),
             _ => null,
         };
-        return new JobQuery { Project = Project, Device = Device, State = State, Since = since, Before = before, Limit = pageSize };
+        return new JobQuery { Project = Project, Device = Device, States = States(Outcome), Since = since, Before = before, Limit = pageSize };
     }
+
+    /// <summary>The first day of a span of the statistics; null for "all".</summary>
+    public static DateTimeOffset? Since(StatisticsSpan span, DateTimeOffset now, TimeZoneInfo zone) =>
+        Statistics.DaysOf(span) is { } days ? Zones.Instant(TimeZoneInfo.ConvertTime(now, zone).DateTime.Date.AddDays(1 - days), zone) : null;
 
     /// <summary>The range that covers a span of the statistics.</summary>
     public static HistoryRange RangeOf(StatisticsSpan span) => span switch
@@ -94,11 +93,15 @@ public static class Pages
 }
 
 /// <summary>
-/// A project over the last 30 days: its latest runs, how often it succeeds, and how fast each device ran
-/// <see cref="Compared"/>, the job most devices ran, then the most frequent.
+/// A project in a span of days: its latest runs, how often it succeeds, and how long
+/// <see cref="Compared"/> takes on each device, the job most devices ran, then the most frequent.
 /// </summary>
-public sealed record ProjectSummary(string Project, IReadOnlyList<Job> LastRuns, int Succeeded, int Failed,
-    string? Compared, IReadOnlyList<DeviceTime> MedianByDevice, string? Fastest, DateTimeOffset? LastActivity)
+/// <param name="Runs">The finished jobs.</param>
+/// <param name="Compute">The time they computed.</param>
+/// <param name="Typical">The median run time of <see cref="Compared"/> over all devices.</param>
+/// <param name="Fastest">The device with the shortest median; null when only one ran the job.</param>
+public sealed record ProjectSummary(string Project, int Runs, IReadOnlyList<Job> LastRuns, int Succeeded, int Failed, TimeSpan Compute,
+    string? Compared, TimeSpan? Typical, IReadOnlyList<DeviceTime> MedianByDevice, string? Fastest, DateTimeOffset? LastActivity)
 {
     /// <summary>Succeeded out of succeeded and failed; null when neither happened.</summary>
     public double? SuccessShare => Succeeded + Failed == 0 ? null : (double)Succeeded / (Succeeded + Failed);
@@ -106,28 +109,29 @@ public sealed record ProjectSummary(string Project, IReadOnlyList<Job> LastRuns,
 
 public static class ProjectsPage
 {
-    public const int Days = 30;
     public const int LastRunsShown = 5;
 
-    public static IReadOnlyList<ProjectSummary> Build(IReadOnlyList<Job> jobs, IReadOnlyList<Device> devices)
+    public static IReadOnlyList<ProjectSummary> Build(IReadOnlyList<Job> jobs)
     {
-        var colors = Overview.Colors(devices);
+        static TimeSpan? Ran(Job j) => j.RunTime ?? (j.Finished is { } end ? j.Elapsed(end) : null);
         return jobs.Where(j => j.Spec.Project.Length > 0).GroupBy(j => j.Spec.Project).Select(g =>
         {
             var finished = g.Where(j => j.State.IsTerminal()).OrderByDescending(j => j.Finished ?? j.Created).ToList();
-            var compared = g.Where(j => j.State == JobState.Succeeded && j.Device is not null && (j.RunTime ?? j.Elapsed(j.Finished ?? default)) is not null)
+            var compared = g.Where(j => j.State == JobState.Succeeded && j.Device is not null && Ran(j) is not null)
                 .GroupBy(j => j.Spec.Name)
                 .OrderByDescending(n => n.Select(j => j.Device).Distinct().Count()).ThenByDescending(n => n.Count()).ThenBy(n => n.Key, StringComparer.Ordinal)
                 .FirstOrDefault();
             var medians = (compared ?? Enumerable.Empty<Job>())
                 .GroupBy(j => j.Device!)
-                .Select(d => new DeviceTime(d.Key, colors.GetValueOrDefault(d.Key), Median(d.Select(j => (j.RunTime ?? j.Elapsed(j.Finished!.Value))!.Value))))
+                .Select(d => new DeviceTime(d.Key, Median(d.Select(j => Ran(j)!.Value))))
                 .OrderBy(d => d.Time).ToList();
-            return new ProjectSummary(g.Key, finished.Take(LastRunsShown).ToList(),
+            return new ProjectSummary(g.Key, finished.Count, finished.Take(LastRunsShown).ToList(),
                 g.Count(j => j.State == JobState.Succeeded), g.Count(j => j.State.IsFailure()),
-                compared?.Key, medians, medians.Count >= 2 ? medians[0].Device : null,
+                finished.Aggregate(TimeSpan.Zero, (sum, j) => sum + (Ran(j) ?? TimeSpan.Zero)),
+                compared?.Key, compared is null ? null : Median(compared.Select(j => Ran(j)!.Value)), medians, medians.Count >= 2 ? medians[0].Device : null,
                 g.Max(j => j.Finished ?? j.Started ?? j.Created));
         })
+        .Where(p => p.Runs > 0)
         .OrderByDescending(p => p.LastActivity)
         .ToList();
     }

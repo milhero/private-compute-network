@@ -33,16 +33,8 @@ internal sealed class SettingRows(Palette p)
             caption.Margin = new Thickness(4, 0, 0, 0);
             group.Children.Add(caption);
         }
-        group.Children.Add(Parts.Card(p, card, new Thickness(18, 4, 18, 4)));
+        group.Children.Add(Parts.Card(p, card, new Thickness(16, 4, 16, 4)));
         return group;
-    }
-
-    /// <summary>A note under a group, e.g. that device colours apply everywhere.</summary>
-    public TextBlock Note(string text)
-    {
-        var note = Parts.Wrapping(text, 12, p.TertiaryText);
-        note.Margin = new Thickness(4, -2, 0, 0);
-        return note;
     }
 
     public Row Row(string label, string? detail = null, FrameworkElement? control = null) => new(p, label, detail, control);
@@ -131,17 +123,17 @@ internal sealed class Row : Grid
         MinHeight = 52;
 
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        Label = Parts.Text(label, 14, brush: p.Text);
+        Label = Parts.Text(label, 13, brush: p.Text);
         Label.TextWrapping = TextWrapping.Wrap;
         Label.MaxLines = 2;
         text.Children.Add(Label);
-        Detail = Parts.Wrapping(detail ?? "", 12.5, p.SecondaryText);
+        Detail = Parts.Wrapping(detail ?? "", 12, p.SecondaryText);
         Detail.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
         text.Children.Add(Detail);
         Children.Add(text);
         if (control is not null) Children.Add(control.At(1));
 
-        problem = Parts.Wrapping("", 12.5, p.Failure).At(0, 1);
+        problem = Parts.Wrapping("", 13, p.Failure).At(0, 1);
         Grid.SetColumnSpan(problem, 2);
         problem.Margin = new Thickness(0, 6, 0, 0);
         problem.Visibility = Visibility.Collapsed;

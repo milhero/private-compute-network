@@ -161,9 +161,9 @@ public partial class TextsTests
 
         Assert.Equal("api-tests · example", En.DeviceStatus(Fixture.Device("desktop-pc"), state, Now));
         Assert.Equal("Ready", En.DeviceStatus(Fixture.Device("macbook-pro"), state, Now));
-        Assert.Equal("Offline · last seen 3 hr ago", En.DeviceStatus(Fixture.Device("workstation"), state, Now));
-        Assert.Equal("Offline · zuletzt vor 3 Std.", De.DeviceStatus(Fixture.Device("workstation"), state, Now));
-        Assert.Equal("Offline", En.DeviceStatus(Fixture.Device("vps"), state, Now));
+        Assert.Equal("off, last seen 3 hr ago", En.DeviceStatus(Fixture.Device("workstation"), state, Now));
+        Assert.Equal("aus, zuletzt vor 3 Std. gesehen", De.DeviceStatus(Fixture.Device("workstation"), state, Now));
+        Assert.Equal("off", En.DeviceStatus(Fixture.Device("vps"), state, Now));
         Assert.Equal("Paused", En.DeviceStatus(Fixture.Device("macbook-pro") with { Paused = PauseMode.Now }, state, Now));
         Assert.Equal("GPU busy (85%)", En.DeviceStatus(Fixture.Device("macbook-pro") with { Blocked = "GPU busy (85 %)" }, state, Now));
 

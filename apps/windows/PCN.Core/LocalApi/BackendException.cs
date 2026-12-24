@@ -41,6 +41,8 @@ public sealed class BackendException : Exception
     public string? Code { get; }
     /// <summary>A message per refused field, when the agent turned down a settings change.</summary>
     public IReadOnlyDictionary<string, string> Fields { get; init; } = new Dictionary<string, string>();
+    /// <summary>Why the hub refused, when it said so as a code, e.g. what keeps a job off a device.</summary>
+    public Reason? Reason { get; init; }
     /// <summary>The connection failed or broke (as opposed to timing out): the agent may have restarted.</summary>
     internal bool ConnectionFailed { get; init; }
 
@@ -74,6 +76,7 @@ public sealed class BackendException : Exception
             status: status, code: error?.Code)
         {
             Fields = error?.Fields ?? new Dictionary<string, string>(),
+            Reason = error?.Reason,
         };
     }
 }

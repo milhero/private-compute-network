@@ -109,9 +109,6 @@
   <data name="NoDevices" xml:space="preserve">
     <value>No devices to show yet.</value>
   </data>
-  <data name="ThisPc" xml:space="preserve">
-    <value>This PC</value>
-  </data>
   <data name="Device_Computing" xml:space="preserve">
     <value>Computing</value>
   </data>
@@ -122,22 +119,16 @@
     <value>Ready</value>
   </data>
   <data name="Device_Offline" xml:space="preserve">
-    <value>Offline</value>
+    <value>off</value>
   </data>
   <data name="Device_OfflineSince" xml:space="preserve">
-    <value>Offline · last seen {0}</value>
+    <value>off, last seen {0}</value>
   </data>
   <data name="Cpu" xml:space="preserve">
     <value>CPU {0}</value>
   </data>
   <data name="Jobs" xml:space="preserve">
     <value>Jobs</value>
-  </data>
-  <data name="NothingRunning" xml:space="preserve">
-    <value>No active jobs</value>
-  </data>
-  <data name="Running" xml:space="preserve">
-    <value>Running</value>
   </data>
   <data name="Queue" xml:space="preserve">
     <value>Queue</value>
@@ -214,9 +205,6 @@
   <data name="PauseThisPc" xml:space="preserve">
     <value>Pause this PC</value>
   </data>
-  <data name="When" xml:space="preserve">
-    <value>When</value>
-  </data>
   <data name="PauseNow" xml:space="preserve">
     <value>Now</value>
   </data>
@@ -268,24 +256,6 @@
   <data name="Open" xml:space="preserve">
     <value>Open</value>
   </data>
-  <data name="Notifications" xml:space="preserve">
-    <value>Notifications</value>
-  </data>
-  <data name="Notifications_Detail" xml:space="preserve">
-    <value>When a job finishes or fails.</value>
-  </data>
-  <data name="Notifications_Off" xml:space="preserve">
-    <value>Turned off in Windows settings.</value>
-  </data>
-  <data name="Notifications_Unavailable" xml:space="preserve">
-    <value>Not available on this system.</value>
-  </data>
-  <data name="OpenAtSignIn" xml:space="preserve">
-    <value>Open at sign-in</value>
-  </data>
-  <data name="OpenAtSignIn_Detail" xml:space="preserve">
-    <value>Starts quietly in the notification area.</value>
-  </data>
   <data name="DeviceToWake" xml:space="preserve">
     <value>Device to wake</value>
   </data>
@@ -309,6 +279,9 @@
   </data>
   <data name="ExitCode" xml:space="preserve">
     <value>exit code {0}</value>
+  </data>
+  <data name="ExitMemory" xml:space="preserve">
+    <value>probably out of memory</value>
   </data>
   <data name="Reason_Gaming" xml:space="preserve">
     <value>Gaming</value>
@@ -469,23 +442,8 @@
   <data name="State_Lost" xml:space="preserve">
     <value>Lost</value>
   </data>
-  <data name="Delta_Today" xml:space="preserve">
-    <value>{0} vs. yesterday</value>
-  </data>
-  <data name="Delta_Week" xml:space="preserve">
-    <value>{0} vs. last week</value>
-  </data>
-  <data name="Delta_Month" xml:space="preserve">
-    <value>{0} vs. last month</value>
-  </data>
-  <data name="Nav_Overview" xml:space="preserve">
-    <value>Overview</value>
-  </data>
   <data name="Nav_History" xml:space="preserve">
     <value>History</value>
-  </data>
-  <data name="Nav_Projects" xml:space="preserve">
-    <value>Projects</value>
   </data>
   <data name="Device_NotSetUp" xml:space="preserve">
     <value>not set up yet</value>
@@ -496,29 +454,11 @@
   <data name="Period_Today" xml:space="preserve">
     <value>Today</value>
   </data>
-  <data name="Period_Week" xml:space="preserve">
-    <value>Week</value>
-  </data>
-  <data name="Period_Month" xml:space="preserve">
-    <value>Month</value>
-  </data>
-  <data name="Kpi_JobsToday" xml:space="preserve">
-    <value>Jobs today</value>
-  </data>
-  <data name="Kpi_JobsWeek" xml:space="preserve">
-    <value>Jobs this week</value>
-  </data>
-  <data name="Kpi_JobsMonth" xml:space="preserve">
-    <value>Jobs this month</value>
-  </data>
   <data name="Kpi_Computed" xml:space="preserve">
     <value>Computed</value>
   </data>
   <data name="Kpi_Succeeded" xml:space="preserve">
     <value>Succeeded</value>
-  </data>
-  <data name="Kpi_SucceededOf" xml:space="preserve">
-    <value>{0} of {1}</value>
   </data>
   <data name="Kpi_Failed" xml:space="preserve">
     <value>{0} failed</value>
@@ -535,26 +475,8 @@
   <data name="Kpi_NoJobs" xml:space="preserve">
     <value>no jobs yet</value>
   </data>
-  <data name="RunningNow" xml:space="preserve">
-    <value>Running now</value>
-  </data>
-  <data name="ForProject" xml:space="preserve">
-    <value>for {0}</value>
-  </data>
-  <data name="RunningNothing" xml:space="preserve">
-    <value>Nothing running</value>
-  </data>
   <data name="QueueEmpty" xml:space="preserve">
-    <value>The queue is empty</value>
-  </data>
-  <data name="Next" xml:space="preserve">
-    <value>next</value>
-  </data>
-  <data name="LiveLog" xml:space="preserve">
-    <value>Live log</value>
-  </data>
-  <data name="Log" xml:space="preserve">
-    <value>Log</value>
+    <value>No job is waiting.</value>
   </data>
   <data name="CancelJob" xml:space="preserve">
     <value>Cancel</value>
@@ -577,23 +499,11 @@
   <data name="Chart_Today" xml:space="preserve">
     <value>Compute time today</value>
   </data>
-  <data name="Chart_Week" xml:space="preserve">
-    <value>Compute time this week</value>
-  </data>
-  <data name="Chart_Month" xml:space="preserve">
-    <value>Compute time this month</value>
-  </data>
   <data name="Timeline_Today" xml:space="preserve">
     <value>Today's activity</value>
   </data>
   <data name="Timeline_Day" xml:space="preserve">
     <value>Activity on {0}</value>
-  </data>
-  <data name="Timeline_Hint" xml:space="preserve">
-    <value>one bar per job</value>
-  </data>
-  <data name="Recent" xml:space="preserve">
-    <value>Recent</value>
   </data>
   <data name="RecentNone" xml:space="preserve">
     <value>No finished jobs yet</value>
@@ -603,9 +513,6 @@
   </data>
   <data name="Retry" xml:space="preserve">
     <value>Try again</value>
-  </data>
-  <data name="WaitingForDevice" xml:space="preserve">
-    <value>Waiting for a device</value>
   </data>
   <data name="Column_Job" xml:space="preserve">
     <value>Job</value>
@@ -622,17 +529,11 @@
   <data name="Column_Duration" xml:space="preserve">
     <value>Duration</value>
   </data>
-  <data name="Column_Status" xml:space="preserve">
-    <value>Status</value>
-  </data>
   <data name="Filter_AllProjects" xml:space="preserve">
     <value>All projects</value>
   </data>
   <data name="Filter_AllDevices" xml:space="preserve">
     <value>All devices</value>
-  </data>
-  <data name="Filter_AllStates" xml:space="preserve">
-    <value>All states</value>
   </data>
   <data name="Range_Today" xml:space="preserve">
     <value>Today</value>
@@ -649,20 +550,8 @@
   <data name="HistoryEmpty" xml:space="preserve">
     <value>No runs for this selection</value>
   </data>
-  <data name="ProjectsEmpty" xml:space="preserve">
-    <value>No projects in the last 30 days</value>
-  </data>
-  <data name="Projects_Period" xml:space="preserve">
-    <value>last 30 days</value>
-  </data>
-  <data name="Projects_Success" xml:space="preserve">
-    <value>{0} succeeded</value>
-  </data>
   <data name="Projects_Median" xml:space="preserve">
     <value>Typical run per device</value>
-  </data>
-  <data name="Projects_Fastest" xml:space="preserve">
-    <value>fastest</value>
   </data>
   <data name="Projects_LastRuns" xml:space="preserve">
     <value>Last runs</value>
@@ -757,39 +646,6 @@
   <data name="Theme_Dark" xml:space="preserve">
     <value>Dark</value>
   </data>
-  <data name="Accent" xml:space="preserve">
-    <value>Accent color</value>
-  </data>
-  <data name="Color_blue" xml:space="preserve">
-    <value>Blue</value>
-  </data>
-  <data name="Color_purple" xml:space="preserve">
-    <value>Purple</value>
-  </data>
-  <data name="Color_pink" xml:space="preserve">
-    <value>Pink</value>
-  </data>
-  <data name="Color_red" xml:space="preserve">
-    <value>Red</value>
-  </data>
-  <data name="Color_orange" xml:space="preserve">
-    <value>Orange</value>
-  </data>
-  <data name="Color_yellow" xml:space="preserve">
-    <value>Yellow</value>
-  </data>
-  <data name="Color_green" xml:space="preserve">
-    <value>Green</value>
-  </data>
-  <data name="Color_graphite" xml:space="preserve">
-    <value>Graphite</value>
-  </data>
-  <data name="Color_teal" xml:space="preserve">
-    <value>Teal</value>
-  </data>
-  <data name="Color_indigo" xml:space="preserve">
-    <value>Indigo</value>
-  </data>
   <data name="FontSize" xml:space="preserve">
     <value>Text size</value>
   </data>
@@ -801,12 +657,6 @@
   </data>
   <data name="FontSize_Large" xml:space="preserve">
     <value>Large</value>
-  </data>
-  <data name="DeviceColors" xml:space="preserve">
-    <value>Device colors</value>
-  </data>
-  <data name="DeviceColors_Note" xml:space="preserve">
-    <value>Applies on all your devices.</value>
   </data>
   <data name="ComputeForNetwork" xml:space="preserve">
     <value>Compute for the network</value>
@@ -824,7 +674,7 @@
     <value>Pause this PC</value>
   </data>
   <data name="PauseAsk_Body" xml:space="preserve">
-    <value>A job is running here. Pause now and stop it, or after it is done?</value>
+    <value>A job is running here. Now: it stops here and starts over on another device. After: it finishes here first.</value>
   </data>
   <data name="Cancel" xml:space="preserve">
     <value>Cancel</value>
@@ -1057,9 +907,6 @@
   <data name="AgentVersionLabel" xml:space="preserve">
     <value>Agent version</value>
   </data>
-  <data name="OpenLogFolder" xml:space="preserve">
-    <value>Open the log folder</value>
-  </data>
   <data name="Help" xml:space="preserve">
     <value>Help</value>
   </data>
@@ -1080,9 +927,6 @@
   </data>
   <data name="OpenFolder" xml:space="preserve">
     <value>Open folder</value>
-  </data>
-  <data name="Kpi_NoneFinished" xml:space="preserve">
-    <value>none finished yet</value>
   </data>
   <data name="Load_HubUnreachable" xml:space="preserve">
     <value>The hub can't be reached right now.</value>
@@ -1411,15 +1255,6 @@
   <data name="Sensor_job_cpus" xml:space="preserve">
     <value>Cores used by jobs</value>
   </data>
-  <data name="JobsLast" xml:space="preserve">
-    <value>Last finished: {0}, {1}</value>
-  </data>
-  <data name="JobsNoneYet" xml:space="preserve">
-    <value>Start one with pcn run and it shows here.</value>
-  </data>
-  <data name="OpenHistory" xml:space="preserve">
-    <value>Open history</value>
-  </data>
   <data name="PagePrevious" xml:space="preserve">
     <value>Previous page</value>
   </data>
@@ -1434,5 +1269,323 @@
   </data>
   <data name="PageRangeMore" xml:space="preserve">
     <value>{0} to {1} of more than {2}</value>
+  </data>
+  <data name="Nav_Now" xml:space="preserve">
+    <value>Now</value>
+  </data>
+  <data name="Now_Fine" xml:space="preserve">
+    <value>All is well</value>
+  </data>
+  <data name="Now_OneFailed" xml:space="preserve">
+    <value>1 job failed</value>
+  </data>
+  <data name="Now_Failed" xml:space="preserve">
+    <value>{0} jobs failed</value>
+  </data>
+  <data name="Now_OneStuck" xml:space="preserve">
+    <value>1 job cannot run anywhere</value>
+  </data>
+  <data name="Now_Stuck" xml:space="preserve">
+    <value>{0} jobs cannot run anywhere</value>
+  </data>
+  <data name="Now_OneRuns" xml:space="preserve">
+    <value>1 job is computing</value>
+  </data>
+  <data name="Now_Run" xml:space="preserve">
+    <value>{0} jobs are computing</value>
+  </data>
+  <data name="Now_OneWaits" xml:space="preserve">
+    <value>1 is waiting.</value>
+  </data>
+  <data name="Now_Wait" xml:space="preserve">
+    <value>{0} are waiting.</value>
+  </data>
+  <data name="Now_OneJobWaits" xml:space="preserve">
+    <value>1 job is waiting.</value>
+  </data>
+  <data name="Now_JobsWait" xml:space="preserve">
+    <value>{0} jobs are waiting.</value>
+  </data>
+  <data name="Now_NothingRuns" xml:space="preserve">
+    <value>Nothing is computing.</value>
+  </data>
+  <data name="Now_DoneToday" xml:space="preserve">
+    <value>{0} done today.</value>
+  </data>
+  <data name="Now_ViewLog" xml:space="preserve">
+    <value>View log</value>
+  </data>
+  <data name="Now_Settle" xml:space="preserve">
+    <value>Settled</value>
+  </data>
+  <data name="Now_SettleAll" xml:space="preserve">
+    <value>All settled</value>
+  </data>
+  <data name="Now_Settle_Detail" xml:space="preserve">
+    <value>No longer show it here. The job stays in the history.</value>
+  </data>
+  <data name="DoneBy" xml:space="preserve">
+    <value>done by {0}</value>
+  </data>
+  <data name="Stuck_Because" xml:space="preserve">
+    <value>Cannot run anywhere: {0}</value>
+  </data>
+  <data name="Stuck_NoReason" xml:space="preserve">
+    <value>Cannot run on any device.</value>
+  </data>
+  <data name="Queue_ShowMore" xml:space="preserve">
+    <value>Show {0} more</value>
+  </data>
+  <data name="Queue_ShowLess" xml:space="preserve">
+    <value>Show less</value>
+  </data>
+  <data name="Placed_ByHand" xml:space="preserve">
+    <value>by hand: {0}</value>
+  </data>
+  <data name="Placed_First" xml:space="preserve">
+    <value>put first</value>
+  </data>
+  <data name="Place_First" xml:space="preserve">
+    <value>Start next</value>
+  </data>
+  <data name="Place_NotFirst" xml:space="preserve">
+    <value>No longer put first</value>
+  </data>
+  <data name="Place_Automatic" xml:space="preserve">
+    <value>Automatic again</value>
+  </data>
+  <data name="Assign" xml:space="preserve">
+    <value>Assign</value>
+  </data>
+  <data name="Assign_More" xml:space="preserve">
+    <value>More actions</value>
+  </data>
+  <data name="Assign_Title" xml:space="preserve">
+    <value>Assign {0}</value>
+  </data>
+  <data name="Assign_Automatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="Assign_AutomaticDetail" xml:space="preserve">
+    <value>currently {0}, done in {1}</value>
+  </data>
+  <data name="Assign_AutomaticNone" xml:space="preserve">
+    <value>no device takes it at the moment</value>
+  </data>
+  <data name="Assign_Free" xml:space="preserve">
+    <value>free</value>
+  </data>
+  <data name="Assign_FreeIn" xml:space="preserve">
+    <value>free in {0}</value>
+  </data>
+  <data name="Assign_Busy" xml:space="preserve">
+    <value>busy</value>
+  </data>
+  <data name="Assign_Asleep" xml:space="preserve">
+    <value>asleep</value>
+  </data>
+  <data name="Assign_DoneIn" xml:space="preserve">
+    <value>done in {0}</value>
+  </data>
+  <data name="Assign_First" xml:space="preserve">
+    <value>Put before all others</value>
+  </data>
+  <data name="Assign_Force" xml:space="preserve">
+    <value>Do not wait, start now</value>
+  </data>
+  <data name="Assign_LetHub" xml:space="preserve">
+    <value>Let the hub decide</value>
+  </data>
+  <data name="Assign_Start" xml:space="preserve">
+    <value>Start on {0}</value>
+  </data>
+  <data name="Assign_Reserve" xml:space="preserve">
+    <value>Reserve for {0}</value>
+  </data>
+  <data name="Assign_Wake" xml:space="preserve">
+    <value>Wake {0} and start</value>
+  </data>
+  <data name="Assign_Anyway" xml:space="preserve">
+    <value>Start on {0} anyway</value>
+  </data>
+  <data name="Assign_SlowsOthers" xml:space="preserve">
+    <value>{0} is busy. The jobs running there get slower.</value>
+  </data>
+  <data name="Assign_StartsAnyway" xml:space="preserve">
+    <value>{0} takes no jobs right now ({1}). This one starts anyway.</value>
+  </data>
+  <data name="Assign_WaitsFor" xml:space="preserve">
+    <value>{0} takes no jobs right now ({1}). The job waits until then.</value>
+  </data>
+  <data name="Assign_Later" xml:space="preserve">
+    <value>Done about {0} later than on {1}.</value>
+  </data>
+  <data name="Assign_Refused" xml:space="preserve">
+    <value>Not possible: {0}</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Extend" xml:space="preserve">
+    <value>Keep computing until…</value>
+  </data>
+  <data name="Extend_Tomorrow" xml:space="preserve">
+    <value>Tomorrow {0}</value>
+  </data>
+  <data name="Extend_Other" xml:space="preserve">
+    <value>Another time…</value>
+  </data>
+  <data name="Extend_Title" xml:space="preserve">
+    <value>Keep {0} computing</value>
+  </data>
+  <data name="Extend_Until" xml:space="preserve">
+    <value>Until</value>
+  </data>
+  <data name="Extend_Confirm" xml:space="preserve">
+    <value>Keep computing until {0}</value>
+  </data>
+  <data name="Extend_Meanwhile" xml:space="preserve">
+    <value>Until then no automation stops {0}.</value>
+  </data>
+  <data name="Extend_ThenAfterJob" xml:space="preserve">
+    <value>After that {0} finishes the running job and pauses.</value>
+  </data>
+  <data name="Extend_ThenPaused" xml:space="preserve">
+    <value>After that {0} pauses again.</value>
+  </data>
+  <data name="Extend_ThenNormal" xml:space="preserve">
+    <value>After that whatever was set in the meantime applies; otherwise {0} goes on as usual.</value>
+  </data>
+  <data name="Extend_Failed" xml:space="preserve">
+    <value>That did not work: {0}</value>
+  </data>
+  <data name="Extended" xml:space="preserve">
+    <value>Exception until {0}</value>
+  </data>
+  <data name="Extended_By" xml:space="preserve">
+    <value>Exception until {0}, set on {1}</value>
+  </data>
+  <data name="Extended_Short" xml:space="preserve">
+    <value>until {0}</value>
+  </data>
+  <data name="Extended_Change" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="Extended_End" xml:space="preserve">
+    <value>End</value>
+  </data>
+  <data name="Extended_EndNow" xml:space="preserve">
+    <value>End the exception</value>
+  </data>
+  <data name="Pause_EndsExtension" xml:space="preserve">
+    <value>Also ends the exception until {0}.</value>
+  </data>
+  <data name="Stats_DeviceTime" xml:space="preserve">
+    <value>Compute time by device</value>
+  </data>
+  <data name="Stats_Runs" xml:space="preserve">
+    <value>Runs</value>
+  </data>
+  <data name="Stats_Success" xml:space="preserve">
+    <value>Success</value>
+  </data>
+  <data name="Stats_Typical" xml:space="preserve">
+    <value>Typical time</value>
+  </data>
+  <data name="Stats_Fastest" xml:space="preserve">
+    <value>Fastest</value>
+  </data>
+  <data name="Stats_LastRun" xml:space="preserve">
+    <value>Last run</value>
+  </data>
+  <data name="Stats_ProjectsEmpty" xml:space="preserve">
+    <value>No projects in this period</value>
+  </data>
+  <data name="Filter_AllOutcomes" xml:space="preserve">
+    <value>All results</value>
+  </data>
+  <data name="Filter_Succeeded" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Filter_Failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="Filter_Cancelled" xml:space="preserve">
+    <value>Cancelled</value>
+  </data>
+  <data name="Column_Result" xml:space="preserve">
+    <value>Result</value>
+  </data>
+  <data name="Code_held" xml:space="preserve">
+    <value>Waiting for {device}, which finishes it sooner than {instead}</value>
+  </data>
+  <data name="Code_waking" xml:space="preserve">
+    <value>{device} is waking up</value>
+  </data>
+  <data name="Device_Projects" xml:space="preserve">
+    <value>Projects</value>
+  </data>
+  <data name="Nav_Waiting" xml:space="preserve">
+    <value>{0} waiting</value>
+  </data>
+  <data name="Placed_By" xml:space="preserve">
+    <value>Set by {0}</value>
+  </data>
+  <data name="Run_Usual" xml:space="preserve">
+    <value>usually {0}</value>
+  </data>
+  <data name="Run_More" xml:space="preserve">
+    <value>+{0} from {1}</value>
+  </data>
+  <data name="Run_Less" xml:space="preserve">
+    <value>−{0} from {1}</value>
+  </data>
+  <data name="Run_Late" xml:space="preserve">
+    <value>by {0} at the latest</value>
+  </data>
+  <data name="DoneBy_Later" xml:space="preserve">
+    <value>done by {0} (+{1})</value>
+  </data>
+  <data name="Code_other_programs" xml:space="preserve">
+    <value>other programs ({percent} %)</value>
+  </data>
+  <data name="Code_jobs_beside" xml:space="preserve">
+    <value>{jobs} other jobs beside it</value>
+  </data>
+  <data name="Code_jobs_beside_one" xml:space="preserve">
+    <value>another job beside it</value>
+  </data>
+  <data name="Code_condition" xml:space="preserve">
+    <value>the state of the device ({sensor})</value>
+  </data>
+  <data name="Queue_WaitsFor" xml:space="preserve">
+    <value>Waiting for {0}</value>
+  </data>
+  <data name="Queue_WaitsForUntil" xml:space="preserve">
+    <value>Waiting for {0}, its turn in about {1}</value>
+  </data>
+  <data name="Device_RoomIn" xml:space="preserve">
+    <value>room for another job in about {0}</value>
+  </data>
+  <data name="Assign_GetsMemory" xml:space="preserve">
+    <value>Gets {0} of memory there instead of {1}. Earlier runs needed less.</value>
+  </data>
+  <data name="Assign_GetsCores" xml:space="preserve">
+    <value>Gets {0} cores there instead of {1}.</value>
+  </data>
+  <data name="Assign_TooSlow" xml:space="preserve">
+    <value>On {0} the job would likely run into its time limit.</value>
+  </data>
+  <data name="Details_Needs" xml:space="preserve">
+    <value>Needs, going by earlier runs</value>
+  </data>
+  <data name="Code_too_slow" xml:space="preserve">
+    <value>Too slow for its time limit</value>
+  </data>
+  <data name="Code_no_toolbox" xml:space="preserve">
+    <value>No “{toolbox}” toolbox for its processor</value>
+  </data>
+  <data name="Code_none_passed" xml:space="preserve">
+    <value>{text}, none passed</value>
   </data>
 </root>

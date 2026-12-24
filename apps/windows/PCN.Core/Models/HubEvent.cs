@@ -19,5 +19,8 @@ public sealed record ApiError(string Code, string Message)
     /// <summary>A message per refused field, for a settings change the agent turned down.</summary>
     public IReadOnlyDictionary<string, string> Fields { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Why the hub refused, as a code the app can say in its own language; null when it gave none.</summary>
+    public Reason? Reason { get; init; }
+
     public const string HubUnreachableCode = "hub_unreachable";
 }

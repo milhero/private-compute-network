@@ -40,13 +40,6 @@ public class WindowTextsTests
     public void StatesHaveNames(string language, JobState state, string name) =>
         Assert.Equal(name, For(language).StateName(state));
 
-    [Theory]
-    [InlineData("de-DE", 3, Period.Today, "+3 zu gestern")]
-    [InlineData("de-DE", -2, Period.Week, "−2 zur Vorwoche")]
-    [InlineData("en-US", 0, Period.Month, "±0 vs. last month")]
-    public void DeltasCarryASign(string language, int delta, Period period, string text) =>
-        Assert.Equal(text, For(language).Delta(delta, period));
-
     [Fact]
     public void BarsAreLabelledByHourOrWeekday()
     {

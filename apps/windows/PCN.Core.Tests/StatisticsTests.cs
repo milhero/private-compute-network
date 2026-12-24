@@ -9,7 +9,7 @@ public class StatisticsTests
 {
     private static readonly TimeZoneInfo Berlin = PeriodTests.Berlin;
     private static readonly DateTimeOffset Now = At(2026, 12, 23, 19);
-    private static readonly IReadOnlyList<Device> Devices = [Make.Device("mac", "green"), Make.Device("pc", "purple"), Make.Device("vps", "blue")];
+    private static readonly IReadOnlyList<Device> Devices = [Make.Device("mac"), Make.Device("pc"), Make.Device("vps")];
     private static readonly Texts De = new(new ReswStrings("de-DE"), System.Globalization.CultureInfo.GetCultureInfo("de-DE"), Berlin);
 
     private static DateTimeOffset At(int y, int mo, int d, int h = 0, double offset = 1) => new(y, mo, d, h, 0, 0, TimeSpan.FromHours(offset));
@@ -33,17 +33,17 @@ public class StatisticsTests
     };
 
     private static StatisticsModel Build(StatisticsSpan span, Stats stats, IReadOnlyList<Device>? devices = null) =>
-        Statistics.Build(span, stats, Stats.Empty, devices ?? Devices, Now, Berlin);
+        Statistics.Build(span, stats, devices ?? Devices, Now, Berlin);
 
     [Fact]
     public void SpansEndWithTodayAndIncludeIt()
     {
-        var week = Statistics.Query(StatisticsSpan.SevenDays, Now, Berlin, StatsGroup.Project);
-        Assert.Equal(new StatsQuery(At(2026, 12, 17), At(2026, 12, 24), StatsBucket.Day, "Europe/Berlin", StatsGroup.Project), week);
-        var today = Statistics.Query(StatisticsSpan.Today, Now, Berlin, StatsGroup.Device);
+        var week = Statistics.Query(StatisticsSpan.SevenDays, Now, Berlin);
+        Assert.Equal(new StatsQuery(At(2026, 12, 17), At(2026, 12, 24), StatsBucket.Day, "Europe/Berlin", StatsGroup.Device), week);
+        var today = Statistics.Query(StatisticsSpan.Today, Now, Berlin);
         Assert.Equal((At(2026, 12, 23), StatsBucket.Hour), (today.From, today.Bucket));
         // Three days around the night the clocks go forward: midnight stays midnight.
-        var spring = Statistics.Query(StatisticsSpan.ThreeDays, At(2027, 3, 29, 12, 2), Berlin, StatsGroup.Device);
+        var spring = Statistics.Query(StatisticsSpan.ThreeDays, At(2027, 3, 29, 12, 2), Berlin);
         Assert.Equal((At(2027, 3, 27), At(2027, 3, 30, 0, 2)), (spring.From, spring.To));
     }
 
@@ -52,8 +52,8 @@ public class StatisticsTests
     {
         var m = Build(StatisticsSpan.ThreeDays, Days([Row("pc", 4, 3000), Row("vps", 1, 600)], [], [Row("pc", 2, 2400, failed: 1)]));
         Assert.Equal((7, TimeSpan.FromSeconds(6000)), (m.Jobs, m.Compute));
-        Assert.Equal([("pc", 6, 2, 0.9, "purple"), ("vps", 1, 1, 0.1, "blue"), ("mac", 0, 0, 0, "green")],
-            m.Devices.Select(d => (d.Name, d.Jobs, d.ActiveDays, d.Share, d.Color)));
+        Assert.Equal([("pc", 6, 2, 0.9), ("vps", 1, 1, 0.1), ("mac", 0, 0, 0)],
+            m.Devices.Select(d => (d.Name, d.Jobs, d.ActiveDays, d.Share)));
         Assert.Equal((3, 2), (m.Days, m.ActiveDays));
         Assert.Equal((6, 1), (m.Success.Succeeded, m.Success.Failed));
         Assert.Equal(TimeSpan.FromHours(1), m.Busiest!.Total);
@@ -103,12 +103,23 @@ public class StatisticsTests
     }
 
     [Fact]
+    public void ABarKnowsWhichDevicesComputed()
+    {
+        var stats = WireFormat.ParseStats(Fixture.Bytes("stats.json"));
+        var bars = ChartBar.Of(stats.Buckets, stats.To, stats.Bucket, new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.FromHours(1)));
+        Assert.Equal([("pc", TimeSpan.FromMinutes(40)), ("vps", TimeSpan.FromMinutes(12.5))], bars[0].Devices.Select(d => (d.Device, d.Time)));
+        Assert.Empty(bars[1].Devices);
+        Assert.Equal([false, false, true], bars.Select(b => b.IsCurrent));
+        Assert.Equal(new TimeSpan(1, 2, 3), bars[2].Total);
+    }
+
+    [Fact]
     public void WithoutJobsNothingIsMadeUp()
     {
         foreach (var span in Enum.GetValues<StatisticsSpan>())
         {
             var m = Build(span, Stats.Empty);
-            Assert.True(m is { Jobs: 0, Busiest: null, Saved: null, Since: null, Projects.Count: 0 });
+            Assert.True(m is { Jobs: 0, Busiest: null, Saved: null, Since: null });
             Assert.Equal(["mac", "pc", "vps"], m.Devices.Select(d => d.Name));
             Assert.Equal("noch keine Jobs", De.JobsDetail(m));
         }
@@ -127,7 +138,7 @@ public class StatisticsTests
                 Saved = new SavedTime("vps", 1, TimeSpan.FromSeconds(5)),
             });
         }
-        var all = await Statistics.LoadAsync(Ask, StatisticsSpan.All, Now, Berlin, StatsGroup.Device);
+        var all = await Statistics.LoadAsync(Ask, StatisticsSpan.All, Now, Berlin);
         Assert.Equal((3, 20.0), (all.Totals.Single().Jobs, all.Totals.Single().Compute.TotalSeconds));
         Assert.Equal(TimeSpan.FromSeconds(10), all.Saved!.Time);
         Assert.Equal(3, asked.Count);
@@ -136,7 +147,7 @@ public class StatisticsTests
         Assert.All(asked, q => Assert.True(q.To - q.From <= TimeSpan.FromDays(366)));
 
         asked.Clear();
-        await Statistics.LoadAsync(Ask, StatisticsSpan.SevenDays, Now, Berlin, StatsGroup.Device);
+        await Statistics.LoadAsync(Ask, StatisticsSpan.SevenDays, Now, Berlin);
         Assert.Single(asked);
     }
 

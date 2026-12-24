@@ -176,7 +176,7 @@ internal sealed class LogPane : Grid
     {
         flush.Stop();
         live.Visibility = Visibility.Collapsed;
-        body.Foreground = ctx.Palette.TertiaryText;
+        body.Foreground = ctx.Palette.SecondaryText;
         body.Text = text;
     }
 

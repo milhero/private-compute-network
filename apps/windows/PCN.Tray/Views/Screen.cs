@@ -13,10 +13,8 @@ namespace PCN.Tray.Views;
 
 public enum PageKind
 {
-    Overview,
-    Jobs,
+    Now,
     History,
-    Projects,
     Statistics,
     Settings,
     /// <summary>One device; opened with <see cref="IAppActions.ShowDevice"/>.</summary>
@@ -34,11 +32,17 @@ public interface IAppActions
 
     void Wake(string device);
 
-    /// <summary>Applies a change of language, mode, accent or text size to everything on screen.</summary>
+    /// <summary>Lets a device compute until a time, whatever pauses it meanwhile; null ends that.</summary>
+    void Extend(string device, DateTimeOffset? until);
+
+    /// <summary>Opens the page of a device and asks there until when it should compute.</summary>
+    void AskExtend(string device);
+
+    /// <summary>Applies a change of language, mode or text size to everything on screen.</summary>
     void Restyle();
     void Navigate(PageKind page);
 
-    /// <summary>Opens the jobs page with the log of this job beside the list.</summary>
+    /// <summary>Opens a job's log: beside the page "Now", or beside the history once the job is over.</summary>
     void ShowLog(Job job);
 
     /// <summary>Opens a terminal with pcn setup.</summary>
@@ -85,8 +89,10 @@ internal abstract class Screen : Grid
         RowDefinitions.Add(new RowDefinition { Height = Parts.Auto });
         RowDefinitions.Add(new RowDefinition { Height = Parts.Star });
         HeaderRow = Parts.Columns(Parts.Star, Parts.Auto);
-        HeaderRow.Padding = new Thickness(Ui.PagePadding, 22, Ui.PagePadding, 18);
-        titleCell.Children.Add(Parts.Text(title, 24, FontWeights.SemiBold, ctx.Palette.Text));
+        HeaderRow.Padding = new Thickness(Ui.PagePadding, 24, Ui.PagePadding, 16);
+        HeaderRow.ColumnSpacing = 12;
+        Title = Parts.Text(title, 24, FontWeights.SemiBold, ctx.Palette.Text);
+        titleCell.Children.Add(Title);
         HeaderRow.Children.Add(titleCell);
         HeaderRow.Children.Add(headerEnd.At(1));
         Children.Add(HeaderRow);
@@ -113,6 +119,8 @@ internal abstract class Screen : Grid
     {
         set => body.Padding = new Thickness(Ui.PagePadding, value, Ui.PagePadding, Ui.PagePadding);
     }
+
+    protected TextBlock Title { get; }
 
     protected Palette P => Ctx.Palette;
     protected Texts T => Ctx.Texts;
@@ -183,20 +191,16 @@ internal abstract class Screen : Grid
         }
     }
 
-    /// <summary>A job in one line: dot, name, detail, and on the right a short note.</summary>
-    protected Button CompactRow(Job job, Brush dot, string detail, string trailing) =>
-        CompactRow(job, dot, detail, trailing, out _);
-
-    protected Button CompactRow(Job job, Brush dot, string detail, string trailing, out TextBlock note)
+    /// <summary>A job in one line: its state, name, detail, and on the right a short note.</summary>
+    protected Button CompactRow(Job job, string detail, string trailing)
     {
         var row = Parts.Columns(Parts.Auto, Parts.Star, Parts.Auto);
         row.ColumnSpacing = 10;
-        row.Children.Add(Parts.Dot(dot).At(0));
-        row.Children.Add(new NameLine(Parts.Mono(Texts.JobTitle(job), 12.5, P.Text),
-            detail.Length > 0 ? Parts.Text(detail, 12.5, brush: P.SecondaryText) : null, 10).At(1));
-        note = Parts.Text(trailing, 12, brush: P.TertiaryText).At(2);
-        note.MaxWidth = 220;
-        ToolTipService.SetToolTip(note, trailing.Length > 0 ? trailing : null);
+        row.Children.Add(new StateMark(P, Marks.Of(job.State)));
+        row.Children.Add(new NameLine(Parts.Mono(Texts.JobTitle(job), 13, P.Text),
+            detail.Length > 0 ? Parts.Text(detail, 13, brush: P.SecondaryText) : null, 10).At(1));
+        var note = Parts.Text(trailing, 12, brush: P.SecondaryText).At(2);
+        note.MaxWidth = 220 * Ui.Scale;
         row.Children.Add(note);
         var button = Parts.RowButton(row, Texts.JobName(job), P, new Thickness(6, 5, 6, 5));
         button.Margin = new Thickness(-6, 0, -6, 0);
@@ -213,8 +217,8 @@ internal abstract class Screen : Grid
             Ctx.Data.Invalidate();
             Reload();
         };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        row.Children.Add(Parts.Wrapping(string.Format(T.Culture, T[TextKeys.LoadFailed], message), 12.5, P.Waiting));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Top };
+        row.Children.Add(Parts.Wrapping(string.Format(T.Culture, T[TextKeys.LoadFailed], message), 13, P.SecondaryText));
         row.Children.Add(retry);
         return row;
     }
