@@ -56,14 +56,14 @@ struct MockWorld {
             Device(name: Self.vps, tags: ["vps"], os: "linux", arch: "amd64", online: true,
                    limits: .init(maxJobs: 1, cpus: 4, memory: ByteCount(8 << 30)),
                    load: .init(cpuPercent: 8, memFree: ByteCount(6 << 30), memTotal: ByteCount(8 << 30)),
-                   version: "0.2.0", lastSeen: now, color: "blue"),
+                   version: "0.2.0", lastSeen: now),
             Device(name: Self.pc, os: "linux", arch: "amd64", online: false,
                    limits: .init(maxJobs: 3, cpus: 16, memory: ByteCount(32 << 30), gpu: true),
-                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600), wakeable: true, color: "purple"),
+                   version: "0.2.0", lastSeen: now.addingTimeInterval(-2 * 3600), wakeable: true),
             Device(name: Self.thisMac, os: "darwin", arch: "arm64", online: true, paused: paused, blocked: blockedReason,
                    limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(12 << 30)),
                    load: .init(cpuPercent: 12, memFree: ByteCount(9 << 30), memTotal: ByteCount(16 << 30)),
-                   version: "0.2.0", lastSeen: now, color: "teal",
+                   version: "0.2.0", lastSeen: now,
                    blockedReason: blockedReason.map { Reason(code: "other", args: ["text": $0]) }),
         ]
         switch layout {
@@ -71,11 +71,11 @@ struct MockWorld {
             devices.removeAll { $0.name != Self.thisMac }
         case .busy:
             devices += [
-                Device(name: Self.workshop, os: "linux", arch: "amd64", color: "green"),
+                Device(name: Self.workshop, os: "linux", arch: "amd64"),
                 Device(name: Self.laptop, os: "linux", arch: "amd64", online: true, blocked: "gaming",
                        limits: .init(maxJobs: 1, cpus: 8, memory: ByteCount(16 << 30), gpu: true),
                        load: .init(cpuPercent: 71, memFree: ByteCount(4 << 30), memTotal: ByteCount(16 << 30)),
-                       version: "0.2.0", lastSeen: now, color: "orange", blockedReason: Reason(code: "gaming")),
+                       version: "0.2.0", lastSeen: now, blockedReason: Reason(code: "gaming")),
             ]
             seedJobs(now: now, macIsFree: blockedReason == nil && !paused.isPaused)
             seedQueue(now: now)
@@ -130,6 +130,14 @@ struct MockWorld {
             }
         }
 
+        for d in devices.indices {
+            // An exception that is over: the pause it held back takes effect.
+            guard let over = devices[d].extended, devices[d].extended(at: now) == nil else { continue }
+            devices[d].extended = nil
+            devices[d].paused = over.then
+            changedDevices.insert(devices[d].name)
+        }
+
         for i in jobs.indices where jobs[i].state.isActive {
             let id = jobs[i].id
             if jobs[i].state == .assigned {
@@ -171,15 +179,19 @@ struct MockWorld {
             + changedJobs.compactMap { id in jobs.first { $0.id == id }.map { Event(kind: .jobUpdated, at: now, job: $0) } }
     }
 
-    /// Assigns waiting jobs to free devices, preferring home machines over the VPS.
+    /// Assigns waiting jobs to free devices, preferring home machines over the VPS. What a person
+    /// decided comes first: the order, the device, and starting there although it takes no jobs.
     private mutating func schedule(now: Date) -> [(job: String, device: String)] {
         var assigned: [(String, String)] = []
-        for j in jobs.indices where jobs[j].state == .queued {
+        func rank(_ j: Int) -> (Int, Int) { (jobs[j].placement?.first == true ? 0 : 1, j) }
+        for j in jobs.indices.filter({ jobs[$0].state == .queued }).sorted(by: { rank($0) < rank($1) }) {
+            let placement = jobs[j].placement ?? .none
+            if placement.device == Self.pc, wakeAt == nil { wake(Self.pc, now: now) }
             let candidates = devices.indices.filter { d in
                 let device = devices[d]
-                return device.online && !device.paused.isPaused && device.blocked == nil
-                    && device.running.count < device.limits.maxJobs
-                    && (!jobs[j].spec.gpu || device.limits.gpu)
+                let takesJobs = !device.paused.isPaused && device.blocked == nil && device.running.count < device.limits.maxJobs
+                return device.online && (takesJobs || placement.force) && (!jobs[j].spec.gpu || device.limits.gpu)
+                    && (placement.device == nil || placement.device == device.name)
             }
             guard let d = candidates.min(by: { devices[$0].isVPS == devices[$1].isVPS
                 ? devices[$0].running.count < devices[$1].running.count
@@ -224,10 +236,16 @@ struct MockWorld {
 
     // MARK: Actions
 
-    /// "now" sends this Mac's running jobs back to the queue; "after-job" lets them finish.
-    mutating func setPause(_ mode: PauseMode, now: Date) -> [Event] {
-        guard let d = index(of: Self.thisMac) else { return [] }
-        devices[d].paused = mode
+    /// "now" sends the device's running jobs back to the queue; "after-job" lets them finish. During an
+    /// exception "after-job" waits for its end, and "now" ends it.
+    mutating func setPause(_ mode: PauseMode, of name: String = thisMac, now: Date) -> [Event] {
+        guard let d = index(of: name) else { return [] }
+        if mode != .now, devices[d].extended(at: now) != nil {
+            devices[d].extended?.then = mode
+        } else {
+            devices[d].extended = nil
+            devices[d].paused = mode
+        }
         var events: [Event] = []
         if mode == .now {
             for id in devices[d].running {
@@ -242,6 +260,36 @@ struct MockWorld {
         }
         events.insert(Event(kind: .deviceUpdated, at: now, device: devices[d]), at: 0)
         return events
+    }
+
+    /// Lets a device compute until a time; a pause waits until then. Nil ends that.
+    mutating func extend(_ name: String, until: Date?, now: Date) -> [Event] {
+        guard let d = index(of: name) else { return [] }
+        let then = devices[d].extended?.then ?? devices[d].paused
+        if let until {
+            // What it starts meanwhile may finish, so "paused now" comes back as "after the job".
+            devices[d].extended = Extension(until: until, by: Self.thisMac, then: then.isPaused ? .afterJob : .off)
+            devices[d].paused = .off
+        } else {
+            devices[d].extended = nil
+            devices[d].paused = then
+        }
+        return [Event(kind: .deviceUpdated, at: now, device: devices[d])]
+    }
+
+    /// Takes a person's decision about a waiting job, as the hub does.
+    mutating func place(_ id: String, _ placement: Placement, now: Date) throws(BackendError) -> [Event] {
+        guard let j = jobs.firstIndex(where: { $0.id == id }) else { throw .server(status: 404, code: "not_found") }
+        guard jobs[j].state == .queued else { throw .server(status: 409, code: "conflict") }
+        if let name = placement.device {
+            guard let device = device(name) else { throw .server(status: 404, code: "not_found") }
+            if jobs[j].spec.gpu && !device.limits.gpu {
+                throw .notPossible(Reason(code: "no_gpu"), message: "\(jobs[j].spec.label) cannot run on \(name): no GPU")
+            }
+        }
+        jobs[j].placement = placement == .none ? nil
+            : Placement(device: placement.device, force: placement.force, first: placement.first, by: Self.thisMac)
+        return [Event(kind: .jobUpdated, at: now, job: jobs[j])]
     }
 
     /// The PC answers a wake-on-LAN packet a few seconds later.
@@ -283,6 +331,11 @@ struct MockWorld {
             job.estimates = devices.map { estimate(job, run: run, on: $0) }
                 .sorted { ($0.eligible ? 0 : 1, $0.finish ?? 0) < ($1.eligible ? 0 : 1, $1.finish ?? 0) }
             if job.state.isActive { job.comparison = job.estimates }
+            if job.state == .queued, job.waitingReason == nil {
+                let fits = job.estimates.contains(where: \.eligible)
+                job.waiting = fits ? "all devices are busy" : job.estimates.first?.reason
+                job.waitingReason = fits ? Reason(code: "busy") : job.estimates.first?.reasonCode
+            }
             return job
         }
     }
@@ -307,9 +360,17 @@ struct MockWorld {
     static let speed: [String: Double] = [thisMac: 1, pc: 1.6, vps: 0.45, laptop: 1.2]
 
     private func estimate(_ job: Job, run: TimeInterval, on device: Device) -> DeviceEstimate {
-        if job.spec.gpu && !device.limits.gpu { return DeviceEstimate(device: device.name, reason: "no GPU") }
-        if let blocked = device.blocked { return DeviceEstimate(device: device.name, reason: blocked) }
-        if device.paused.isPaused { return DeviceEstimate(device: device.name, reason: "paused") }
+        if job.spec.gpu && !device.limits.gpu { return DeviceEstimate(device: device.name, reason: "no GPU", reasonCode: Reason(code: "no_gpu")) }
+        if let bound = job.placement?.device, bound != device.name {
+            return DeviceEstimate(device: device.name, reason: "pinned to another device", reasonCode: Reason(code: "pinned_elsewhere"))
+        }
+        let canForce = job.state == .queued && device.online
+        if let blocked = device.blocked {
+            return DeviceEstimate(device: device.name, reason: blocked, reasonCode: device.blockedReason, canForce: canForce)
+        }
+        if device.paused.isPaused {
+            return DeviceEstimate(device: device.name, reason: "paused", reasonCode: Reason(code: "paused"), canForce: canForce)
+        }
         let time = run / Self.speed[device.name, default: 1] + 15
         var estimate = DeviceEstimate(device: device.name, eligible: true, finish: time, run: run / Self.speed[device.name, default: 1])
         if !device.online {
@@ -317,6 +378,7 @@ struct MockWorld {
             estimate.finish = time + 90
         } else if device.running.filter({ $0 != job.id }).count >= device.limits.maxJobs {
             estimate.busy = true
+            estimate.canForce = canForce
             estimate.wait = 240
             estimate.finish = time + 240
         }

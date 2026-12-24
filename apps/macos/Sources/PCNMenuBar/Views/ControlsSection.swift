@@ -1,7 +1,7 @@
 import PCNKit
 import SwiftUI
 
-/// "Pause this Mac" with its two modes, and waking a sleeping device.
+/// "Pause this Mac" with its two modes, letting it compute until a time, and waking a sleeping device.
 struct ControlsSection: View {
     @Environment(NetworkModel.self) private var model
     @Environment(\.texts) private var texts
@@ -11,6 +11,8 @@ struct ControlsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if model.runtimeDown { RuntimeRow() }
             pauseControls
+            // An exception is kept by the hub, so without it there is none to make or end.
+            if model.hubReachable, let device = model.thisMacDevice, device.runsJobs { ExtendRow(device: device) }
             WakeRow()
         }
     }
@@ -87,6 +89,88 @@ struct ControlsSection: View {
         // The header already says "Paused"; only the pending case needs a word here.
         if currentMode == .afterJob, !(model.thisMac?.running.isEmpty ?? true) { return texts[.pausesAfterCurrentJob] }
         return nil
+    }
+}
+
+/// Lets this Mac compute until a time, whatever would pause it. While that is in force it says
+/// until when, and ends it.
+private struct ExtendRow: View {
+    let device: Device
+    @Environment(NetworkModel.self) private var model
+    @Environment(PageData.self) private var data
+    @Environment(\.texts) private var texts
+    @Environment(\.dismiss) private var dismiss
+    @State private var refused: String?
+
+    var body: some View {
+        // The times on offer lie ahead, and an exception ends by itself.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            VStack(alignment: .leading, spacing: 0) {
+                choices(now: context.date)
+                if let note = texts.extensionNote(device, now: context.date) {
+                    HStack(spacing: 6) {
+                        StateMark(.special)
+                        Text(note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.attention)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(texts[.extendedEnd]) { extend(until: nil) }
+                            .controlSize(.small)
+                    }
+                    .padding(.leading, Metrics.inset + Metrics.iconSize + 10)
+                    .padding(.trailing, Metrics.inset)
+                    .padding(.bottom, 4)
+                }
+                if let refused {
+                    Text(refused)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.failure)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, Metrics.inset + Metrics.iconSize + 10)
+                        .padding(.trailing, Metrics.inset)
+                        .padding(.bottom, 4)
+                }
+            }
+        }
+    }
+
+    private func choices(now: Date) -> some View {
+        Menu {
+            ForEach(ExtensionTimes.suggested(now: now, zone: data.zone), id: \.self) { time in
+                Button(texts.extensionTimeName(time)) { extend(until: time.until) }
+            }
+            Button(texts[.extendOther]) {
+                // Asked on the device's page, where there is room for a clock.
+                dismiss()
+                WindowState.shared.askExtend(device.name)
+                MainWindowController.shared.show()
+            }
+        } label: {
+            HStack(spacing: 10) {
+                RowIcon(systemName: "clock")
+                Text(texts[.extend])
+                    .font(.system(size: 13))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(MenuRowStyle())
+    }
+
+    private func extend(until: Date?) {
+        refused = nil
+        Task {
+            do {
+                try await model.extend(device: device.name, until: until)
+            } catch {
+                refused = texts.format(.extendFailed, texts.loadProblem(error))
+            }
+        }
     }
 }
 

@@ -34,7 +34,7 @@ struct JobOutlookTests {
     @Test func timeLeft() {
         let job = Job(id: "a", state: .running, started: start, forecast: 600)
         #expect(job.remaining(at: start + 240) == 360)
-        #expect(job.remaining(at: start + 700) == -100)
+        #expect(job.remaining(at: start + 700) == nil && job.pastForecast(at: start + 700))
         #expect(Job(id: "a", state: .running, started: start).remaining(at: start + 10) == nil)
         #expect(Job(id: "a", state: .queued, forecast: 600).remaining(at: start) == nil)
     }

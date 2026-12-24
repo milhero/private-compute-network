@@ -6,7 +6,6 @@ import Testing
 actor CountingBackend: Backend {
     private(set) var jobQueries: [JobQuery] = []
     private(set) var statsAsked: [(from: Date, to: Date, bucket: StatsBucket, zone: String)] = []
-    private(set) var loadAsked = 0
     var pages: [[Job]] = []
     var failNext = false
     /// How many of the next statistics have a job.
@@ -39,11 +38,6 @@ actor CountingBackend: Backend {
         guard windowsWithJobs > 0, group == .device else { return Stats() }
         windowsWithJobs -= 1
         return Stats(totals: [StatsRow(key: "pc", jobs: 1)])
-    }
-
-    func load(minutes: Int) async throws -> LoadHistory {
-        loadAsked += 1
-        return LoadHistory(minutes: minutes)
     }
 }
 
@@ -85,11 +79,11 @@ struct PageDataTests {
 
     @Test func invalidatingForgetsTheAnswersAndTellsThePages() async throws {
         let data = data()
-        _ = try await data.load()
+        _ = try await data.jobs(JobQuery(limit: 20))
         let before = data.revision
         data.invalidate()
-        _ = try await data.load()
-        #expect(await backend.loadAsked == 2)
+        _ = try await data.jobs(JobQuery(limit: 20))
+        #expect(await backend.jobQueries.count == 2)
         #expect(data.revision == before + 1)
     }
 
@@ -99,16 +93,6 @@ struct PageDataTests {
         await #expect(throws: BackendError.self) { try await data.jobs(JobQuery(limit: 20)) }
         _ = try await data.jobs(JobQuery(limit: 20))
         #expect(await backend.jobQueries.count == 2)
-    }
-
-    @Test func statsAskForThePeriodAndTheStretchBefore() async throws {
-        let data = data()
-        _ = try await data.stats(.today, now: clock.now)
-        let range = PeriodRange.for(.today, now: clock.now, zone: berlin)
-        let asked = await backend.statsAsked
-        #expect(asked.count == 2)
-        #expect(asked.contains { $0.from == range.from && $0.to == range.to && $0.bucket == .hour && $0.zone == "Europe/Berlin" })
-        #expect(asked.contains { $0.from == range.previousFrom && $0.to == range.previousTo })
     }
 
     @Test func allJobsAreReadPageByPage() async throws {
@@ -135,18 +119,18 @@ struct PageDataTests {
     @Test func allGoesBackUntilAYearWithoutJobs() async throws {
         await backend.set(windowsWithJobs: 2)
         let all = try await data().statistics(.all, now: clock.now)
-        #expect(all.devices.totals.map(\.jobs) == [2])
-        // Three questions for the devices, one for the projects; the years follow on each other.
+        #expect(all.totals.map(\.jobs) == [2])
+        // The years follow on each other, until one without jobs.
         let asked = await backend.statsAsked
-        #expect(asked.count == 4)
+        #expect(asked.count == 3)
         let starts = Set(asked.map(\.from)), ends = Set(asked.map(\.to))
         #expect(starts.count == 3 && ends.subtracting(starts).count == 1)
         #expect(asked.allSatisfy { $0.to.timeIntervalSince($0.from) <= 366 * 86400 })
     }
 
-    @Test func aSpanAsksOncePerGroup() async throws {
+    @Test func aSpanAsksOnce() async throws {
         await backend.set(windowsWithJobs: 5)
         _ = try await data().statistics(.sevenDays, now: clock.now)
-        #expect(await backend.statsAsked.count == 2)
+        #expect(await backend.statsAsked.count == 1)
     }
 }

@@ -12,6 +12,9 @@ public struct Device: Sendable, Hashable, Identifiable {
     public var arch: String = ""
     public var online: Bool = false
     public var paused: PauseMode = .off
+    /// It computes until a time although something pauses it. Meanwhile `paused` is off: it says what
+    /// holds now, and `then` what comes after.
+    public var extended: Extension?
     /// Why the device takes no work right now, e.g. "gaming" or "on battery".
     public var blocked: String?
     public var limits: Limits = Limits()
@@ -22,12 +25,12 @@ public struct Device: Sendable, Hashable, Identifiable {
     public var lastSeen: Date?
     /// The hub knows how to wake this device (a MAC address is set).
     public var wakeable: Bool = false
-    /// The color of the device in charts and curves, a name from the device palette; nil from older hubs.
-    public var color: String?
     /// `blocked` as a code the app translates; nil from older hubs.
     public var blockedReason: Reason?
     /// The hub wakes the device by itself when a job needs it.
     public var autoWake: Bool = false
+    /// Set while the device has no room for another job: when it will likely take one again.
+    public var busyUntil: Date?
 
     public var id: String { name }
     public var isVPS: Bool { tags.contains("vps") }
@@ -35,6 +38,12 @@ public struct Device: Sendable, Hashable, Identifiable {
     /// A machine that runs jobs. Identities without the agent role (a command line, Home Assistant)
     /// are not shown as devices.
     public var runsJobs: Bool { roles.isEmpty || roles.contains("agent") }
+
+    /// The exception while it lasts. The hub takes it off the device at its end; until that arrives the
+    /// time decides.
+    public func extended(at now: Date) -> Extension? {
+        extended.flatMap { now < $0.until ? $0 : nil }
+    }
 
     public struct Limits: Sendable, Hashable {
         public var maxJobs: Int = 0
@@ -89,9 +98,10 @@ extension JobUsage: Decodable {
 
 extension Device: Decodable {
     private enum Keys: String, CodingKey {
-        case name, roles, tags, projects, os, arch, online, paused, blocked, limits, load, running, version, wake, color
+        case name, roles, tags, projects, os, arch, online, paused, blocked, limits, load, running, version, wake
+        case extended = "extension"
         case blockedReason = "blocked_reason"
-        case lastSeen = "last_seen"
+        case lastSeen = "last_seen", busyUntil = "busy_until"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -105,6 +115,7 @@ extension Device: Decodable {
         arch = c.value(.arch, or: "")
         online = c.value(.online, or: false)
         paused = c.value(.paused, or: .off)
+        extended = c.optional(.extended)
         blocked = c.nonEmptyString(.blocked)
         limits = c.value(.limits, or: Limits())
         load = c.value(.load, or: Load())
@@ -113,8 +124,8 @@ extension Device: Decodable {
         lastSeen = c.optional(.lastSeen)
         wakeable = c.contains(.wake) && (try? c.decodeNil(forKey: .wake)) == false
         autoWake = (c.optional(.wake) as Wake?)?.auto ?? false
-        color = c.nonEmptyString(.color)
         blockedReason = c.optional(.blockedReason)
+        busyUntil = c.optional(.busyUntil)
     }
 
     /// The `wake` object of a device the hub can wake.

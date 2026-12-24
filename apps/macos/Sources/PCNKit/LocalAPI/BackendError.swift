@@ -17,6 +17,8 @@ public enum BackendError: Error, Sendable, Equatable {
     case refused(fields: [String: String], message: String)
     /// The agent cannot do it now, e.g. clear the cache while a job runs (409).
     case busy
+    /// The job cannot run on the device a person chose, whatever they say; the hub names the reason.
+    case notPossible(Reason, message: String)
     /// Any other non-2xx answer.
     case server(status: Int, code: String?)
     /// The answer could not be understood.
@@ -32,6 +34,9 @@ public enum BackendError: Error, Sendable, Equatable {
         if apiError?.code == APIError.hubUnreachable { return .hubUnreachable }
         if status == 400, let apiError, !apiError.fields.isEmpty {
             return .refused(fields: apiError.fields, message: apiError.message)
+        }
+        if apiError?.code == APIError.notPossible, let apiError, let reason = apiError.reason {
+            return .notPossible(reason, message: apiError.message)
         }
         // The hub's own refusals, passed on by the agent, keep their code so the app can say why.
         let code = apiError?.code

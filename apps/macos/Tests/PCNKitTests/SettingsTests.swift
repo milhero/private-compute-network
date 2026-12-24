@@ -8,7 +8,7 @@ struct SettingsTests {
         let s = AppSettings.load([:])
         #expect(s == AppSettings())
         #expect(s.language == .system && s.formats == .language && s.theme == .system)
-        #expect(s.accent == "blue" && s.fontSize == .normal)
+        #expect(s.fontSize == .normal)
         #expect(s.showInMenuBar && !s.showInDock)
         #expect(s.notifyOnFail && !s.notifyOnFinish)
         #expect(s.pauseMode == .afterJob && s.wakeTarget == nil)
@@ -32,7 +32,6 @@ struct SettingsTests {
         s.language = .de
         s.formats = .system
         s.theme = .dark
-        s.accent = "green"
         s.fontSize = .large
         s.showInMenuBar = false
         s.showInDock = true
@@ -47,9 +46,18 @@ struct SettingsTests {
         #expect(s.values["wakeTarget"] as? String == "desktop-pc")
     }
 
+    @Test func settledJobsAreKeptOnceAndNotForever() {
+        var s = AppSettings()
+        s.settle(["a", "b"])
+        s.settle(["a"])
+        #expect(AppSettings.load(s.values).settled == ["a", "b"])
+        s.settle((0..<200).map { "j\($0)" })
+        #expect(s.settled.count == 100 && s.settled.last == "j199")
+    }
+
+    /// A settings file from before may still name an accent color.
     @Test func unknownValuesFallBack() {
-        let s = AppSettings.load(["accent": "neon", "theme": "sepia", "language": "fr", "fontSize": 3, "pauseMode": "", "wakeTarget": ""])
-        #expect(s.accent == "blue")
+        let s = AppSettings.load(["accent": "green", "theme": "sepia", "language": "fr", "fontSize": 3, "pauseMode": "", "wakeTarget": ""])
         #expect(s.theme == .system)
         #expect(s.language == .system)
         #expect(s.fontSize == .normal)

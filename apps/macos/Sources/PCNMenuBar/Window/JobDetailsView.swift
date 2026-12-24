@@ -6,20 +6,20 @@ import SwiftUI
 struct JobDetailsView: View {
     let job: Job
     @Environment(NetworkModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.texts) private var texts
-    @State private var open = AppLaunch.opensDetails
 
     var body: some View {
         if let details = texts.details(job, device: model.devices.first { $0.name == job.device }) {
             VStack(alignment: .leading, spacing: 6) {
-                Button { open.toggle() } label: {
+                Button { window.openDetails.formSymmetricDifference([job.id]) } label: {
                     HStack(spacing: 4) {
                         Text(texts[.details]).scaled(12)
                         Image(systemName: "chevron.right")
                             .scaled(9, .semibold)
                             .rotationEffect(.degrees(open ? 90 : 0))
                     }
-                    .foregroundStyle(Palette.tertiaryText)
+                    .foregroundStyle(Palette.secondaryText)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -29,26 +29,39 @@ struct JobDetailsView: View {
         }
     }
 
+    /// Started with every job's details open, a click closes them.
+    private var open: Bool { window.openDetails.contains(job.id) != AppLaunch.opensDetails }
+
     @ViewBuilder private func content(_ details: JobDetails) -> some View {
-        if let usage = details.usage {
-            VStack(alignment: .leading, spacing: 2) {
-                Caption(texts[.detailsUsage])
-                Text(usage).scaled(12.5).foregroundStyle(Palette.text).monospacedDigit()
-            }
-        }
+        figure(.detailsUsage, details.usage)
+        figure(.detailsNeeds, details.needs)
         if !details.comparison.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 Caption(texts[.detailsCompared])
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 3) {
                     ForEach(details.comparison) { line in
                         GridRow {
                             Line(line.device, size: 12, weight: line.own ? .semibold : .regular,
                                  color: line.own ? Palette.text : Palette.secondaryText, mono: true)
                             Line(line.time, size: 12, color: line.own ? Palette.text : Palette.secondaryText)
-                            Line(line.note ?? "", size: 12, color: Palette.tertiaryText, hover: line.note)
+                            // What is usual on the own device is worth a second line.
+                            if line.own {
+                                Wrapping(line.note ?? "")
+                            } else {
+                                Line(line.note ?? "", size: 12, color: Palette.secondaryText, hover: line.note)
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func figure(_ title: TextKey, _ value: String?) -> some View {
+        if let value {
+            VStack(alignment: .leading, spacing: 2) {
+                Caption(texts[title])
+                Text(value).scaled(13).foregroundStyle(Palette.text).monospacedDigit()
             }
         }
     }

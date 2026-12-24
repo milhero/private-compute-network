@@ -69,7 +69,7 @@ struct TextsTests {
     @Test func deviceStatusInWords() {
         let now = date("2026-12-18T12:00:00Z")
         var device = Device(name: "pc", online: false, lastSeen: date("2026-12-18T11:55:00Z"))
-        #expect(en.deviceStatus(device, jobs: [], now: now) == "Offline · last seen 5 min ago")
+        #expect(en.deviceStatus(device, jobs: [], now: now) == "off, last seen 5 min ago")
         device.online = true
         device.blocked = "gaming"
         #expect(de.deviceStatus(device, jobs: [], now: now) == "Spiel läuft")
@@ -130,6 +130,8 @@ struct TextsTests {
         #expect(de.reason(Reason(code: "disk_low", args: ["free": "1.5 GiB", "need": "4.0 GiB"]), fallback: nil)
             == "Speicher fast voll (1,5 GB frei, braucht 4 GB)")
         #expect(en.reason(Reason(code: "runs_here", args: ["runs": "1"]), fallback: nil) == "1 run here")
+        #expect(de.reason(Reason(code: "held", args: ["device": "pc", "instead": "vps"]), fallback: nil).contains("pc"))
+        #expect(en.reason(Reason(code: "waking", args: ["device": "pc"]), fallback: nil).contains("pc"))
         #expect(en.reason(Reason(code: "runs_here", args: ["runs": "5", "busy_percent": "40"]), fallback: nil) == "5 runs here, 40 % busy")
     }
 
@@ -146,7 +148,7 @@ struct TextsTests {
         #expect(codes.count >= 25)
         let texts = try Catalog.texts(language)
         let args = ["name": "train.py", "percent": "93", "free": "1.5 GiB", "need": "4.0 GiB", "runtime": "docker",
-                    "runs": "5", "kind": "tests", "text": "odd"]
+                    "runs": "5", "kind": "tests", "text": "odd", "device": "mac", "instead": "vps", "toolbox": "video"]
         for code in codes.sorted() {
             let text = texts.reason(Reason(code: code, args: args), fallback: "FALLBACK")
             #expect(text != "FALLBACK" && !text.contains("{") && !text.hasPrefix("Code_"), "\(language) \(code): \(text)")
@@ -207,12 +209,6 @@ struct TextsTests {
         #expect(en.bytes(ByteCount(12 << 30)) == "12 GB")
     }
 
-    @Test func changesAgainstThePreviousPeriod() {
-        #expect(en.delta(3, period: .today) == "+3 vs. yesterday")
-        #expect(en.delta(-2, period: .week) == "\u{2212}2 vs. last week")
-        #expect(de.delta(0, period: .today) == "\u{00B1}0 zu gestern")
-    }
-
     @Test func barLabelsAndTimes() {
         let monday = date("2026-12-14T13:00:00Z")
         #expect(de.barLabel(monday, bucket: .hour) == "14")
@@ -237,13 +233,11 @@ struct TextsTests {
 
     // MARK: Settings
 
-    @Test func coresMemoryModesAndColors() {
+    @Test func coresMemoryAndModes() {
         #expect(en.ofCores(4, of: 16) == "4 of 16 cores")
         #expect(de.ofMemory(ByteCount(8 << 30), of: ByteCount((24 << 30) - (600 << 20))) == "8 GB von 24 GB")
         #expect(en.modeName(.gentle) == "Only spare power")
         #expect(en.modeDetail(.away) == "While someone works at the Mac, no new job starts.")
-        #expect(de.colorName("teal") == "Petrol")
-        #expect(en.colorName("weird") == "weird")
     }
 
     // MARK: Notifications

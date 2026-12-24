@@ -43,21 +43,27 @@ public struct APIError: Sendable, Hashable, Decodable, Error {
     public var message: String
     /// A message per field the agent refused, e.g. `{"limits.cpus": "must be from 1 to 12"}`.
     public var fields: [String: String] = [:]
+    /// Why the hub refused, as a code the app translates; nil when `message` is all there is.
+    public var reason: Reason?
 
-    public init(code: String, message: String, fields: [String: String] = [:]) {
+    public init(code: String, message: String, fields: [String: String] = [:], reason: Reason? = nil) {
         self.code = code
         self.message = message
         self.fields = fields
+        self.reason = reason
     }
 
-    private enum Keys: String, CodingKey { case code, message, fields }
+    private enum Keys: String, CodingKey { case code, message, fields, reason }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         code = try c.decode(String.self, forKey: .code)
         message = c.value(.message, or: "")
         fields = c.value(.fields, or: [:])
+        reason = c.optional(.reason)
     }
 
     public static let hubUnreachable = "hub_unreachable"
+    /// The device cannot run the job at all; `reason` says why.
+    public static let notPossible = "not_possible"
 }

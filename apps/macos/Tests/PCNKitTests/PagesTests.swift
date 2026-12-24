@@ -9,10 +9,9 @@ enum Make {
 
     static func at(_ text: String) -> Date { RFC3339.parse(text)! }
 
-    static func device(_ name: String, color: String? = nil, online: Bool = true, seen: Bool = true, cpu: Double = 0) -> Device {
+    static func device(_ name: String, online: Bool = true, seen: Bool = true, cpu: Double = 0) -> Device {
         var d = Device(name: name)
         d.roles = ["agent"]
-        d.color = color
         d.online = online
         d.lastSeen = seen ? now.addingTimeInterval(-60) : nil
         d.load.cpuPercent = cpu
@@ -39,47 +38,19 @@ enum Make {
     }
 }
 
-@Suite("Periods")
-struct PeriodTests {
-    @Test func todayRunsFromMidnightByHour() {
-        let r = PeriodRange.for(.today, now: Make.now, zone: Make.berlin)
-        #expect(r.from == Make.at("2026-12-18T00:00:00+01:00"))
-        #expect(r.to == Make.at("2026-12-19T00:00:00+01:00"))
-        #expect(r.bucket == .hour)
-        // Compared with yesterday up to the same time of day.
-        #expect(r.previousFrom == Make.at("2026-12-17T00:00:00+01:00"))
-        #expect(r.previousTo == Make.at("2026-12-17T19:24:00+01:00"))
-    }
-
-    @Test func weekStartsOnMonday() {
-        let r = PeriodRange.for(.week, now: Make.now, zone: Make.berlin)
-        #expect(r.from == Make.at("2026-12-14T00:00:00+01:00"))
-        #expect(r.to == Make.at("2026-12-21T00:00:00+01:00"))
-        #expect(r.bucket == .day)
-        #expect(r.previousFrom == Make.at("2026-12-07T00:00:00+01:00"))
-        #expect(r.previousTo == Make.at("2026-12-11T19:24:00+01:00"))
-    }
-
-    @Test func monthComparesWithinTheShorterMonth() {
-        let r = PeriodRange.for(.month, now: Make.at("2026-03-31T10:00:00+02:00"), zone: Make.berlin)
-        #expect(r.from == Make.at("2026-03-01T00:00:00+01:00"))
-        #expect(r.to == Make.at("2026-04-01T00:00:00+02:00"))
-        #expect(r.previousFrom == Make.at("2026-02-01T00:00:00+01:00"))
-        #expect(r.previousTo == Make.at("2026-03-01T00:00:00+01:00"))
+@Suite("Days and hours")
+struct ZonesTests {
+    @Test func aDayRunsFromMidnightToMidnight() {
+        let day = Zones.day(Make.now, zone: Make.berlin)
+        #expect(day.start == Make.at("2026-12-18T00:00:00+01:00"))
+        #expect(day.end == Make.at("2026-12-19T00:00:00+01:00"))
     }
 
     @Test func aDaylightSavingDayHas23Hours() {
-        let r = PeriodRange.for(.today, now: Make.at("2026-03-29T12:00:00+02:00"), zone: Make.berlin)
-        #expect(r.from == Make.at("2026-03-29T00:00:00+01:00"))
-        #expect(r.to == Make.at("2026-03-30T00:00:00+02:00"))
-        #expect(r.to.timeIntervalSince(r.from) == 23 * 3600)
-    }
-
-    @Test func theDayAfterTheClocksWentBackIsComparedByTheClock() {
-        // Monday at noon; Sunday had 25 hours, so "up to the same time" is noon by the clock, not 12 hours in.
-        let r = PeriodRange.for(.today, now: Make.at("2026-10-26T12:00:00+01:00"), zone: Make.berlin)
-        #expect(r.previousFrom == Make.at("2026-10-25T00:00:00+02:00"))
-        #expect(r.previousTo == Make.at("2026-10-25T12:00:00+01:00"))
+        let day = Zones.day(Make.at("2026-03-29T12:00:00+02:00"), zone: Make.berlin)
+        #expect(day.start == Make.at("2026-03-29T00:00:00+01:00"))
+        #expect(day.end == Make.at("2026-03-30T00:00:00+02:00"))
+        #expect(day.end.timeIntervalSince(day.start) == 23 * 3600)
     }
 
     @Test func zonesGoToTheHubAsIanaNames() {
@@ -107,34 +78,25 @@ struct PeriodTests {
 
 @Suite("Jobs, history and projects")
 struct ListPagesTests {
-    @Test func runningJobsGroupByDeviceAndWaitingOnesComeLast() {
-        var jobs = [
-            Make.job("r1", .running, device: "vps", started: -2),
-            Make.job("r2", .running, device: "pc", started: -3),
-            Make.job("a1", .assigned, device: "pc", created: -1),
-            Make.job("done", .succeeded, device: "pc", started: -9, finished: -8),
-        ]
-        jobs += (0..<50).map { Make.job("q\($0)", .queued, created: Double(-60 + $0)) }
-        let groups = JobsPage.build(jobs: jobs, devices: [Make.device("pc", color: "purple"), Make.device("vps", color: "blue")])
-        #expect(groups.map(\.device) == ["pc", "vps", nil])
-        #expect(groups[0].jobs.map(\.id) == ["r2", "a1"])
-        #expect(groups[0].color == "purple")
-        #expect(groups[2].jobs.count == 50)
-        #expect(groups[2].jobs.first?.id == "q0")
-    }
-
     @Test func filterBecomesAQuery() {
-        let q = HistoryFilter(project: "web-shop", device: "pc", state: .failed, range: .week)
+        let q = HistoryFilter(project: "web-shop", device: "pc", outcome: .failed, range: .week)
             .query(now: Make.now, zone: Make.berlin, before: "j-9", pageSize: 50)
         #expect(q.project == "web-shop")
         #expect(q.device == "pc")
-        #expect(q.state == .failed)
+        #expect(q.states == [.failed, .timedOut, .lost])
         #expect(q.before == "j-9")
         #expect(q.limit == 50)
         #expect(q.since == Make.at("2026-12-12T00:00:00+01:00"))
         #expect(q.until == nil)
         #expect(HistoryFilter(range: .all).query(now: Make.now, zone: Make.berlin, before: nil, pageSize: 50).since == nil)
+        #expect(HistoryFilter(range: .today).query(now: Make.now, zone: Make.berlin, before: nil, pageSize: 50).since == Make.at("2026-12-18T00:00:00+01:00"))
         #expect(HistoryFilter.standard.range == .week)
+    }
+
+    /// What runs or waits is on the page "Now", not in the history.
+    @Test func theHistoryHoldsWhatIsOver() {
+        let q = HistoryFilter.standard.query(now: Make.now, zone: Make.berlin, before: nil, pageSize: 50)
+        #expect(q.states.count == 5 && q.states.allSatisfy(\.isTerminal))
     }
 
     @Test func rowsUseTheRunTimeAndPagesContinueAfterTheLast() {
@@ -166,18 +128,6 @@ struct ListPagesTests {
         #expect(de.pageRange(50, size: 20, rows: 1000, more: true) == "981 bis 1.000 von mehr als 1.000")
     }
 
-    @Test func withoutAJobThePageNamesTheLastOne() throws {
-        let de = try Catalog.texts("de")
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        func job(_ id: String, _ state: JobState, _ ago: TimeInterval) throws -> Job {
-            var job = try JSONDecoder.pcn().decode(Job.self, from: Data(#"{"id": "\#(id)", "spec": {"project": "web", "name": "\#(id)"}, "state": "\#(state.rawValue)"}"#.utf8))
-            job.finished = now.addingTimeInterval(-ago)
-            return job
-        }
-        #expect(de.jobsNone([try job("lint", .failed, 2700), try job("build", .succeeded, 600)], now: now) == "Zuletzt fertig: build · web, vor 10 Min.")
-        #expect(de.jobsNone([], now: now) == "Starte einen mit pcn run, dann erscheint er hier.")
-    }
-
     @Test(arguments: [
         ("0.3.0", "0.3.0"), ("v0.3.0", "0.3.0"), ("0.3.0-4-g1a2b3c4", "0.3.0 (1a2b3c4)"), ("0.3.0-4-g1a2b3c4-dirty", "0.3.0 (1a2b3c4, dirty)"),
         ("0.3.0-dirty", "0.3.0 (dirty)"), ("6559c8c", "6559c8c"), ("dev", "dev"),
@@ -196,10 +146,12 @@ struct ListPagesTests {
             Make.job("6", .succeeded, device: "pc", project: "mobile-app", started: -300, finished: -200, run: 100 * 60),
             Make.job("7", .cancelled, device: "pc", project: "mobile-app", started: -190, finished: -189),
         ]
-        let p = ProjectsPage.build(jobs: jobs, devices: [Make.device("pc", color: "purple"), Make.device("vps", color: "blue")])
+        let p = ProjectsPage.build(jobs: jobs)
         #expect(p.map(\.project) == ["web-shop", "mobile-app"])
         let wp = p[0]
-        #expect(wp.succeeded == 4 && wp.failed == 1)
+        #expect(wp.runs == 5 && wp.succeeded == 4 && wp.failed == 1)
+        #expect(wp.typical == 660)
+        #expect(wp.compute == 51 * 60)
         #expect(abs((wp.successShare ?? 0) - 0.8) < 0.001)
         #expect(wp.medianByDevice.map(\.device) == ["pc", "vps"])
         let medians: [TimeInterval] = wp.medianByDevice.map(\.time)
@@ -218,16 +170,17 @@ struct ListPagesTests {
             Make.job("4", .succeeded, device: "vps", name: "lint", started: -40, finished: -39, run: 30),
             Make.job("5", .succeeded, device: "vps", name: "lint", started: -30, finished: -29, run: 30),
         ]
-        let p = ProjectsPage.build(jobs: jobs, devices: [])
+        let p = ProjectsPage.build(jobs: jobs)
         #expect(p.single?.compared == "tests")
         #expect(p.single?.medianByDevice.map(\.device) == ["pc", "vps"])
         #expect(p.single?.fastest == "pc")
     }
 
-    @Test func aProjectWithoutFinishedRunsHasNoShare() {
-        let p = ProjectsPage.build(jobs: [Make.job("q", .queued)], devices: [])
-        #expect(p.single?.successShare == nil)
-        #expect(p.single?.lastRuns.isEmpty == true)
+    @Test func aProjectWithoutFinishedRunsIsNotListed() {
+        #expect(ProjectsPage.build(jobs: [Make.job("q", .queued)]).isEmpty)
+        let cancelled = ProjectsPage.build(jobs: [Make.job("c", .cancelled, started: -5, finished: -4)])
+        #expect(cancelled.single?.successShare == nil)
+        #expect(cancelled.single?.typical == nil)
     }
 }
 

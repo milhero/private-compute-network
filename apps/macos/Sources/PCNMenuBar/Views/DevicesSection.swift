@@ -30,13 +30,13 @@ struct DevicesSection: View {
 
 private struct DeviceRow: View {
     @Environment(\.texts) private var texts
-    @Environment(\.accent) private var accent
     let device: Device
     let isThisMac: Bool
     let jobs: [Job]
 
     var body: some View {
-        let activity = DeviceActivity(device)
+        let state = Sidebar.show(device)
+        let until = texts.extensionMark(device, now: .now)
         HStack(spacing: 10) {
             RowIcon(systemName: symbol)
                 .opacity(device.online ? 1 : 0.55)
@@ -44,7 +44,7 @@ private struct DeviceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(device.name)
-                        .font(.system(size: 13))
+                        .font(.system(size: 13, design: .monospaced))
                         .lineLimit(1)
                     if isThisMac {
                         Text(texts[.thisPc])
@@ -55,12 +55,21 @@ private struct DeviceRow: View {
                             .background(Capsule().fill(.quaternary.opacity(0.7)))
                     }
                 }
-                HStack(spacing: 5) {
-                    StateDot(color: Palette.color(for: activity, accent: accent))
+                HStack(spacing: 6) {
+                    // Computing says more than the exception; its time stands beside it either way.
+                    StateMark(until != nil && state != .computing ? .special : Mark(state))
                     Text(texts.deviceStatus(device, jobs: jobs, now: .now))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if let until {
+                        Text(until)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.attention)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .help(texts.extensionNote(device, now: .now) ?? "")
+                    }
                 }
             }
 
@@ -74,7 +83,7 @@ private struct DeviceRow: View {
                         .monospacedDigit()
                     LoadBar(
                         fraction: device.load.busiest.percent / 100,
-                        color: activity == .computing ? accent : Palette.tertiaryText
+                        color: state == .computing ? Palette.accent : Palette.secondaryText
                     )
                 }
                 .help(texts.loadDetail(device.load))

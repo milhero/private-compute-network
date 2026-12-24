@@ -74,7 +74,7 @@ public actor MockBackend: Backend {
 
     public func setPause(device: String, mode: PauseMode) async throws -> Device? {
         try checkHub()
-        broadcast(world.setPause(mode, now: .now))
+        broadcast(world.setPause(mode, of: device, now: .now))
         return world.device(device)
     }
 
@@ -94,11 +94,6 @@ public actor MockBackend: Backend {
     public func stats(from: Date, to: Date, bucket: StatsBucket, timeZone: String, group: StatsGroup) async throws -> Stats {
         try checkHub()
         return world.stats(from: from, to: to, bucket: bucket, zone: TimeZone(identifier: timeZone) ?? .current, group: group)
-    }
-
-    public func load(minutes: Int) async throws -> LoadHistory {
-        try checkHub()
-        return world.load(minutes: minutes, now: .now)
     }
 
     public func measurements(device: String, hours: Int, values: [String]) async throws -> DeviceMeasurements {
@@ -140,6 +135,21 @@ public actor MockBackend: Backend {
         broadcast(world.cancel(job, now: .now))
     }
 
+    public func place(job: String, _ placement: Placement) async throws {
+        try checkHub()
+        broadcast(try world.place(job, placement, now: .now))
+    }
+
+    public func extend(device: String, until: Date) async throws {
+        try checkHub()
+        broadcast(world.extend(device, until: until, now: .now))
+    }
+
+    public func endExtension(device: String) async throws {
+        try checkHub()
+        broadcast(world.extend(device, until: nil, now: .now))
+    }
+
     public func settings() async throws -> LocalSettings {
         try checkAgent()
         return world.localSettings
@@ -155,11 +165,6 @@ public actor MockBackend: Backend {
     public func clearCache() async throws -> ByteCount {
         try checkAgent()
         return try world.clearCache()
-    }
-
-    public func setColor(device: String, color: String) async throws {
-        try checkHub()
-        broadcast(world.setColor(color, of: device, now: .now))
     }
 
     public func setAutoWake(device: String, enabled: Bool) async throws {

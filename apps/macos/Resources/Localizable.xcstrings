@@ -17,22 +17,6 @@
         }
       }
     },
-    "Accent": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Akzentfarbe"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accent color"
-          }
-        }
-      }
-    },
     "AddDevice": {
       "localizations": {
         "de": {
@@ -221,6 +205,422 @@
           "stringUnit": {
             "state": "translated",
             "value": "App version"
+          }
+        }
+      }
+    },
+    "Assign": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuteilen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assign"
+          }
+        }
+      }
+    },
+    "Assign_Anyway": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem auf {0} starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start on {0} anyway"
+          }
+        }
+      }
+    },
+    "Assign_Asleep": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "schläft"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "asleep"
+          }
+        }
+      }
+    },
+    "Assign_Automatic": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        }
+      }
+    },
+    "Assign_AutomaticDetail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zurzeit {0}, fertig in {1}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "currently {0}, done in {1}"
+          }
+        }
+      }
+    },
+    "Assign_AutomaticNone": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zurzeit nimmt ihn kein Gerät"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no device takes it at the moment"
+          }
+        }
+      }
+    },
+    "Assign_Busy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "belegt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "busy"
+          }
+        }
+      }
+    },
+    "Assign_DoneIn": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fertig in {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "done in {0}"
+          }
+        }
+      }
+    },
+    "Assign_First": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor alle anderen ziehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put before all others"
+          }
+        }
+      }
+    },
+    "Assign_Force": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht warten, sofort starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do not wait, start now"
+          }
+        }
+      }
+    },
+    "Assign_Free": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "frei"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "free"
+          }
+        }
+      }
+    },
+    "Assign_FreeIn": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "frei in {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "free in {0}"
+          }
+        }
+      }
+    },
+    "Assign_GetsCores": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekommt dort {0} statt {1} Kerne."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gets {0} cores there instead of {1}."
+          }
+        }
+      }
+    },
+    "Assign_GetsMemory": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekommt dort {0} statt {1} Arbeitsspeicher. Bisherige Läufe brauchten weniger."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gets {0} of memory there instead of {1}. Earlier runs needed less."
+          }
+        }
+      }
+    },
+    "Assign_Later": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etwa {0} später fertig als auf {1}."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done about {0} later than on {1}."
+          }
+        }
+      }
+    },
+    "Assign_LetHub": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch verteilen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let the hub decide"
+          }
+        }
+      }
+    },
+    "Assign_More": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Aktionen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More actions"
+          }
+        }
+      }
+    },
+    "Assign_Refused": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geht nicht: {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not possible: {0}"
+          }
+        }
+      }
+    },
+    "Assign_Reserve": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für {0} vormerken"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reserve for {0}"
+          }
+        }
+      }
+    },
+    "Assign_SlowsOthers": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} ist belegt. Die laufenden Jobs dort werden langsamer."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} is busy. The jobs running there get slower."
+          }
+        }
+      }
+    },
+    "Assign_Start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf {0} starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start on {0}"
+          }
+        }
+      }
+    },
+    "Assign_StartsAnyway": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} nimmt gerade keine Jobs an ({1}). Dieser startet trotzdem."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} takes no jobs right now ({1}). This one starts anyway."
+          }
+        }
+      }
+    },
+    "Assign_Title": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} zuteilen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assign {0}"
+          }
+        }
+      }
+    },
+    "Assign_TooSlow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf {0} liefe der Job wahrscheinlich in sein Zeitlimit."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On {0} the job would likely run into its time limit."
+          }
+        }
+      }
+    },
+    "Assign_WaitsFor": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} nimmt gerade keine Jobs an ({1}). Der Job wartet so lange."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} takes no jobs right now ({1}). The job waits until then."
+          }
+        }
+      }
+    },
+    "Assign_Wake": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} wecken und starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wake {0} and start"
           }
         }
       }
@@ -449,22 +849,6 @@
         }
       }
     },
-    "Chart_Month": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rechenzeit diesen Monat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compute time this month"
-          }
-        }
-      }
-    },
     "Chart_Today": {
       "localizations": {
         "de": {
@@ -481,18 +865,18 @@
         }
       }
     },
-    "Chart_Week": {
+    "Close": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rechenzeit diese Woche"
+            "value": "Schließen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compute time this week"
+            "value": "Close"
           }
         }
       }
@@ -641,6 +1025,22 @@
         }
       }
     },
+    "Code_condition": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "den Zustand des Geräts ({sensor})"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the state of the device ({sensor})"
+          }
+        }
+      }
+    },
     "Code_cpu_busy": {
       "localizations": {
         "de": {
@@ -705,6 +1105,22 @@
         }
       }
     },
+    "Code_held": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf {device}, ist dort früher fertig als auf {instead}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for {device}, which finishes it sooner than {instead}"
+          }
+        }
+      }
+    },
     "Code_in_use": {
       "localizations": {
         "de": {
@@ -717,6 +1133,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "In use"
+          }
+        }
+      }
+    },
+    "Code_jobs_beside": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{jobs} weitere Jobs daneben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{jobs} other jobs beside it"
+          }
+        }
+      }
+    },
+    "Code_jobs_beside_one": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "einen weiteren Job daneben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "another job beside it"
           }
         }
       }
@@ -769,6 +1217,38 @@
         }
       }
     },
+    "Code_no_toolbox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Umgebung „{toolbox}“ für den Prozessor"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No “{toolbox}” toolbox for its processor"
+          }
+        }
+      }
+    },
+    "Code_none_passed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{text}, keiner erfolgreich"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{text}, none passed"
+          }
+        }
+      }
+    },
     "Code_not_isolated": {
       "localizations": {
         "de": {
@@ -813,6 +1293,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "On battery"
+          }
+        }
+      }
+    },
+    "Code_other_programs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "andere Programme ({percent} %)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "other programs ({percent} %)"
           }
         }
       }
@@ -993,6 +1489,22 @@
         }
       }
     },
+    "Code_too_slow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu langsam für das Zeitlimit"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too slow for its time limit"
+          }
+        }
+      }
+    },
     "Code_vps_only": {
       "localizations": {
         "de": {
@@ -1009,6 +1521,22 @@
         }
       }
     },
+    "Code_waking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{device} wird geweckt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{device} is waking up"
+          }
+        }
+      }
+    },
     "Code_wrong_project": {
       "localizations": {
         "de": {
@@ -1021,166 +1549,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not for this project"
-          }
-        }
-      }
-    },
-    "Color_blue": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Blau"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Blue"
-          }
-        }
-      }
-    },
-    "Color_graphite": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Graphit"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Graphite"
-          }
-        }
-      }
-    },
-    "Color_green": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grün"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Green"
-          }
-        }
-      }
-    },
-    "Color_indigo": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indigo"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indigo"
-          }
-        }
-      }
-    },
-    "Color_orange": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Orange"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Orange"
-          }
-        }
-      }
-    },
-    "Color_pink": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rosa"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pink"
-          }
-        }
-      }
-    },
-    "Color_purple": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lila"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Purple"
-          }
-        }
-      }
-    },
-    "Color_red": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rot"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Red"
-          }
-        }
-      }
-    },
-    "Color_teal": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Petrol"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teal"
-          }
-        }
-      }
-    },
-    "Color_yellow": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gelb"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yellow"
           }
         }
       }
@@ -1265,6 +1633,22 @@
         }
       }
     },
+    "Column_Result": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ergebnis"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Result"
+          }
+        }
+      }
+    },
     "Column_Role": {
       "localizations": {
         "de": {
@@ -1293,22 +1677,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start"
-          }
-        }
-      }
-    },
-    "Column_Status": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Status"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Status"
           }
         }
       }
@@ -1441,54 +1809,6 @@
         }
       }
     },
-    "Delta_Month": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} zum Vormonat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} vs. last month"
-          }
-        }
-      }
-    },
-    "Delta_Today": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} zu gestern"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} vs. yesterday"
-          }
-        }
-      }
-    },
-    "Delta_Week": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} zur Vorwoche"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} vs. last week"
-          }
-        }
-      }
-    },
     "Details": {
       "localizations": {
         "de": {
@@ -1597,6 +1917,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "expected {0}"
+          }
+        }
+      }
+    },
+    "Details_Needs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bedarf nach bisherigen Läufen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs, going by earlier runs"
           }
         }
       }
@@ -2022,13 +2358,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline"
+            "value": "aus"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline"
+            "value": "off"
           }
         }
       }
@@ -2038,13 +2374,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline · zuletzt {0}"
+            "value": "aus, zuletzt {0} gesehen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline · last seen {0}"
+            "value": "off, last seen {0}"
           }
         }
       }
@@ -2113,6 +2449,22 @@
         }
       }
     },
+    "Device_Projects": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projekte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projects"
+          }
+        }
+      }
+    },
     "Device_Ready": {
       "localizations": {
         "de": {
@@ -2141,6 +2493,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recent jobs"
+          }
+        }
+      }
+    },
+    "Device_RoomIn": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz für einen weiteren Job in etwa {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "room for another job in about {0}"
           }
         }
       }
@@ -2257,38 +2625,6 @@
         }
       }
     },
-    "DeviceColors": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerätefarben"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Device colors"
-          }
-        }
-      }
-    },
-    "DeviceColors_Note": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gilt auf allen deinen Geräten."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Applies on all your devices."
-          }
-        }
-      }
-    },
     "DeviceName": {
       "localizations": {
         "de": {
@@ -2381,6 +2717,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Device to wake"
+          }
+        }
+      }
+    },
+    "DoneBy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fertig gegen {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "done by {0}"
+          }
+        }
+      }
+    },
+    "DoneBy_Later": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fertig gegen {0} (+{1})"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "done by {0} (+{1})"
           }
         }
       }
@@ -2529,6 +2897,294 @@
         }
       }
     },
+    "ExitMemory": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vermutlich zu wenig Speicher"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "probably out of memory"
+          }
+        }
+      }
+    },
+    "Extend": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiterrechnen bis …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep computing until…"
+          }
+        }
+      }
+    },
+    "Extend_Confirm": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis {0} weiterrechnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep computing until {0}"
+          }
+        }
+      }
+    },
+    "Extend_Failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ging nicht: {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That did not work: {0}"
+          }
+        }
+      }
+    },
+    "Extend_Meanwhile": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis dahin hält keine Automation {0} an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Until then no automation stops {0}."
+          }
+        }
+      }
+    },
+    "Extend_Other": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Uhrzeit …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another time…"
+          }
+        }
+      }
+    },
+    "Extend_ThenAfterJob": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach macht {0} den laufenden Job fertig und pausiert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After that {0} finishes the running job and pauses."
+          }
+        }
+      }
+    },
+    "Extend_ThenNormal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach gilt, was bis dahin eingestellt wurde; sonst rechnet {0} normal weiter."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After that whatever was set in the meantime applies; otherwise {0} goes on as usual."
+          }
+        }
+      }
+    },
+    "Extend_ThenPaused": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach pausiert {0} wieder."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After that {0} pauses again."
+          }
+        }
+      }
+    },
+    "Extend_Title": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} weiterrechnen lassen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep {0} computing"
+          }
+        }
+      }
+    },
+    "Extend_Tomorrow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morgen {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomorrow {0}"
+          }
+        }
+      }
+    },
+    "Extend_Until": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Until"
+          }
+        }
+      }
+    },
+    "Extended": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausnahme bis {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exception until {0}"
+          }
+        }
+      }
+    },
+    "Extended_By": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausnahme bis {0}, eingestellt auf {1}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exception until {0}, set on {1}"
+          }
+        }
+      }
+    },
+    "Extended_Change": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ändern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change"
+          }
+        }
+      }
+    },
+    "Extended_End": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        }
+      }
+    },
+    "Extended_EndNow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausnahme beenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End the exception"
+          }
+        }
+      }
+    },
+    "Extended_Short": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bis {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "until {0}"
+          }
+        }
+      }
+    },
     "Field_AtLeast": {
       "localizations": {
         "de": {
@@ -2625,6 +3281,22 @@
         }
       }
     },
+    "Filter_AllOutcomes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Ergebnisse"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All results"
+          }
+        }
+      }
+    },
     "Filter_AllProjects": {
       "localizations": {
         "de": {
@@ -2641,18 +3313,50 @@
         }
       }
     },
-    "Filter_AllStates": {
+    "Filter_Cancelled": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Zustände"
+            "value": "Abgebrochen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All states"
+            "value": "Cancelled"
+          }
+        }
+      }
+    },
+    "Filter_Failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        }
+      }
+    },
+    "Filter_Succeeded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
           }
         }
       }
@@ -2781,22 +3485,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Like macOS"
-          }
-        }
-      }
-    },
-    "ForProject": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "für {0}"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "for {0}"
           }
         }
       }
@@ -3569,38 +4257,6 @@
         }
       }
     },
-    "JobsLast": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zuletzt fertig: {0}, {1}"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last finished: {0}, {1}"
-          }
-        }
-      }
-    },
-    "JobsNoneYet": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starte einen mit pcn run, dann erscheint er hier."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start one with pcn run and it shows here."
-          }
-        }
-      }
-    },
     "Kpi_Computed": {
       "localizations": {
         "de": {
@@ -3665,54 +4321,6 @@
         }
       }
     },
-    "Kpi_JobsMonth": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jobs diesen Monat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jobs this month"
-          }
-        }
-      }
-    },
-    "Kpi_JobsToday": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jobs heute"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jobs today"
-          }
-        }
-      }
-    },
-    "Kpi_JobsWeek": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jobs diese Woche"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jobs this week"
-          }
-        }
-      }
-    },
     "Kpi_NoJobs": {
       "localizations": {
         "de": {
@@ -3745,22 +4353,6 @@
         }
       }
     },
-    "Kpi_NoneFinished": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "noch keiner fertig"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "none finished yet"
-          }
-        }
-      }
-    },
     "Kpi_Succeeded": {
       "localizations": {
         "de": {
@@ -3773,22 +4365,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Succeeded"
-          }
-        }
-      }
-    },
-    "Kpi_SucceededOf": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} von {1}"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} of {1}"
           }
         }
       }
@@ -3917,22 +4493,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limits for jobs"
-          }
-        }
-      }
-    },
-    "LiveLog": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live-Log"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live log"
           }
         }
       }
@@ -4157,22 +4717,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not load: {0}"
-          }
-        }
-      }
-    },
-    "Log": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Log"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Log"
           }
         }
       }
@@ -4577,34 +5121,18 @@
         }
       }
     },
-    "Nav_Overview": {
+    "Nav_Now": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Übersicht"
+            "value": "Jetzt"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Overview"
-          }
-        }
-      }
-    },
-    "Nav_Projects": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Projekte"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Projects"
+            "value": "Now"
           }
         }
       }
@@ -4614,13 +5142,29 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Statistik"
+            "value": "Auswertung"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Statistics"
+          }
+        }
+      }
+    },
+    "Nav_Waiting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} warten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} waiting"
           }
         }
       }
@@ -4657,22 +5201,6 @@
         }
       }
     },
-    "Next": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "als Nächstes"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "next"
-          }
-        }
-      }
-    },
     "NoDevices": {
       "localizations": {
         "de": {
@@ -4689,54 +5217,6 @@
         }
       }
     },
-    "NothingRunning": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine aktiven Jobs"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No active jobs"
-          }
-        }
-      }
-    },
-    "Notifications": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Benachrichtigungen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notifications"
-          }
-        }
-      }
-    },
-    "Notifications_Detail": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenn ein Job fertig ist oder fehlschlägt."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When a job finishes or fails."
-          }
-        }
-      }
-    },
     "Notifications_Off": {
       "localizations": {
         "de": {
@@ -4749,22 +5229,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turned off in System Settings."
-          }
-        }
-      }
-    },
-    "Notifications_Unavailable": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auf diesem System nicht verfügbar."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not available on this system."
           }
         }
       }
@@ -4861,6 +5325,278 @@
           "stringUnit": {
             "state": "translated",
             "value": "When a job is done"
+          }
+        }
+      }
+    },
+    "Now_DoneToday": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heute {0} fertig."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} done today."
+          }
+        }
+      }
+    },
+    "Now_Failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} Jobs sind fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} jobs failed"
+          }
+        }
+      }
+    },
+    "Now_Fine": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles in Ordnung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All is well"
+          }
+        }
+      }
+    },
+    "Now_JobsWait": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} Jobs warten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} jobs are waiting."
+          }
+        }
+      }
+    },
+    "Now_NothingRuns": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerade rechnet nichts."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is computing."
+          }
+        }
+      }
+    },
+    "Now_OneFailed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Job ist fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 job failed"
+          }
+        }
+      }
+    },
+    "Now_OneJobWaits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Job wartet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 job is waiting."
+          }
+        }
+      }
+    },
+    "Now_OneRuns": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Job rechnet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 job is computing"
+          }
+        }
+      }
+    },
+    "Now_OneStuck": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Job kann nirgends laufen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 job cannot run anywhere"
+          }
+        }
+      }
+    },
+    "Now_OneWaits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 wartet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 is waiting."
+          }
+        }
+      }
+    },
+    "Now_Run": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} Jobs rechnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} jobs are computing"
+          }
+        }
+      }
+    },
+    "Now_Settle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erledigt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settled"
+          }
+        }
+      }
+    },
+    "Now_Settle_Detail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr hier zeigen. Im Verlauf bleibt der Job."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No longer show it here. The job stays in the history."
+          }
+        }
+      }
+    },
+    "Now_SettleAll": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle erledigt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All settled"
+          }
+        }
+      }
+    },
+    "Now_Stuck": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} Jobs können nirgends laufen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} jobs cannot run anywhere"
+          }
+        }
+      }
+    },
+    "Now_ViewLog": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log ansehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View log"
+          }
+        }
+      }
+    },
+    "Now_Wait": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} warten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} are waiting."
           }
         }
       }
@@ -4977,38 +5713,6 @@
         }
       }
     },
-    "OpenAtSignIn": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bei der Anmeldung öffnen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open at login"
-          }
-        }
-      }
-    },
-    "OpenAtSignIn_Detail": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Startet still in der Menüleiste."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starts quietly in the menu bar."
-          }
-        }
-      }
-    },
     "OpenFolder": {
       "localizations": {
         "de": {
@@ -5021,38 +5725,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open folder"
-          }
-        }
-      }
-    },
-    "OpenHistory": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zum Verlauf"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open history"
-          }
-        }
-      }
-    },
-    "OpenLogFolder": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protokollordner öffnen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the log folder"
           }
         }
       }
@@ -5137,6 +5809,22 @@
         }
       }
     },
+    "Pause_EndsExtension": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beendet auch die Ausnahme bis {0}."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also ends the exception until {0}."
+          }
+        }
+      }
+    },
     "PauseAfterJob": {
       "localizations": {
         "de": {
@@ -5158,13 +5846,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hier läuft gerade ein Job. Jetzt pausieren und ihn abbrechen oder erst danach?"
+            "value": "Hier läuft gerade ein Job. Sofort: Er hört hier auf und beginnt auf einem anderen Gerät von vorn. Danach: Er läuft hier zu Ende."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A job is running here. Pause now and stop it, or after it is done?"
+            "value": "A job is running here. Now: it stops here and starts over on another device. After: it finishes here first."
           }
         }
       }
@@ -5297,22 +5985,6 @@
         }
       }
     },
-    "Period_Month": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Monat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Month"
-          }
-        }
-      }
-    },
     "Period_Today": {
       "localizations": {
         "de": {
@@ -5329,18 +6001,98 @@
         }
       }
     },
-    "Period_Week": {
+    "Place_Automatic": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Woche"
+            "value": "Wieder automatisch"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Week"
+            "value": "Automatic again"
+          }
+        }
+      }
+    },
+    "Place_First": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Nächstes starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start next"
+          }
+        }
+      }
+    },
+    "Place_NotFirst": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr vorziehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No longer put first"
+          }
+        }
+      }
+    },
+    "Placed_By": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingestellt von {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set by {0}"
+          }
+        }
+      }
+    },
+    "Placed_ByHand": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "von Hand: {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "by hand: {0}"
+          }
+        }
+      }
+    },
+    "Placed_First": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vorgezogen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "put first"
           }
         }
       }
@@ -5357,22 +6109,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preparing"
-          }
-        }
-      }
-    },
-    "Projects_Fastest": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "am schnellsten"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "fastest"
           }
         }
       }
@@ -5425,54 +6161,6 @@
         }
       }
     },
-    "Projects_Period": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "letzte 30 Tage"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "last 30 days"
-          }
-        }
-      }
-    },
-    "Projects_Success": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} erfolgreich"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} succeeded"
-          }
-        }
-      }
-    },
-    "ProjectsEmpty": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Projekte in den letzten 30 Tagen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No projects in the last 30 days"
-          }
-        }
-      }
-    },
     "Queue": {
       "localizations": {
         "de": {
@@ -5489,18 +6177,82 @@
         }
       }
     },
-    "QueueEmpty": {
+    "Queue_ShowLess": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Warteschlange ist leer"
+            "value": "Weniger anzeigen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The queue is empty"
+            "value": "Show less"
+          }
+        }
+      }
+    },
+    "Queue_ShowMore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} weitere anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show {0} more"
+          }
+        }
+      }
+    },
+    "Queue_WaitsFor": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for {0}"
+          }
+        }
+      }
+    },
+    "Queue_WaitsForUntil": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf {0}, dran in etwa {1}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for {0}, its turn in about {1}"
+          }
+        }
+      }
+    },
+    "QueueEmpty": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wartet kein Job."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No job is waiting."
           }
         }
       }
@@ -5661,22 +6413,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "{0} running"
-          }
-        }
-      }
-    },
-    "Recent": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zuletzt"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recent"
           }
         }
       }
@@ -5873,6 +6609,70 @@
         }
       }
     },
+    "Run_Late": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "spätestens gegen {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "by {0} at the latest"
+          }
+        }
+      }
+    },
+    "Run_Less": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "−{0} durch {1}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "−{0} from {1}"
+          }
+        }
+      }
+    },
+    "Run_More": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+{0} durch {1}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+{0} from {1}"
+          }
+        }
+      }
+    },
+    "Run_Usual": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "üblich {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "usually {0}"
+          }
+        }
+      }
+    },
     "Running": {
       "localizations": {
         "de": {
@@ -5885,38 +6685,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Running"
-          }
-        }
-      }
-    },
-    "RunningNothing": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerade läuft nichts"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing running"
-          }
-        }
-      }
-    },
-    "RunningNow": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerade läuft"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Running now"
           }
         }
       }
@@ -7009,6 +7777,38 @@
         }
       }
     },
+    "Stats_DeviceTime": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechenzeit je Gerät"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compute time by device"
+          }
+        }
+      }
+    },
+    "Stats_Fastest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am schnellsten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fastest"
+          }
+        }
+      }
+    },
     "Stats_From": {
       "localizations": {
         "de": {
@@ -7037,6 +7837,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "{0} jobs"
+          }
+        }
+      }
+    },
+    "Stats_LastRun": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Lauf"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last run"
           }
         }
       }
@@ -7089,6 +7905,38 @@
         }
       }
     },
+    "Stats_ProjectsEmpty": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Projekte in diesem Zeitraum"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No projects in this period"
+          }
+        }
+      }
+    },
+    "Stats_Runs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läufe"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs"
+          }
+        }
+      }
+    },
     "Stats_ShowRuns": {
       "localizations": {
         "de": {
@@ -7105,6 +7953,38 @@
         }
       }
     },
+    "Stats_Success": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erfolg"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Success"
+          }
+        }
+      }
+    },
+    "Stats_Typical": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typische Dauer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typical time"
+          }
+        }
+      }
+    },
     "Stats_Unused": {
       "localizations": {
         "de": {
@@ -7117,6 +7997,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "not used"
+          }
+        }
+      }
+    },
+    "Stuck_Because": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kann nirgends laufen: {0}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot run anywhere: {0}"
+          }
+        }
+      }
+    },
+    "Stuck_NoReason": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kann auf keinem Gerät laufen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot run on any device."
           }
         }
       }
@@ -7441,22 +8353,6 @@
         }
       }
     },
-    "Timeline_Hint": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jeder Balken ein Job"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "one bar per job"
-          }
-        }
-      }
-    },
     "Timeline_Today": {
       "localizations": {
         "de": {
@@ -7533,22 +8429,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "waiting {0}"
-          }
-        }
-      }
-    },
-    "WaitingForDevice": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wartet auf ein Gerät"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Waiting for a device"
           }
         }
       }

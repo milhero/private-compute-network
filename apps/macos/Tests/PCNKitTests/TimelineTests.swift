@@ -15,19 +15,40 @@ struct TimelineTests {
             Make.job("b", .failed, device: "vps", started: -60, finished: -55),
             Make.job("c", .running, device: "pc", started: -6, forecast: 16 * 60),
         ]
-        let t = Timeline.build(jobs: jobs, devices: [Make.device("pc", color: "purple"), Make.device("vps", color: "blue")],
+        let t = Timeline.build(jobs: jobs, devices: [Make.device("pc"), Make.device("vps")],
                                dayStart: day, dayEnd: nextDay, now: Make.now, zone: Make.berlin)
         #expect(t.start == hours(14))
         #expect(t.end == hours(20))
         #expect(t.ticks == (14...20).map { hours(Double($0)) })
         #expect(t.now == Make.now)
         #expect(t.rows.map(\.device) == ["pc", "vps"])
-        #expect(t.rows[0].color == "purple")
         let running = try #require(t.rows[0].bars.first { $0.job.id == "c" })
         #expect(running.start == Make.now.addingTimeInterval(-6 * 60))
         #expect(running.end == Make.now)
         #expect(running.expectedEnd == Make.now.addingTimeInterval(10 * 60))
         #expect(t.rows[1].bars.single?.expectedEnd == nil)
+    }
+
+    /// Jobs at the same time lie above each other; one that ran alone has the full height.
+    @Test func jobsAtTheSameTimeGetLanes() {
+        let jobs = [
+            Make.job("a", .succeeded, device: "pc", started: -120, finished: -60),
+            Make.job("b", .succeeded, device: "pc", started: -110, finished: -100),
+            Make.job("c", .succeeded, device: "pc", started: -90, finished: -50),
+            Make.job("d", .succeeded, device: "pc", started: -30, finished: -20),
+            Make.job("e", .succeeded, device: "vps", started: -110, finished: -20),
+        ]
+        let t = Timeline.build(jobs: jobs, devices: [Make.device("pc"), Make.device("vps")], dayStart: day, dayEnd: nextDay,
+                               now: Make.now, zone: Make.berlin)
+        #expect(t.rows[0].bars.map { "\($0.id) \($0.lane)/\($0.lanes)" } == ["a 0/2", "b 1/2", "c 1/2", "d 0/1"])
+        #expect(t.rows[1].bars.single?.lanes == 1)
+    }
+
+    @Test func aFourthJobSharesTheLastLane() {
+        let jobs = (0..<5).map { Make.job("j\($0)", .succeeded, device: "pc", started: Double(-60 + $0), finished: -10) }
+        let t = Timeline.build(jobs: jobs, devices: [], dayStart: day, dayEnd: nextDay, now: Make.now, zone: Make.berlin)
+        #expect(t.rows.single?.bars.map(\.lane) == [0, 1, 2, 2, 2])
+        #expect(t.rows.single?.bars.allSatisfy { $0.lanes == Timeline.mostLanes } == true)
     }
 
     @Test func aQuietDayShowsTheLastSixHours() {
@@ -67,8 +88,8 @@ struct TimelineTests {
     func theNightsTheClocksChangeShowEveryHourOnce(zoneID: String, at: String) {
         let zone = TimeZone(identifier: zoneID)!
         let now = Make.at(at)
-        let range = PeriodRange.for(.today, now: now, zone: zone)
-        let t = Timeline.build(jobs: [], devices: [Make.device("pc")], dayStart: range.from, dayEnd: range.to, now: now, zone: zone)
+        let range = Zones.day(now, zone: zone)
+        let t = Timeline.build(jobs: [], devices: [Make.device("pc")], dayStart: range.start, dayEnd: range.end, now: now, zone: zone)
         #expect((3...8).contains(t.ticks.count))
         #expect(t.ticks.allSatisfy { $0 >= t.start && $0 <= t.end })
         #expect(zip(t.ticks, t.ticks.dropFirst()).allSatisfy { $1.timeIntervalSince($0) == 3600 })

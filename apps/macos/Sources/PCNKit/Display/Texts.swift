@@ -52,7 +52,7 @@ public struct Texts: Sendable {
     }
 
     /// Fills `{name}` placeholders; a placeholder without a value stays as it is.
-    private func named(_ text: String, _ args: [String: String]) -> String {
+    func named(_ text: String, _ args: [String: String]) -> String {
         text.replacing(#/\{([a-z_]+)\}/#) { match in args[String(match.output.1)] ?? String(match.output.0) }
     }
 
@@ -109,6 +109,15 @@ public struct Texts: Sendable {
         case .idle:
             return self[.subtitleReady]
         }
+    }
+
+    /// The two lines for the state the app is in.
+    public func headerTitle(_ state: NetworkState) -> String {
+        headerTitle(connection: state.connection, state: state.menuBarState)
+    }
+
+    public func headerSubtitle(_ state: NetworkState) -> String {
+        headerSubtitle(connection: state.connection, state: state.menuBarState, thisMac: state.thisMac, lastHubUpdate: state.lastHubUpdate)
     }
 
     // MARK: Devices
@@ -173,9 +182,8 @@ public struct Texts: Sendable {
 
     /// "about 4 min left" within the forecast, "longer than expected" past it, else the time limit.
     public func runningJobDetail(_ job: Job, now: Date) -> String? {
-        if let remaining = job.remaining(at: now) {
-            return remaining > 0 ? format(.aboutLeft, length(remaining)) : self[.longerThanExpected]
-        }
+        if let remaining = job.remaining(at: now) { return format(.aboutLeft, length(remaining)) }
+        if job.pastForecast(at: now) { return self[.longerThanExpected] }
         if let timeout = job.spec.timeout { return format(.limit, length(timeout)) }
         return nil
     }
@@ -286,9 +294,6 @@ public struct Texts: Sendable {
 
     private static func modeKey(_ mode: WhileActive) -> String { mode.rawValue.prefix(1).uppercased() + mode.rawValue.dropFirst() }
 
-    /// The name of an accent or device colour; the token name if none is known.
-    public func colorName(_ color: String) -> String { strings.lookup("Color_" + color) ?? color }
-
     /// "mac · agent 0.2.0 · cache 3.2 GB of 20 GB".
     public func agentInfo(_ me: LocalStatus) -> String {
         var parts = [me.device]
@@ -316,6 +321,7 @@ public struct Texts: Sendable {
         case .unavailable: return self[.loadUnavailable]
         case .invalidResponse: return self[.loadInvalid]
         case .refused: return self[.loadRefused]
+        case .notPossible(let reason, let message): return self.reason(reason, fallback: message)
         case .server(let status, let code): return format(.loadServer, status > 0 ? String(status) : code ?? "?")
         }
     }
@@ -348,14 +354,7 @@ public struct Texts: Sendable {
         return capitalized(text)
     }
 
-    // MARK: Periods and charts
-
-    /// "+3 vs. yesterday", "−2 vs. last week", "±0 vs. last month".
-    public func delta(_ delta: Int, period: Period) -> String {
-        let number = String(abs(delta))
-        let signed = delta > 0 ? "+" + number : delta < 0 ? "\u{2212}" + number : "\u{00B1}" + number
-        return format(period == .today ? .deltaToday : period == .week ? .deltaWeek : .deltaMonth, signed)
-    }
+    // MARK: Charts
 
     /// The label under a chart bar: the hour ("14"), the weekday ("Mo") or, for a month, the day ("7").
     public func barLabel(_ start: Date, bucket: StatsBucket, month: Bool = false) -> String {
@@ -430,7 +429,7 @@ public struct Texts: Sendable {
             (self[.deviceMemory], bytes(limits.memory)),
             (self[.deviceGraphics], self[limits.gpu ? .deviceYes : .deviceNo]),
             (self[.deviceLimitJobs], jobCount(limits.maxJobs)),
-            (self[.navProjects], device.projects.isEmpty ? self[.deviceAllProjects] : device.projects.joined(separator: ", ")),
+            (self[.deviceProjects], device.projects.isEmpty ? self[.deviceAllProjects] : device.projects.joined(separator: ", ")),
         ]
     }
 
@@ -469,7 +468,7 @@ public struct Texts: Sendable {
         }
     }
 
-    private func number(_ value: Double) -> String {
+    func number(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
     }
 
@@ -502,9 +501,7 @@ public struct Texts: Sendable {
         }
     }
 
-    public func jobCount(_ count: Int) -> String {
-        count == 1 ? self[.statsOneJob] : format(.statsJobCount, count.formatted(.number.locale(locale)))
-    }
+    public func jobCount(_ count: Int) -> String { counted(count, one: .statsOneJob, many: .statsJobCount) }
 
     /// "Compute time today", "… in the last 7 days" or "… since 17.12.2026".
     public func statisticsTitle(_ model: StatisticsModel) -> String {
@@ -552,7 +549,7 @@ public struct Texts: Sendable {
         var details = [job.spec.project]
         if job.device != nil || job.reused != nil { details.append(place(job)) }
         if let elapsed = job.elapsed(at: now) { details.append(Self.clock(elapsed)) }
-        if job.state == .failed, let code = job.exitCode { details.append(format(.exitCode, String(code))) }
+        if job.state == .failed, let code = job.exitCode { details.append(exitText(code)) }
         return (format(key, Self.jobTitle(job)), details.filter { !$0.isEmpty }.joined(separator: Self.separator))
     }
 
@@ -581,7 +578,7 @@ public struct Texts: Sendable {
         switch reason.code {
         case "other":
             text = self.reason(args["text"] ?? fallback)
-        case "process", "gpu_busy", "cpu_busy", "runtime_down", "no_history":
+        case "process", "gpu_busy", "cpu_busy", "runtime_down", "no_history", "held", "waking", "no_toolbox":
             text = named(self.text("Code_" + reason.code), args)
         case "disk_low":
             text = named(self[.codeDiskLow], ["free": humanBytes(args["free"]), "need": humanBytes(args["need"])])
@@ -591,6 +588,9 @@ public struct Texts: Sendable {
             text = strings.lookup("Code_" + reason.code)
         }
         guard var text else { return self.reason(fallback ?? reason.code) }
+        if ["runs_here", "runs_elsewhere"].contains(reason.code), args["passed"] == "0" {
+            text = named(self[.codeNonePassed], ["text": text])
+        }
         if ["runs_here", "runs_elsewhere", "no_history"].contains(reason.code), let busy = args["busy_percent"] {
             text = named(self[.codeBusyPercent], ["text": text, "percent": busy])
         }
@@ -606,6 +606,14 @@ public struct Texts: Sendable {
     }
 
     // MARK: Numbers, durations and times
+
+    /// A number of things in the user's format: "1,204".
+    public func count(_ count: Int) -> String { count.formatted(.number.locale(locale)) }
+
+    /// A sentence about one or many: the second takes the number.
+    func counted(_ count: Int, one: TextKey, many: TextKey) -> String {
+        count == 1 ? self[one] : format(many, self.count(count))
+    }
 
     /// A running clock: "4:12" or "1:04:12".
     public static func clock(_ seconds: TimeInterval) -> String {
@@ -694,15 +702,7 @@ public struct Texts: Sendable {
 
     /// "21 to 40 of 147"; "of more than 1,000" while the hub has rows that were not asked for yet.
     public func pageRange(_ page: Int, size: Int, rows: Int, more: Bool) -> String {
-        func whole(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
-        return format(more ? .pageRangeMore : .pageRange, whole((page - 1) * size + 1), whole(min(page * size, rows)), whole(rows))
-    }
-
-    /// Under "No active jobs": the job that finished last, or how to start the first one.
-    public func jobsNone(_ jobs: [Job], now: Date) -> String {
-        let done = jobs.filter { $0.state.isTerminal && $0.finished != nil }
-        guard let last = done.max(by: { $0.finished! < $1.finished! }), let finished = last.finished else { return self[.jobsNoneYet] }
-        return format(.jobsLast, Self.jobName(last), ago(finished, now: now))
+        format(more ? .pageRangeMore : .pageRange, count((page - 1) * size + 1), count(min(page * size, rows)), count(rows))
     }
 
     /// A line without the detail in brackets at its end, for a place too narrow for both.
@@ -733,7 +733,7 @@ public struct Texts: Sendable {
     /// A key that is built from parts, e.g. "State_Running"; its name when the catalog lacks it.
     private func text(_ key: String) -> String { strings.lookup(key) ?? key }
 
-    private func capitalized(_ text: String) -> String {
+    func capitalized(_ text: String) -> String {
         text.isEmpty ? text : text.prefix(1).uppercased(with: locale) + text.dropFirst()
     }
 }

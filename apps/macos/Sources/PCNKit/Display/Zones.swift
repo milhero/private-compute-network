@@ -1,50 +1,5 @@
 import Foundation
 
-/// The span the overview and its chart cover.
-public enum Period: String, Sendable, CaseIterable, Codable {
-    case today
-    case week
-    case month
-}
-
-/// A period in the user's time zone, the matching bucket for the chart, and the stretch of the
-/// period before to compare with: from its start up to the same point in time, so the morning is
-/// not measured against a whole day.
-public struct PeriodRange: Sendable, Hashable {
-    public var from: Date
-    public var to: Date
-    public var previousFrom: Date
-    public var previousTo: Date
-    public var bucket: StatsBucket
-
-    public static func `for`(_ period: Period, now: Date, zone: TimeZone) -> PeriodRange {
-        // Wall-clock times are worked out as if they were UTC, then turned into instants of the zone.
-        let wall = Zones.wall(now, zone: zone)
-        let today = Zones.utc.startOfDay(for: wall)
-        let start: Date, end: Date, previous: Date
-        switch period {
-        case .today:
-            (start, end, previous) = (today, today.adding(days: 1), today.adding(days: -1))
-        case .week:
-            // Weeks start on Monday, as in ISO 8601 and in Germany.
-            let weekday = Zones.utc.component(.weekday, from: today)
-            let monday = today.adding(days: -((weekday + 5) % 7))
-            (start, end, previous) = (monday, monday.adding(days: 7), monday.adding(days: -7))
-        case .month:
-            let first = Zones.utc.date(from: Zones.utc.dateComponents([.year, .month], from: today))!
-            (start, end, previous) = (first, first.adding(months: 1), first.adding(months: -1))
-        }
-        let from = Zones.instant(wall: start, zone: zone)
-        // Up to the same time by the clock: the day after the clocks went back, noon is compared
-        // with noon, not with 12 hours into a day that had 25.
-        let elapsed = wall.timeIntervalSince(start)
-        let previousTo = min(Zones.instant(wall: previous.addingTimeInterval(elapsed), zone: zone), from)
-        return PeriodRange(from: from, to: Zones.instant(wall: end, zone: zone),
-                           previousFrom: Zones.instant(wall: previous, zone: zone), previousTo: previousTo,
-                           bucket: period == .today ? .hour : .day)
-    }
-}
-
 /// Time zone sums that hold on the nights the clocks change.
 public enum Zones {
     /// Gregorian in UTC: calendar sums on wall-clock times, with no clock changes in the way.
@@ -83,6 +38,13 @@ public enum Zones {
     public static func instant(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, zone: TimeZone) -> Date {
         let wall = utc.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
         return instant(wall: wall, zone: zone)
+    }
+
+    /// The day an instant falls on: from local midnight to the next one, which is 23 or 25 hours
+    /// later when the clocks change.
+    public static func day(_ now: Date, zone: TimeZone) -> (start: Date, end: Date) {
+        let today = utc.startOfDay(for: wall(now, zone: zone))
+        return (instant(wall: today, zone: zone), instant(wall: today.adding(days: 1), zone: zone))
     }
 
     /// The local full hour at or before an instant. Worked out on the instant itself, so in the

@@ -5,13 +5,10 @@ import SwiftUI
 struct HeaderView: View {
     @Environment(NetworkModel.self) private var model
     @Environment(\.texts) private var texts
-    @Environment(\.accent) private var accent
     let isMock: Bool
 
     var body: some View {
         let state = model.menuBarState
-        // Not being set up yet is not a fault, so it stays neutral rather than red.
-        let color = neutral ? Palette.secondaryText : Palette.color(for: state, accent: accent)
         HStack(spacing: 11) {
             Image(systemName: state.symbolName)
                 .font(.system(size: 15, weight: .semibold))
@@ -21,9 +18,9 @@ struct HeaderView: View {
                 .contentTransition(.symbolEffect(.replace))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(texts.headerTitle(model.state))
                     .font(.system(size: 13, weight: .semibold))
-                Text(subtitle)
+                Text(texts.headerSubtitle(model.state))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -44,19 +41,13 @@ struct HeaderView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var neutral: Bool {
-        switch model.connection {
-        case .notConfigured, .starting: true
-        default: false
+    private var color: Color {
+        switch (model.connection, model.menuBarState) {
+        // Not being set up yet is not a fault, so it stays neutral rather than red.
+        case (.notConfigured, _), (.starting, _): Palette.secondaryText
+        case (_, .computing): Palette.accent
+        case (_, .hubUnreachable), (_, .agentNotRunning): Palette.failure
+        case (_, .idle), (_, .paused), (_, .blocked): Palette.secondaryText
         }
-    }
-
-    private var title: String {
-        texts.headerTitle(connection: model.connection, state: model.menuBarState)
-    }
-
-    private var subtitle: String {
-        texts.headerSubtitle(connection: model.connection, state: model.menuBarState,
-                             thisMac: model.thisMac, lastHubUpdate: model.lastHubUpdate)
     }
 }

@@ -1,7 +1,7 @@
 # Private Compute Network for macOS
 
-A Mac app for your compute network: a window with an overview, the jobs, their
-history and your projects; a settings window; and a compact view in the menu bar.
+A Mac app for your compute network: a window that says what is going on now, what ran
+and what the devices are good for; a settings window; and a compact view in the menu bar.
 
 ![The window with demo data](docs/screenshot.png)
 
@@ -10,30 +10,34 @@ history and your projects; a settings window; and a compact view in the menu bar
 - **Window** (from "Open window" in the menu bar, or by opening the app again in
   Finder, Spotlight or the Dock):
   - **Sidebar**: the pages, every device with its state, the load of its busiest
-    part (CPU or GPU) and its curve; a click opens the device, a right click pauses,
-    resumes or wakes it, and the connection to the hub.
-  - **Overview**: running and next jobs, the week's figures with time saved, a
-    chart of computing time, a timeline of the last hours and the latest results.
-  - **Jobs**: what runs, what waits and why, with estimates per device. Each job
-    opens its live log beside the list and can be cancelled. "Details", closed at
-    first, shows what a running job uses and how long it would take on each
-    device; for a finished job it is above the log.
-  - **History**: finished jobs with filters for time, project, device and outcome,
-    in numbered pages, each with its log, which a button copies.
-  - **Projects**: per project the runs, the share that passed, run times per
-    device and the time saved.
-  - **Statistics**: how much the devices were used today, in the last 3, 7 or 30
-    days or ever: jobs, compute time, the share that passed and the time saved,
-    over time, per device (unused ones too) and per project. A click on a device
-    or project shows its runs in the history.
+    part (CPU or GPU) and what it does; a click opens the device, a right click pauses,
+    resumes or wakes it or lets it compute until a time. At the foot the settings and
+    the connection to the hub.
+  - **Now**: in one sentence whether all is well; failed jobs until they are settled;
+    every device with the jobs it runs and when they will be done, with "(+4 min)" when
+    that is later than usual and the reason in the help tag; what waits and for which
+    device; and the day so far on a timeline. A click on a job opens its live log beside
+    the page, its menu cancels it.
+  - **Assign** on a waiting job: leave it to the hub, or pick a device, each with when
+    the job would be done there or why it cannot run; put the job before all others, or
+    start it at once although the device is paused or full. The button says what will happen.
+  - **History**: the timeline of any day, and every job with filters for time, project,
+    device and outcome, in numbered pages, each with its log, which a button copies.
+    "Details", closed at first, shows what a running job uses, what earlier runs needed
+    and how long it takes on each device.
+  - **Statistics**: how much was computed today, in the last 3, 7 or 30 days or ever:
+    jobs, compute time, the share that passed and the time saved, over time and per
+    device (unused ones too). Below that every project with its runs; opened, it shows
+    how long they take on each device and the last ones. A click on a device shows its
+    runs in the history.
   - **Device**: one device: its load, memory and temperatures now and over the last
-    hour, day or week, what the hub found to slow jobs on it, what jobs may use, and
-    its last jobs; with buttons to pause, resume or wake it.
-  - ⌘1 to ⌘5 open the pages, ⌘R loads the open one again.
+    hour, day or week, what jobs may use, what the hub found to slow jobs on it, and
+    its last jobs; with buttons to pause, resume or wake it, and *Keep computing until…*:
+    until that time nothing pauses it by itself.
+  - ⌘1 to ⌘3 open the pages, ⌘R loads the open one again.
 - **Settings window** (⌘, or "Settings…" in the menu bar), with the usual tabs:
   - **General**: language, formats, open at login, menu bar icon, Dock icon.
-  - **Appearance**: light, dark or as macOS; accent color; text size; device
-    colors, which apply on every device.
+  - **Appearance**: light, dark or as macOS; text size.
   - **This Mac**: compute for the network (pause now or after the job), what runs
     while you use the Mac, CPU, memory and GPU limits, the cache limit and Clear.
     These go to the agent when a control is let go; when the agent refuses a
@@ -46,7 +50,8 @@ history and your projects; a settings window; and a compact view in the menu bar
   - **About**: versions, the agent's log, the documentation.
 - **Menu bar**: a monochrome icon with this Mac's state (idle, computing, paused,
   not taking jobs, hub unreachable, agent not running) and a compact view: the
-  devices with their busiest part (CPU or GPU), running and waiting jobs, pause and wake, Open window, Settings, Quit.
+  devices with their busiest part (CPU or GPU), running and waiting jobs, pause, keep computing
+  until a time, wake, Open window, Settings, Quit.
 - **Menu bar icon or Dock icon**: both are settings, and at least one stays on.
   Turning off the last one turns the other on. Without a menu bar icon the
   window opens at launch.
@@ -124,8 +129,9 @@ The tests cover:
 - how the menu bar state is derived, and notification decisions;
 - the app settings, the icon rule and the text lookup in both languages, with a
   check that every key has English and German;
-- everything the window shows: sidebar, overview figures, timeline, lists,
-  estimates and waiting reasons, history paging, projects;
+- everything the window shows: the situation in one sentence, sidebar, timeline, lists,
+  estimates, forecasts and waiting reasons, assigning a job, exceptions, history paging, statistics
+  and projects;
 - this Mac's settings: loading, a refused change, clearing the cache;
 - the presence report;
 - the app model against a fake backend, and the mock network.
@@ -164,11 +170,11 @@ open "build.noindex/Private Compute Network.app" --args --mock-scenario=hub-down
 ```
 
 Two more arguments help to look at one place without clicking, with the mock
-only: `--page=overview`, `jobs`, `history`, `projects`, `statistics` or `device` opens the window on that
-page (`--page=jobs+log` or `history+log` with a log beside it), and
+only: `--page=now`, `history`, `statistics` or `device` opens the window on that
+page (`--page=now+log` or `history+log` with a log beside it), and
 `--settings=general`, `appearance`, `thisMac`, `notifications`, `network` or
 `about` opens the settings window on that tab. Settings can be given as
-arguments too, for example `-theme light -accent green -fontSize large`.
+arguments too, for example `-theme light -fontSize large`.
 
 The `--preview-window` argument is a development aid. It shows the same content
 in a floating panel that stays open, so the design can be checked or captured
@@ -190,11 +196,13 @@ the local `pcn-agent` on this Mac, as described in "Local API (desktop apps)" in
    - `GET /v1/local/status`, `GET /v1/devices`, `GET /v1/jobs` (with time
      filters and paging for the history)
    - `GET /v1/events` (server-sent events) and `GET /v1/jobs/{id}/logs`
-   - `GET /v1/stats` and `GET /v1/load` for the charts and the sidebar curves
-   - `POST /v1/devices/{name}/pause`, `POST /v1/devices/{name}/wake`,
-     `POST /v1/jobs/{id}/cancel`
-   - `GET` and `PUT /v1/local/settings`, `POST /v1/local/cache/clear`
-   - `PUT /v1/devices/{name}/appearance` (color and automatic waking)
+   - `GET /v1/stats` and `GET /v1/devices/{name}/measurements` for the charts
+   - `POST /v1/devices/{name}/pause`, `PUT` and `DELETE /v1/devices/{name}/extension`,
+     `POST` and `PUT /v1/devices/{name}/wake` (wake it, and whether the hub does by itself)
+   - `PUT /v1/jobs/{id}/placement`, `POST /v1/jobs/{id}/cancel`
+   - `GET` and `PUT /v1/local/settings`, `POST /v1/local/cache/clear`,
+     `POST /v1/local/runtime/start`
+   - `/v1/invitations` and `DELETE /v1/devices/{name}` to add and remove devices
    - `POST /v1/local/presence`
 
 How it reacts when something is missing:
@@ -216,14 +224,14 @@ How it reacts when something is missing:
 | `Sources/PCNKit/Models` | API types and tolerant decoding (Go durations, byte sizes, RFC 3339 times) |
 | `Sources/PCNKit/LocalAPI` | config file, HTTP client, event stream parser, errors |
 | `Sources/PCNKit/State` | the app model (`NetworkModel`), this Mac's settings (`DeviceSettings`), menu bar state, reconnect delays, notification decisions |
-| `Sources/PCNKit/Display` | everything the window shows, computed and tested: texts, formats, sidebar, overview, timeline, lists, pages and their data |
+| `Sources/PCNKit/Display` | everything the window shows, computed and tested: texts, formats, the situation, sidebar, assigning, exceptions, timeline, lists, pages and their data |
 | `Sources/PCNKit/Settings` | the app's own settings and the icon rule |
 | `Sources/PCNKit/Mock` | the simulated network for `--mock` |
 | `Sources/PCNMenuBar` | the SwiftUI app: menu bar scene, settings, notifications, login item, presence |
 | `Sources/PCNMenuBar/Window` | the window: sidebar, pages, charts, log pane |
 | `Sources/PCNMenuBar/Settings` | the settings window and its rows |
 | `Sources/PCNMenuBar/Views` | the menu bar view and shared components |
-| `Resources` | String Catalog, app icon and the script that draws the icon |
+| `Resources` | String Catalog, app icon and menu bar images |
 | `Tests/PCNKitTests` | unit tests |
 
 ## Translations
@@ -249,10 +257,20 @@ reasons a device reports in plain English ("gaming", "on battery") are translate
 
 ## Icon
 
-`Resources/AppIcon.icns` and the menu bar images in `Resources/MenuBar` are rendered from the
-logo templates in [apps/design](../design/README.md), together with the Windows icons. From the
-repository root:
+The logo is a ring with an opening: the network, the hub in its middle, and a computer that
+joins it. `Resources/AppIcon.icns` and the menu bar images in `Resources/MenuBar` are drawn with
+every other icon of the project, see [apps/design](../design/README.md). From the repository root:
 
 ```sh
-swift apps/design/make-icons.swift
+go run ./apps/design/cmd/icons
 ```
+
+In the menu bar the ring tells the state: hollow while idle, filled while computing, two bars while
+paused or not taking jobs, an exclamation mark when the hub or the agent cannot be reached.
+
+## Colors
+
+Every color comes from [apps/design/tokens.json](../design/tokens.json) through the generated
+`Sources/PCNKit/Tokens.swift`, and there is none to choose: the accent marks what computes and the
+main button, red what failed, amber an exception or a decision by hand, gray the rest. A state
+always has a mark of its own shape as well (`StateMark`). Devices and projects have no colors.

@@ -42,7 +42,7 @@ struct FooterView: View {
                 if let shortcut {
                     Text(verbatim: shortcut)
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
         }

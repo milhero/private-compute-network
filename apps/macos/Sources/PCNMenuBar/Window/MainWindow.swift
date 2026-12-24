@@ -1,70 +1,10 @@
 import PCNKit
 import SwiftUI
 
-/// What the window shows: the open page, a job's log beside it, and a question or a problem
-/// in front of it.
-@MainActor
-@Observable
-final class WindowState {
-    private(set) var page: PageKind = .overview
-    /// The device whose page is open.
-    private(set) var device = ""
-    /// How far back the curves of a device go; the same for all of them.
-    var deviceSpan = DeviceSpan.day
-    /// The job whose log shows on the right; leaving the page closes it.
-    var log: Job?
-    /// The job whose cancelling waits for a yes.
-    var cancelling: Job?
-    /// The history's filters; they stay while other pages are open.
-    var historyFilter = HistoryFilter.standard
-    /// Something that went wrong, said in a dialog.
-    var problem: String?
-
-    func go(_ page: PageKind) {
-        guard page != self.page else { return }
-        self.page = page
-        log = nil
-    }
-
-    /// Opens a job's log from anywhere: a running or waiting job beside the jobs, a finished
-    /// one beside the history.
-    func showLog(_ job: Job) {
-        go(job.state.isActive || job.state == .queued ? .jobs : .history)
-        log = job
-    }
-
-    /// Opens the history on the runs a filter names, such as those of one device.
-    func showHistory(_ filter: HistoryFilter) {
-        historyFilter = filter
-        go(.history)
-    }
-
-    func showDevice(_ name: String) {
-        device = name
-        go(.device)
-    }
-
-    /// Pauses or resumes a device; a refusal is said in a dialog.
-    func pause(_ device: String, _ mode: PauseMode, _ model: NetworkModel, _ texts: Texts) {
-        Task {
-            do {
-                try await model.pause(device: device, mode: mode)
-            } catch {
-                problem = texts.loadProblem(error)
-            }
-        }
-    }
-
-    /// Opens a job's log beside the page that shows it.
-    func openLog(_ job: Job) {
-        log = job
-    }
-}
-
 /// The app's window: the sidebar with the pages and devices, the open page, and the log of a
 /// job on the right while it is open.
 struct MainWindow: View {
-    @State private var window = WindowState()
+    @Environment(WindowState.self) private var window
     @Environment(NetworkModel.self) private var model
     @Environment(PageData.self) private var data
     @Environment(SettingsStore.self) private var store
@@ -94,7 +34,6 @@ struct MainWindow: View {
             await openStartPage()
             if AppLaunch.settingsTab != nil { openSettings() }
         }
-        .environment(window)
         .environment(\.fontScale, store.settings.fontSize.scale)
         .alert(window.problem ?? "", isPresented: problemShown) {
             Button(texts[.logClose]) {}
@@ -111,10 +50,8 @@ struct MainWindow: View {
 
     @ViewBuilder private var page: some View {
         switch window.page {
-        case .overview: OverviewScreen()
-        case .jobs: JobsScreen()
+        case .now: NowScreen()
         case .history: HistoryScreen()
-        case .projects: ProjectsScreen()
         case .statistics: StatisticsScreen()
         case .device: DeviceScreen(name: window.device).id(window.device)
         }
@@ -137,14 +74,14 @@ struct MainWindow: View {
         if start.page == .device {
             // The first device the network tells of.
             for _ in 0..<100 where model.devices.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
-            if let first = Sidebar.build(devices: model.devices, jobs: [], thisDevice: nil, load: .empty, now: .now).devices.first {
+            if let first = Sidebar.build(model.state).devices.first {
                 window.showDevice(first.device.name)
             }
             return
         }
         window.go(start.page)
         guard start.log else { return }
-        let wanted: (Job) -> Bool = start.page == .jobs ? { $0.state.isActive } : { $0.state.isTerminal }
+        let wanted: (Job) -> Bool = start.page == .now ? { $0.state.isActive } : { $0.state.isTerminal }
         for _ in 0..<100 {
             if let job = model.jobs.first(where: wanted) {
                 window.openLog(job)
