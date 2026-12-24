@@ -14,18 +14,13 @@ main() {
 	[ -z "${PCN_VERSION:-}" ] || url="$repo/download/v${PCN_VERSION#v}"
 	dir="${PCN_DIR:-/usr/local/bin}"
 
-	case "$(uname -s)" in
-		Linux) os=linux ;;
-		Darwin) os=macos ;;
+	case "$(uname -s) $(uname -m)" in
+		Darwin*) os=macos build=macos ;;
+		"Linux x86_64" | "Linux amd64") os=linux build=linux_amd64 ;;
+		"Linux aarch64" | "Linux arm64") os=linux build=linux_arm64 ;;
+		Linux*) stop "there is no pcn for $(uname -m)" ;;
 		*) stop "there is no pcn for $(uname -s) here; for Windows see $repo" ;;
 	esac
-	case "$(uname -m)" in
-		x86_64 | amd64) arch=amd64 ;;
-		arm64 | aarch64) arch=arm64 ;;
-		*) stop "there is no pcn for $(uname -m)" ;;
-	esac
-	# A program that runs under Rosetta sees an Intel Mac.
-	[ "$os" != macos ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ] || arch=arm64
 	for p in /usr/bin/pcn /opt/homebrew/bin/pcn; do
 		[ ! -e "$p" ] || stop "a package manager installed $p, so update it there"
 	done
@@ -33,7 +28,7 @@ main() {
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "$tmp"' EXIT
 	curl -fsSL --proto-redir =https "$url/checksums.txt" -o "$tmp/checksums.txt" || stop "no release at $url"
-	line="$(grep "  pcn_[^ /]*_${os}_$arch\.tar\.gz\$" "$tmp/checksums.txt")" || stop "this release has nothing for $os $arch"
+	line="$(grep "  pcn_[^ /]*_$build\.tar\.gz\$" "$tmp/checksums.txt")" || stop "this release has nothing for $build"
 	file="${line#*  }"
 	echo "Downloading $file"
 	curl -fsSL --proto-redir =https "$url/$file" -o "$tmp/$file"

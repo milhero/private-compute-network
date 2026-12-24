@@ -31,54 +31,35 @@ builds:
     id: pcn-agent
     binary: pcn-agent
     main: ./agent
-  - &windows
-    <<: *program
-    id: pcn-windows
-    goos: [windows]
-  - <<: *windows
-    id: pcn-hub-windows
-    binary: pcn-hub
-    main: ./hub
-  - <<: *windows
-    id: pcn-agent-windows
-    binary: pcn-agent
-    main: ./agent
 
+# One download for every Mac.
+universal_binaries:
+  - id: pcn
+    name_template: pcn
+    replace: true
+  - id: pcn-hub
+    name_template: pcn-hub
+    replace: true
+  - id: pcn-agent
+    name_template: pcn-agent
+    replace: true
+
+# Windows gets the programs with its installer.
 archives:
-  - &archive
-    id: unix
-    ids: [pcn, pcn-hub, pcn-agent]
-    name_template: 'pcn_{{ .Version }}_{{ if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_{{ .Arch }}'
+  - ids: [pcn, pcn-hub, pcn-agent]
+    name_template: 'pcn_{{ .Version }}_{{ if eq .Os "darwin" }}macos{{ else }}{{ .Os }}_{{ .Arch }}{{ end }}'
     formats: [tar.gz]
     wrap_in_directory: true
     files:
-      - &license
-        src: LICENSE
-      - &notice
-        src: NOTICE
-      - &others
-        src: dist/extra/THIRD_PARTY_LICENSES
-        strip_parent: true
-  - <<: *archive
-    id: windows
-    ids: [pcn-windows, pcn-hub-windows, pcn-agent-windows]
-    formats: [zip]
-    files:
-      - *license
-      - *notice
-      - *others
-      # On Windows the agent runs inside of WSL, with the programs for Linux.
-      - src: "dist/release/pcn_linux_{{ .Arch }}_*/pcn"
-        dst: linux
-        strip_parent: true
-      - src: "dist/release/pcn-agent_linux_{{ .Arch }}_*/pcn-agent"
-        dst: linux
+      - src: LICENSE
+      - src: NOTICE
+      - src: dist/extra/THIRD_PARTY_LICENSES
         strip_parent: true
 
 nfpms:
   - package_name: pcn
     file_name_template: "pcn_{{ .Version }}_linux_{{ .Arch }}"
-    formats: [deb, rpm]
+    formats: [deb]
     vendor: Milan Ronnenberg
     maintainer: Milan Ronnenberg <194710123+milhero@users.noreply.github.com>
     homepage: https://github.com/milhero/private-compute-network
@@ -90,6 +71,7 @@ nfpms:
     section: devel
     umask: 0o022
     recommends: [nftables]
+    suggests: [docker.io]
     scripts:
       postinstall: deploy/release/postinstall.sh
       preremove: deploy/release/preremove.sh
@@ -106,13 +88,6 @@ nfpms:
         dst: /usr/share/fish/vendor_completions.d/pcn.fish
       - src: dist/extra/pcn.zsh
         dst: /usr/share/zsh/vendor-completions/_pcn
-        packager: deb
-      - src: dist/extra/pcn.zsh
-        dst: /usr/share/zsh/site-functions/_pcn
-        packager: rpm
-    overrides:
-      deb:
-        suggests: [docker.io]
 
 # The installers of the apps come from other machines; a snapshot goes without them.
 checksum:
@@ -145,3 +120,11 @@ release:
   extra_files: *apps
   draft: true
   prerelease: auto
+  # GitHub lists the files in alphabetical order only, so what to take comes first.
+  header: |
+    | | |
+    |---|---|
+    | **Mac** | [Private-Compute-Network.dmg](https://github.com/milhero/private-compute-network/releases/download/{{ .Tag }}/Private-Compute-Network.dmg) for Apple silicon, macOS 26 or later |
+    | **Windows** | [Private-Compute-Network-Setup.exe](https://github.com/milhero/private-compute-network/releases/download/{{ .Tag }}/Private-Compute-Network-Setup.exe) for Windows 10 and 11, [for ARM](https://github.com/milhero/private-compute-network/releases/download/{{ .Tag }}/Private-Compute-Network-Setup-arm64.exe) |
+    | **Debian, Ubuntu** | [pcn_{{ .Version }}_linux_amd64.deb](https://github.com/milhero/private-compute-network/releases/download/{{ .Tag }}/pcn_{{ .Version }}_linux_amd64.deb), [for ARM](https://github.com/milhero/private-compute-network/releases/download/{{ .Tag }}/pcn_{{ .Version }}_linux_arm64.deb) |
+    | **Other Linux, Mac without the app** | `curl -fsSL https://raw.githubusercontent.com/milhero/private-compute-network/main/install.sh \| {{ if .Prerelease }}PCN_VERSION={{ .Version }} {{ end }}sh` |

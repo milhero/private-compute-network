@@ -9,8 +9,6 @@ where a job runs and issues the certificates).
 | Windows with the app | run [Private-Compute-Network-Setup.exe](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network-Setup.exe) ([for ARM](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network-Setup-arm64.exe)) and click *Set up…* |
 | Mac, Linux | `curl -fsSL https://raw.githubusercontent.com/milhero/private-compute-network/main/install.sh \| sh` |
 | Debian, Ubuntu | `sudo apt install ./pcn_VERSION_linux_amd64.deb` with the file from the [latest release](https://github.com/milhero/private-compute-network/releases/latest) |
-| Fedora | `sudo dnf install ./pcn_VERSION_linux_amd64.rpm` |
-| Windows | unpack `pcn_VERSION_windows_amd64.zip` into a folder on your `PATH` |
 
 The first two bring the programs along and make them commands. *Set up…* opens a terminal with `pcn setup`,
 the next step below. A server or a computer that only sends jobs needs no app.

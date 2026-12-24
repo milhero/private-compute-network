@@ -2,10 +2,7 @@
 # Stops what runs from this package before its programs go. An update keeps everything.
 set -e
 
-case "$1" in
-	remove | 0) ;;
-	*) exit 0 ;;
-esac
+[ "$1" = remove ] || exit 0
 
 unit=/etc/systemd/system/pcn-agent.service
 if [ -f "$unit" ] && grep -q '^ExecStart=/usr/bin/' "$unit"; then

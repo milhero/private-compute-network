@@ -28,7 +28,7 @@ to open.
    | Windows | [Private-Compute-Network-Setup.exe](https://github.com/milhero/private-compute-network/releases/latest/download/Private-Compute-Network-Setup.exe), with a tray app |
    | Linux, or a Mac without the app | `curl -fsSL https://raw.githubusercontent.com/milhero/private-compute-network/main/install.sh \| sh` |
 
-   Packages for Debian, Ubuntu and Fedora and the other downloads are in [Setup](docs/setup.md).
+   The package for Debian and Ubuntu and the installer for Windows on ARM are in [Setup](docs/setup.md).
 2. On the first one, run `pcn setup` or click *Set up…* in the app. It makes the network and runs a small
    first job.
 3. `pcn invite` shows a code. On the second one, run `pcn setup CODE` and type the number it shows on the

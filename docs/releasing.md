@@ -11,11 +11,11 @@
    |---|---|
    | `Private-Compute-Network.dmg` | the Mac app with the programs, Apple silicon |
    | `Private-Compute-Network-Setup.exe`, `…-Setup-arm64.exe` | the Windows app with the programs |
-   | `pcn_1.2.3_linux_*.deb`, `.rpm`, `.tar.gz` | the programs for Linux |
-   | `pcn_1.2.3_macos_*.tar.gz`, `pcn_1.2.3_windows_*.zip` | the programs alone |
+   | `pcn_1.2.3_linux_*.deb`, `pcn_1.2.3_linux_*.tar.gz` | the programs for Linux |
+   | `pcn_1.2.3_macos.tar.gz` | the programs without the app, for every Mac |
    | `checksums.txt` | SHA-256 of all of them; `install.sh` compares it |
 
-4. Write what is new, and publish. From then on `install.sh`, the links in [setup.md](setup.md) and HACS
+4. Write what is new below the table with the downloads, and publish. From then on `install.sh`, the links in [setup.md](setup.md) and HACS
    offer the new version.
 5. Homebrew: `deploy/release/cask.sh 1.2.3 checksums.txt` prints the cask for the tap.
 6. winget: `komac update milhero.PrivateComputeNetwork --version 1.2.3 --urls URL URL` with the addresses of

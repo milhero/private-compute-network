@@ -44,18 +44,12 @@ jobs:
           args: release --snapshot --clean
       - run: tests/setup/install.sh dist/release
       - run: tests/setup/linux.sh --package dist/release/pcn_*_linux_amd64.deb
-      - run: |
-          docker run --rm -v "$PWD/dist/release:/release:ro" fedora:latest sh -ec '
-            dnf install -y -q /release/pcn_*_linux_amd64.rpm
-            pcn --version
-            dnf remove -y -q pcn
-            test ! -e /usr/bin/pcn'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac
           path: |
             dist/release/checksums.txt
-            dist/release/pcn_*_macos_arm64.tar.gz
+            dist/release/pcn_*_macos.tar.gz
           retention-days: 1
 
   mac:
