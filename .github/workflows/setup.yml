@@ -3,7 +3,7 @@ name: setup
 # Installs everything on a real machine and runs jobs there.
 on:
   push:
-    branches: [shared-core]
+    branches: [main]
     paths:
       - agent/**
       - cli/**

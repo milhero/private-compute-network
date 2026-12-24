@@ -2,7 +2,7 @@ name: test
 
 on:
   push:
-    branches: [shared-core]
+    branches: [main]
     paths:
       - "**.go"
       - go.mod

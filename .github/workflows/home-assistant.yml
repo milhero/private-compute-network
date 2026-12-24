@@ -2,7 +2,7 @@ name: home-assistant
 
 on:
   push:
-    branches: [shared-core]
+    branches: [main]
     paths:
       - custom_components/**
       - tests/homeassistant/**

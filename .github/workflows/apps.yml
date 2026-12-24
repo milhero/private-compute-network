@@ -2,7 +2,7 @@ name: apps
 
 on:
   push:
-    branches: [shared-core]
+    branches: [main]
     paths: ["apps/**", .github/workflows/apps.yml]
   workflow_dispatch:
 

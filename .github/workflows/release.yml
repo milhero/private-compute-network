@@ -4,7 +4,7 @@ name: release
 # they become a draft release.
 on:
   push:
-    branches: [shared-core]
+    branches: [main]
     tags: ["v*"]
     paths:
       - .goreleaser.yaml

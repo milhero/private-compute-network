@@ -4,7 +4,7 @@ name: toolboxes
 # pre-release, they go to ghcr.io, where devices take them from.
 on:
   push:
-    branches: [shared-core]
+    branches: [main]
     tags: ["v*", "!v*-*"]
     paths:
       - images/**
