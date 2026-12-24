@@ -317,6 +317,7 @@ private struct CurvesChart: View {
     let label: (Double) -> String
     @Environment(\.texts) private var texts
     @Environment(\.fontScale) private var scale
+    @State private var width: CGFloat = 0
 
     /// A line without a gap; one curve is drawn as several.
     private struct Run: Identifiable {
@@ -361,9 +362,9 @@ private struct CurvesChart: View {
         .chartYScale(domain: range)
         .chartXAxis {
             AxisMarks(values: curves.ticks) { value in
-                AxisValueLabel(anchor: .top) {
+                AxisValueLabel(anchor: anchor(value.as(Date.self))) {
                     if let date = value.as(Date.self) {
-                        Text(texts.curveTick(curves.span, date)).scaled(12).foregroundStyle(Palette.secondaryText)
+                        AxisText(texts.curveTick(curves.span, date), scale: scale)
                     }
                 }
             }
@@ -373,7 +374,7 @@ private struct CurvesChart: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Palette.line)
                 AxisValueLabel {
                     if let mark = value.as(Double.self) {
-                        Text(label(mark)).scaled(12).foregroundStyle(Palette.secondaryText)
+                        AxisText(label(mark), scale: scale)
                     }
                 }
             }
@@ -393,5 +394,13 @@ private struct CurvesChart: View {
             }
         }
         .frame(height: ComputeBars.height + 20 * scale)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// A time stands below the middle of its tick, or to its left where it would be cut off at the end.
+    private func anchor(_ tick: Date?) -> UnitPoint {
+        guard let tick else { return .top }
+        let room = AxisText.width(texts.curveTick(curves.span, tick), scale: scale) / 2
+        return AxisText.fits(tick, from: curves.start, to: curves.end, width: width, room: room) ? .top : .topTrailing
     }
 }

@@ -38,6 +38,13 @@ enum AppLaunch {
     /// With the mock network, `--details` shows every job with its details open, for the same reason.
     static let opensDetails = isMock && ProcessInfo.processInfo.arguments.contains("--details")
 
+    /// With the mock network, `--picture=<file>` writes a picture of the window and quits (see WindowPicture).
+    static let picture: URL? = {
+        guard isMock,
+              let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--picture=") }) else { return nil }
+        return URL(filePath: String(argument.dropFirst("--picture=".count)))
+    }()
+
     static func makeBackend() -> any Backend {
         if let mockScenario { return MockBackend(scenario: mockScenario) }
         return LocalAPIBackend()

@@ -106,6 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppVisibility.apply(settings)
         AppVisibility.applyTheme(settings.theme)
         Services.restartAfterUpdate()
+        if let file = AppLaunch.picture {
+            if !AppLaunch.showsPreviewWindow { MainWindowController.shared.show() }
+            Task { await WindowPicture.take(to: file) }
+            return
+        }
         // Without a menu bar icon the window is the only way in, so it opens at launch.
         if !settings.showInMenuBar { MainWindowController.shared.show() }
     }

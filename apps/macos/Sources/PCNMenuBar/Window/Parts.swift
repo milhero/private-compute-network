@@ -408,7 +408,8 @@ struct PageFrame<Note: View, Controls: View, Content: View>: View {
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)
-                controls
+                // The title gives way, not the words on the buttons.
+                controls.fixedSize()
             }
             .padding(.horizontal, Ui.pagePadding)
             .padding(.top, Ui.titleBar + 10)

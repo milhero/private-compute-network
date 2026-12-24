@@ -195,6 +195,8 @@ private struct DeviceLane: View {
             .buttonStyle(RowStyle(vertical: 0))
             .frame(width: nameWidth)
             .padding(.leading, -6)
+            // A job's row has a little air above it; the name stands on the same line.
+            .padding(.top, device.jobs.isEmpty ? 0 : JobRowAir.vertical)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(device.jobs) { RunningRow(running: $0, narrow: narrow, now: now) }
                 if device.jobs.isEmpty {
@@ -452,6 +454,8 @@ private struct TodayTimeline: View {
 
 // MARK: Pieces
 
+private enum JobRowAir { static let vertical: CGFloat = 2 }
+
 /// A job's row: a click on it opens the log; its button and a menu stand at the end.
 private struct JobLine<Content: View, Action: View, Items: View>: View {
     let job: Job
@@ -484,7 +488,7 @@ private struct JobLine<Content: View, Action: View, Items: View>: View {
             .help(texts[.assignMore])
             .accessibilityLabel(texts[.assignMore])
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, JobRowAir.vertical)
     }
 }
 

@@ -50,9 +50,8 @@ struct ComputeBars: View {
             AxisMarks(values: chart.bars.indices.map(String.init)) { value in
                 if let index = value.as(String.self).flatMap(Int.init), showsLabel(index) {
                     AxisValueLabel(centered: true) {
-                        Text(texts.barLabel(chart.bars[index].start, unit: unit))
-                            .scaled(12)
-                            .foregroundStyle(chart.bars[index].isCurrent ? Palette.text : Palette.secondaryText)
+                        AxisText(texts.barLabel(chart.bars[index].start, unit: unit), scale: scale,
+                                 color: chart.bars[index].isCurrent ? Palette.text : Palette.secondaryText)
                     }
                 }
             }
@@ -87,6 +86,34 @@ struct ComputeBars: View {
     }
 }
 
+/// A word or time at an axis. A chart measures its labels without the environment around it, so
+/// the text size comes along; else a larger text would be cut off.
+struct AxisText: View {
+    let text: String
+    let scale: CGFloat
+    let color: Color
+
+    init(_ text: String, scale: CGFloat, color: Color = Palette.secondaryText) {
+        self.text = text
+        self.scale = scale
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text).scaled(12).foregroundStyle(color).environment(\.fontScale, scale)
+    }
+
+    /// About how wide the text gets.
+    static func width(_ text: String, scale: CGFloat) -> CGFloat { (CGFloat(text.count) * 6.5 + 6) * scale }
+
+    /// Whether a time fits below an axis before its end. `room` is what it needs to the right of its tick.
+    static func fits(_ time: Date, from start: Date, to end: Date, width: CGFloat, room: CGFloat) -> Bool {
+        let span = end.timeIntervalSince(start)
+        guard span > 0, width > 0 else { return true }
+        return end.timeIntervalSince(time) / span * width >= room
+    }
+}
+
 /// The small label that appears over a chart under the pointer.
 struct Tip: View {
     let text: String
@@ -112,6 +139,7 @@ struct TimelineChart: View {
     @Environment(\.texts) private var texts
     @Environment(\.fontScale) private var scale
     @State private var hovered: TimelineBar?
+    @State private var width: CGFloat = 0
 
     private static let rowHeight: CGFloat = 28
     private static let laneGap: CGFloat = 2
@@ -176,15 +204,14 @@ struct TimelineChart: View {
         .chartXAxis {
             AxisMarks(values: model.ticks) { value in
                 AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Palette.line)
-                AxisValueLabel {
-                    if let date = value.as(Date.self) {
-                        Text(texts.timeOfDay(date)).scaled(12).foregroundStyle(Palette.secondaryText)
-                    }
+                if let date = value.as(Date.self), fits(date) {
+                    AxisValueLabel { AxisText(texts.timeOfDay(date), scale: scale) }
                 }
             }
         }
         .chartYAxis(.hidden)
         .chartPlotStyle { $0.frame(height: CGFloat(model.rows.count) * Self.rowHeight * scale) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle().fill(.clear).contentShape(Rectangle())
@@ -200,6 +227,11 @@ struct TimelineChart: View {
                     .pointerStyle(hovered == nil || open == nil ? .default : .link)
             }
         }
+    }
+
+    /// The last tick of the day can be too close to the end for its time.
+    private func fits(_ tick: Date) -> Bool {
+        AxisText.fits(tick, from: model.start, to: model.end, width: width, room: AxisText.width(texts.timeOfDay(tick), scale: scale))
     }
 
     /// A job that ran alone has the full height; two or three share it.

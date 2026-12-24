@@ -180,6 +180,14 @@ The `--preview-window` argument is a development aid. It shows the same content
 in a floating panel that stays open, so the design can be checked or captured
 with `screencapture -l` without clicking the menu bar.
 
+`--picture=<file>`, with the mock only, writes a PNG of the app's own window and
+quits. That needs no permission for screen recording, so it also works over SSH;
+the window opens behind the others. It goes together with the arguments above:
+
+```sh
+open -g -n -W "build.noindex/Private Compute Network.app" --args --mock --page=device --picture=/tmp/device.png
+```
+
 ## How it finds the local API
 
 The app never talks to the hub and never handles certificates. It only talks to
