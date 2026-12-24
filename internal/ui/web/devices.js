@@ -1,41 +1,35 @@
 // The sidebar with the pages and devices, and the dialog that lets devices in and removes them.
 import {h} from './dom.js';
-import {curve} from './charts.js';
-import {button, colorOfShow, deviceColor, dot, icon, line} from './parts.js';
-import {purposes, sidebar, sixDigits} from './model.js';
-import {readLoad} from './read.js';
-
-export function devicesOf({net, info, now}) {
-  const load = net.use('load', async () => readLoad(await net.get('/v1/load?minutes=60')));
-  return sidebar({devices: net.members, self: info.device, load: load.value ?? {}, now});
-}
+import {button, icon, line, mark} from './parts.js';
+import {markOf, purposes, sixDigits} from './model.js';
+import {brief} from './format.js';
 
 export function sidebarView(app) {
   const {f, net, state, info, devices} = app;
   const waiting = net.jobs.filter(j => j.state === 'queued').length;
-  const item = (page, text, count) => h('a', {href: '#' + page, 'aria-current': state.page === page ? 'page' : null}, icon(page), h('span', null, text), count > 0 && h('b', null, f.number(count)));
+  const item = (page, text, note) => h('a', {href: '#' + page, 'aria-current': state.page === page ? 'page' : null}, icon(page), h('span', null, text), note && h('small', null, note));
+  const lost = devices.length === 0 && net.connection === 'hub';
   return h('nav', {class: 'sidebar', key: 'sidebar'},
-    h('div', {class: 'pages'}, item('overview', f.t('Nav_Overview')), item('jobs', f.t('Jobs'), waiting), item('history', f.t('Nav_History')), item('projects', f.t('Nav_Projects')), item('statistics', f.t('Nav_Statistics'))),
-    h('h3', null, f.t('Devices')),
-    h('div', {class: 'devices'}, devices.map(d => deviceRow(app, d)),
-      devices.length === 0 && net.connected && h('p', {class: 'soft'}, f.t('NoDevices')),
-      devices.length === 0 && net.connection === 'hub' && h('p', {class: 'soft'}, f.t('Devices_WithoutHub')),
+    h('div', {class: 'pages'}, item('now', f.t('Nav_Now'), waiting > 0 && f.t('Nav_Waiting', f.number(waiting))), item('history', f.t('Nav_History')), item('statistics', f.t('Nav_Statistics'))),
+    h('div', {class: 'devices'}, h('h3', null, f.t('Devices')), devices.map(d => deviceRow(app, d)),
+      devices.length === 0 && (net.connected || lost) && h('p', null, f.t(lost ? 'Devices_WithoutHub' : 'NoDevices')),
       net.connected && button(f.t('ManageDevices') + ' …', () => app.set({managing: new Managing(app)}), 'quiet')),
-    h('footer', {title: info.hub}, dot(net.connected ? 'success' : net.connection === 'starting' ? 'paused' : 'failure'),
-      line(net.connected ? info.demo ? f.t('Web_Demo') : f.t('Footer_Connected') : app.trouble().title, 'second', null)));
+    h('footer', {title: info.hub}, mark(net.connected ? 'done' : net.connection === 'starting' ? 'away' : 'failed'),
+      line(net.connected ? f.t(info.demo ? 'Web_Demo' : 'Footer_Connected') : net.connection === 'starting' ? f.t('Header_Connecting') : app.trouble().title, '', null)));
 }
 
-function deviceRow(app, {device, show, load, curve: points}) {
-  const {f, net, state, now} = app, {name} = device;
-  const content = [dot(colorOfShow[show]), line(name, 'mono'), h('span', {class: 'second'}, load === null ? '' : f.percent(load)),
-    line(f.deviceStatus(device, net.jobs, now), 'soft'), points.some(p => p !== null) && curve(points, deviceColor(app, name))];
+function deviceRow(app, {device, show, load}) {
+  const {f, net, state, now} = app, {name} = device, status = f.deviceStatus(device, net.jobs, now);
+  const until = f.extensionShort(device, now);
+  const content = [mark(until && show !== 'computing' ? 'special' : markOf(show)), line(name, 'mono'), h('small', {title: load === null ? null : f.loadDetail(device)}, load === null ? '' : f.loadLabel(device)),
+    until ? line(until, 'special', f.extensionNote(device, now) + '\n' + status) : line(brief(status), 'soft', status)];
   // One that never was here has nothing to show yet.
-  if (show === 'new') return h('div', {class: 'device', key: name}, content);
-  return h('a', {class: 'device', key: name, href: '#device/' + encodeURIComponent(name), 'aria-current': state.device === name ? 'page' : null}, content);
+  if (show === 'new') return h('div', {class: 'device new', key: name}, content);
+  return h('a', {class: 'device', key: name, href: '#device/' + encodeURIComponent(name), 'aria-current': state.page === 'device' && state.device === name ? 'page' : null}, content);
 }
 
 // Leads through letting one device in: what it is for, the command for it, the number it shows.
-export class Managing {
+class Managing {
   constructor(app) {
     // The step is the name of the method that shows it.
     Object.assign(this, {app, step: 'list', purpose: 'both', admin: false, made: null, typed: '', busy: false, wrong: false, problem: null, removing: null, copied: false});
@@ -129,19 +123,19 @@ export class Managing {
 
   view() {
     const {f} = this.app;
-    return h('dialog', {key: 'managing', class: 'wide', drawn: el => { if (!el.open) el.showModal(); }, oncancel: e => { e.preventDefault(); this.app.closeManaging(); }},
+    return h('dialog', {key: 'managing', class: 'box wide', drawn: el => { if (!el.open) el.showModal(); }, oncancel: e => { e.preventDefault(); this.app.closeManaging(); }},
       h('h2', null, f.t(this.step === 'list' ? 'ManageDevices' : 'AddDevice')), this[this.step](),
       this.problem && h('p', {class: 'bad', role: 'alert'}, f.problem(this.problem)));
   }
 
-  get closing() { return button(this.app.f.t(this.waiting || this.step === 'choose' ? 'Cancel' : 'Log_Close'), () => this.app.closeManaging(), 'quiet'); }
+  get closing() { return button(this.app.f.t(this.waiting || this.step === 'choose' ? 'Cancel' : 'Close'), () => this.app.closeManaging(), 'quiet'); }
 
   list() {
     const {f, net, info, now} = this.app;
     const self = net.members.find(d => d.name === info.device), allowed = self?.roles.includes('admin');
     if (!allowed) {
       const command = `pcn-hub grant ${info.device} ${self?.roles.includes('client') ? 'admin' : 'client,admin'}`;
-      return [h('p', null, f.t('ManageDevices_NotAllowed', command)), h('div', {class: 'actions end'}, this.closing)];
+      return [h('p', null, f.t('ManageDevices_NotAllowed', command)), h('div', {class: 'actions'}, this.closing)];
     }
     const others = net.members.filter(d => d.name !== info.device).sort((a, b) => a.name.localeCompare(b.name));
     return [
@@ -150,7 +144,7 @@ export class Managing {
         this.removing === d.name
           ? [h('p', null, f.t('RemoveDevice_Body')), button(f.t('RemoveDevice_Confirm'), () => this.remove(d.name), 'danger'), button(f.t('Cancel'), () => { this.removing = null; this.app.redraw(); }, 'quiet')]
           : [h('span', {class: 'soft'}, d.online ? f.t('Online') : d.lastSeen === null ? '' : f.ago(d.lastSeen, now)), button(f.t('RemoveDevice_Confirm'), () => { this.removing = d.name; this.app.redraw(); }, 'quiet', {disabled: this.busy})]))),
-      h('div', {class: 'actions end'}, this.closing, button(f.t('AddDevice'), () => { this.step = 'choose'; this.app.redraw(); }, 'main')),
+      h('div', {class: 'actions'}, this.closing, button(f.t('AddDevice'), () => { this.step = 'choose'; this.app.redraw(); }, 'main')),
     ];
   }
 
@@ -167,7 +161,7 @@ export class Managing {
         h('input', {type: 'radio', name: 'purpose', checked: this.purpose === p, onchange: () => { this.purpose = p; this.app.redraw(); }}),
         h('span', null, f.t(Managing.texts[p][0]), this.purpose === p && h('small', null, f.t(Managing.texts[p][1])))))),
       purposes[this.purpose].manages && h('label', null, h('input', {type: 'checkbox', checked: this.admin, onchange: e => { this.admin = e.target.checked; this.app.redraw(); }}), h('span', null, f.t('Invite_Admin'))),
-      h('div', {class: 'actions end'}, this.closing, button(f.t('Invite_Next'), () => this.invite(), 'main', {disabled: this.busy})),
+      h('div', {class: 'actions'}, this.closing, button(f.t('Invite_Next'), () => this.invite(), 'main', {disabled: this.busy})),
     ];
   }
 
@@ -179,10 +173,10 @@ export class Managing {
       h('div', {class: 'command'}, h('code', null, command), button(f.t(this.copied ? 'Copied' : 'Copy'), async () => {
         await navigator.clipboard.writeText(command).then(() => { this.copied = true; }, () => {});
         this.app.redraw();
-      }, 'small')),
+      })),
       asks && info.hub_for_new && h('p', null, f.t('Invite_HubAddress', info.hub_for_new)),
       h('p', {class: 'soft'}, f.t('Invite_Waiting', f.timeOfDay(Date.parse(this.made.expires)))),
-      h('div', {class: 'actions end'}, this.closing),
+      h('div', {class: 'actions'}, this.closing),
     ];
   }
 
@@ -193,14 +187,14 @@ export class Managing {
         h('input', {type: 'text', class: 'number', inputmode: 'numeric', autocomplete: 'off', placeholder: '000 000', maxlength: '9', value: this.typed, oninput: e => { this.typed = e.target.value; this.app.redraw(); }, drawn: el => { if (!this.focused) el.focus(); this.focused = true; }})),
       replaces && h('p', {class: 'soft'}, f.t('Invite_Replaces', device)),
       this.wrong && h('p', {class: 'bad', role: 'alert'}, f.t('Invite_Wrong', device, left)),
-      h('div', {class: 'actions end'}, this.closing, h('button', {type: 'submit', class: 'button main', disabled: this.busy || !sixDigits(this.typed)}, f.t('Invite_LetIn'))));
+      h('div', {class: 'actions'}, this.closing, h('button', {type: 'submit', class: 'button main', disabled: this.busy || !sixDigits(this.typed)}, f.t('Invite_LetIn'))));
   }
 
-  done() { return [h('p', null, this.app.f.t('Invite_Done', this.made.device)), h('div', {class: 'actions end'}, this.closing)]; }
+  done() { return [h('p', null, this.app.f.t('Invite_Done', this.made.device)), h('div', {class: 'actions'}, this.closing)]; }
 
   ended(text) {
     const {f} = this.app;
-    return [h('p', null, f.t(text)), h('div', {class: 'actions end'}, this.closing, button(f.t('Invite_Again'), () => this.invite(), 'main', {disabled: this.busy}))];
+    return [h('p', null, f.t(text)), h('div', {class: 'actions'}, this.closing, button(f.t('Invite_Again'), () => this.invite(), 'main', {disabled: this.busy}))];
   }
 
   expired() { return this.ended('Invite_Expired'); }

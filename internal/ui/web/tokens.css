@@ -2,64 +2,45 @@
 
 :root {
   --background: #ffffff;
-  --sidebar: #f2f2f5;
-  --card: #f5f5f7;
-  --selection: #e8e8ed;
-  --hover: #ededf2;
-  --line: #e5e5ea;
-  --text: #1d1d1f;
-  --text-secondary: #6e6e73;
-  --text-tertiary: #8e8e93;
-  --success: #34c759;
-  --failure: #ff3b30;
-  --waiting: #ff9500;
-  --paused: #8e8e93;
-  --accent: #007aff;
-  --device-blue: #007aff;
-  --device-purple: #af52de;
-  --device-teal: #30b0c7;
-  --device-green: #34c759;
-  --device-orange: #ff9500;
-  --device-pink: #ff2d55;
-  --device-indigo: #5856d6;
-  --device-yellow: #ffcc00;
-  --radius-card: 12px;
-  --radius-control: 8px;
+  --sidebar: #f4f4f6;
+  --card: #f6f6f8;
+  --selection: #e2e2e8;
+  --hover: #ececf0;
+  --line: #dedee3;
+  --text: #1a1a1c;
+  --text-secondary: #5f5f65;
+  --accent: #2b50d8;
+  --on-accent: #ffffff;
+  --failure: #c4281c;
+  --attention: #8a5300;
+  --done: #868a96;
+  --radius-card: 8px;
+  --radius-control: 6px;
   --space-tiny: 4px;
   --space-small: 8px;
   --space-medium: 12px;
   --space-large: 16px;
   --space-huge: 24px;
-  --font-caption: 11px;
+  --font-caption: 12px;
   --font-body: 13px;
-  --font-subtitle: 15px;
-  --font-title: 20px;
-  --font-display: 28px;
+  --font-status: 20px;
+  --font-title: 24px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #1c1c1e;
-    --sidebar: #232325;
-    --card: #2c2c2e;
-    --selection: #3a3a3c;
-    --hover: #313133;
-    --line: #38383a;
-    --text: #f5f5f7;
-    --text-secondary: #a1a1a6;
-    --text-tertiary: #6e6e73;
-    --success: #30d158;
-    --failure: #ff453a;
-    --waiting: #ff9f0a;
-    --paused: #98989d;
-    --accent: #0a84ff;
-    --device-blue: #0a84ff;
-    --device-purple: #bf5af2;
-    --device-teal: #40c8e0;
-    --device-green: #30d158;
-    --device-orange: #ff9f0a;
-    --device-pink: #ff375f;
-    --device-indigo: #5e5ce6;
-    --device-yellow: #ffd60a;
+    --background: #19191b;
+    --sidebar: #202023;
+    --card: #242427;
+    --selection: #38383d;
+    --hover: #2c2c30;
+    --line: #37373b;
+    --text: #f4f4f6;
+    --text-secondary: #a6a6ac;
+    --accent: #8aa4ff;
+    --on-accent: #0e1531;
+    --failure: #ff6961;
+    --attention: #ffb340;
+    --done: #7a7e89;
   }
 }

@@ -1,7 +1,8 @@
 // Every sentence and number the pages show. The words come from texts.js, dates and numbers follow the
-// language of the browser. The rules are those of the desktop apps (PCNKit/Display/Texts.swift).
-import {elapsed, isActive, isEnded} from './read.js';
-import {show} from './model.js';
+// language of the browser. The rules are those of the desktop apps (PCN.Core/Display).
+import {elapsed, isActive, isEnded, remaining} from './read.js';
+import {show, startOfDay} from './model.js';
+import {countedFor, extensionOf, isBoundElsewhere} from './control.js';
 
 export const separator = ' · ';
 
@@ -12,8 +13,27 @@ const stateKeys = {
 
 const problemKeys = {
   hub_unreachable: 'Load_HubUnreachable', not_wakeable: 'Load_NotWakeable', forbidden: 'Web_Forbidden',
-  not_found: 'Load_NotFound', conflict: 'Load_Conflict', name_taken: 'Load_NameTaken',
+  not_found: 'Load_NotFound', conflict: 'Load_Conflict', name_taken: 'Load_NameTaken', busy: 'Load_Busy',
 };
+
+// What a factor must add at least to be named, and a delay to be shown without asking, in seconds.
+const leastFactor = 15, leastDelay = 60;
+
+// How much longer than usual a job takes on a device now, 0 when that is not worth a word.
+function delayOf(e) {
+  if (!e?.run || !e.usual) return 0;
+  const delay = e.run - e.usual;
+  return delay >= Math.max(leastDelay, e.usual / 10) ? delay : 0;
+}
+
+// The forecast for the device that runs a job, as things are there now.
+const ownEstimate = job => job.estimates.find(e => e.device === job.device);
+
+// A line without the detail in brackets at its end, for a place too narrow for both.
+export const brief = text => text.replace(/(.) \([^(]*\)$/, '$1');
+
+// Text that may take several lines, with each number kept beside its unit.
+export const unbroken = text => text.replace(/(\d) /g, '$1\u{a0}');
 
 export class Format {
   constructor(texts, locale) {
@@ -29,6 +49,8 @@ export class Format {
   named(key, args) {
     return (this.texts[key] ?? key).replace(/\{([a-z_]+)\}/g, (whole, name) => args[name] ?? whole);
   }
+
+  counted(count, one, many) { return count === 1 ? this.t(one) : this.t(many, this.number(count)); }
 
   // Numbers, lengths and times.
 
@@ -64,14 +86,6 @@ export class Format {
   // An estimate in whole minutes, rounded up.
   minutesUp(seconds) { return this.minutes(Math.max(1, Math.ceil(seconds / 60))); }
 
-  // A rough span in its largest unit.
-  span(seconds) {
-    seconds = Math.max(0, seconds);
-    if (seconds < 60) return this.t('Duration_Seconds', Math.floor(seconds));
-    if (seconds < 3600) return this.t('Duration_Minutes', Math.floor(seconds / 60));
-    return this.t('Duration_Hours', Math.floor(seconds / 3600));
-  }
-
   ago(then, now) {
     const seconds = (now - then) / 1000;
     if (seconds < 60) return this.t('Ago_JustNow');
@@ -86,15 +100,20 @@ export class Format {
     return this.dates[name].format(at);
   }
 
-  timeOfDay(at) { return this.date(at, 'time', {hour: 'numeric', minute: '2-digit'}); }
+  timeOfDay(at) { return this.date(at, 'time', {timeStyle: 'short'}); }
 
   day(at) { return this.date(at, 'day', {dateStyle: 'medium'}); }
 
-  // When a job started or ended: the time for today, with the date for another day.
-  moment(at, now) {
-    if (new Date(at).toDateString() === new Date(now).toDateString()) return this.timeOfDay(at);
-    return this.date(at, 'moment', {day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
+  // A day and time for a list: without the year while it is the current one, "24.12. 14:51".
+  dateAndTime(at, now) {
+    if (new Date(at).getFullYear() !== new Date(now).getFullYear()) return this.day(at) + ' ' + this.timeOfDay(at);
+    this.dates.short ??= new Intl.DateTimeFormat(this.locale, {dateStyle: 'short'});
+    const day = this.dates.short.formatToParts(at).filter(p => p.type !== 'year').map(p => p.value).join('');
+    return day.replace(/^[./\- ]+|[/\- ]+$/g, '') + ' ' + this.timeOfDay(at);
   }
+
+  // When a job ended or will: the time for today, with the date for another day.
+  moment(at, now) { return startOfDay(at) === startOfDay(now) ? this.timeOfDay(at) : this.dateAndTime(at, now); }
 
   // The label under a bar of a chart.
   barLabel(start, unit) {
@@ -113,11 +132,6 @@ export class Format {
     return unit === 'month' ? this.date(start, 'year', {month: 'long', year: 'numeric'}) : this.barLabel(start, unit);
   }
 
-  delta(count, period) {
-    const signed = (count > 0 ? '+' : count < 0 ? '−' : '±') + Math.abs(count);
-    return this.t({today: 'Delta_Today', week: 'Delta_Week', month: 'Delta_Month'}[period], signed);
-  }
-
   // Jobs.
 
   state(state) { return this.t(stateKeys[state] ?? 'State_Unknown'); }
@@ -133,12 +147,10 @@ export class Format {
 
   // "about 4 min left", "longer than expected", or the time limit without a forecast.
   runningDetail(job, now) {
-    const ran = elapsed(job, now);
-    if (job.forecast && ran !== null) return ran < job.forecast ? this.t('AboutLeft', this.length(job.forecast - ran)) : this.t('LongerThanExpected');
+    const left = remaining(job, now);
+    if (left !== null) return left > 0 ? this.t('AboutLeft', this.length(left)) : this.t('LongerThanExpected');
     return job.timeout ? this.t('Limit', this.length(job.timeout)) : '';
   }
-
-  waitingFor(job, now) { return job.created === null ? '' : this.t('Waiting', this.span((now - job.created) / 1000)); }
 
   waitingReason(job) { return job.waitingReason || job.waiting.trim() ? this.reason(job.waitingReason, job.waiting) : ''; }
 
@@ -156,22 +168,18 @@ export class Format {
     return text && isActive(job) ? this.t('Estimate_Elsewhere', text) : text;
   }
 
-  estimateReasons(job) {
-    return this.shownEstimates(job).filter(e => !e.eligible && (e.reason || e.reasonCode))
-      .map(e => e.device + ': ' + this.reason(e.reasonCode, e.reason)).join('\n');
-  }
-
   shownEstimates(job) {
     if (job.state === 'queued') return job.estimates;
     return isActive(job) ? job.estimates.filter(e => e.device !== job.device) : [];
   }
 
-  // What a job uses, and what every device would have taken; null when there is nothing to say.
+  // What a job uses, what earlier runs needed, and what every device would have taken; null when there is
+  // nothing to say.
   details(job, device) {
     const used = isActive(job) ? device?.usage[job.id] : null;
-    const own = job.comparison.some(e => e.device === job.device) ? [this.ownLine(job)] : [];
+    const own = job.comparison.filter(e => e.device === job.device).map(e => this.ownLine(job, e)), needs = this.needs(job);
     const lines = [...own, ...job.comparison.filter(e => e.device !== job.device).map(e => this.otherLine(e))];
-    return used || lines.length ? {usage: used ? this.usage(used) : '', lines} : null;
+    return used || needs || lines.length ? {usage: used ? this.usage(used) : '', needs, lines} : null;
   }
 
   usage(used) {
@@ -182,11 +190,17 @@ export class Format {
     return cores + separator + (used.memory_limit > 0 ? this.t('OfMemory', this.bytes(used.memory), this.bytes(used.memory_limit)) : this.bytes(used.memory));
   }
 
-  ownLine(job) {
+  // "1.7 of 4 cores · 2.5 GB of 8 GB": what the hub plans with of what the job asks for.
+  needs({needs}) {
+    return [needs?.cpus > 0 && this.t('OfCores', this.decimal(needs.cpus), this.decimal(needs.asksCpus)),
+      needs?.memory > 0 && this.t('OfMemory', this.bytes(needs.memory), this.bytes(needs.asksMemory))].filter(Boolean).join(separator);
+  }
+
+  ownLine(job, estimate) {
     const took = isEnded(job) ? job.run ?? (job.finished === null ? null : elapsed(job, job.finished)) : null;
     const time = took !== null ? this.t('Details_Took', this.length(took))
       : job.forecast ? this.t('Details_Expected', this.length(job.forecast)) : this.t('Details_NoHistory');
-    return {device: job.device, own: true, time, note: ''};
+    return {device: job.device, own: true, time, note: this.runNote(estimate)};
   }
 
   otherLine(e) {
@@ -194,6 +208,158 @@ export class Format {
     const note = !e.eligible && (e.reason || e.reasonCode) ? this.reason(e.reasonCode, e.reason)
       : e.wake !== null ? this.t('Details_Asleep') : e.busy ? this.t('Details_Busy') : '';
     return {device: e.device, own: false, time: known ? this.t('Details_About', this.length(e.run)) : this.t('Details_NoHistory'), note};
+  }
+
+  // Why a run takes longer or shorter than usual.
+
+  // "usually 8 min, +4 min from other programs (60 %)", nothing when the hub knows no usual time.
+  runNote(e) {
+    if (!(e?.usual > 0) || e.basisCode?.code === 'no_history') return '';
+    const named = e.factors.filter(({extra}) => Math.abs(extra) >= Math.max(leastFactor, e.usual / 20));
+    return [this.t('Run_Usual', this.length(e.usual)),
+      ...named.map(f => this.t(f.extra > 0 ? 'Run_More' : 'Run_Less', this.length(Math.abs(f.extra)), this.factorName(f)))].join(', ');
+  }
+
+  factorName({code, args}) {
+    const key = code === 'jobs_beside' && args.jobs === '1' ? 'Code_jobs_beside_one' : 'Code_' + code;
+    // One from a newer hub has no words here.
+    return key in this.texts ? this.named(key, args.sensor ? {...args, sensor: this.sensorName(args.sensor)} : args) : code.replaceAll('_', ' ');
+  }
+
+  // For the pointer on a running job: the clock and what is left, the latest end, and what is usual.
+  runningNote(job, now) {
+    const late = job.ends !== null && job.endsLate > now && job.endsLate - job.ends >= leastDelay * 1000;
+    return [[this.runningClock(job, now), this.runningDetail(job, now)].filter(Boolean).join(separator),
+      late && this.t('Run_Late', this.moment(job.endsLate, now)), this.runNote(ownEstimate(job))].filter(Boolean).map(l => this.capital(l)).join('\n');
+  }
+
+  // When a running job will be done, nothing when nobody can tell. What it takes longer than usual stands
+  // behind it, as with a train: "done by 14:53 (+4 min)".
+  runningDone({job, left}, now) {
+    if (left === null) return '';
+    const finish = now + left * 1000, delay = delayOf(ownEstimate(job));
+    return delay ? this.t('DoneBy_Later', this.moment(finish, now), this.length(delay)) : this.doneBy(finish, now);
+  }
+
+  // "Waiting for pc, its turn in about 12 min" or "pc: Paused", nothing when the reason names the device itself or
+  // holds for all.
+  waitsFor({waitingDevice: device, waitingReason: reason, waiting, estimates}) {
+    if (!device || !reason || reason.args?.device) return '';
+    if (reason.code !== 'busy') return device + ': ' + this.reason(reason, waiting);
+    const wait = estimates.find(e => e.device === device)?.wait;
+    return wait > 0 ? this.t('Queue_WaitsForUntil', device, this.minutesUp(wait)) : this.t('Queue_WaitsFor', device);
+  }
+
+  // What to know about a run on the chosen device: what is usual, and where it gets less than it asks for.
+  assignForecast(job, e) {
+    if (!e?.eligible) return '';
+    const usual = delayOf(e) && this.runNote(e);
+    return [usual && this.capital(usual) + '.', e.memory > 0 && this.t('Assign_GetsMemory', this.bytes(e.memory), this.bytes(job.memory)),
+      e.cpus > 0 && this.t('Assign_GetsCores', this.decimal(e.cpus), this.decimal(job.cpus))].filter(Boolean).join('\n');
+  }
+
+  // The page Now.
+
+  // What is wrong, or that nothing is.
+  headline({situation, failures, stuck}) {
+    if (situation === 'failed') return this.counted(failures.length, 'Now_OneFailed', 'Now_Failed');
+    return situation === 'stuck' ? this.counted(stuck, 'Now_OneStuck', 'Now_Stuck') : this.t('Now_Fine');
+  }
+
+  // "3 jobs are computing, 2 are waiting. 9 done today."
+  summary({running, waiting, done}) {
+    const parts = [];
+    if (running > 0) parts.push(this.counted(running, 'Now_OneRuns', 'Now_Run') + (waiting > 0 ? ', ' + this.counted(waiting, 'Now_OneWaits', 'Now_Wait') : '.'));
+    else parts.push(waiting > 0 ? this.counted(waiting, 'Now_OneJobWaits', 'Now_JobsWait') : this.t('Now_NothingRuns'));
+    if (done > 0) parts.push(this.t('Now_DoneToday', this.number(done)));
+    return parts.join(' ');
+  }
+
+  // "Failed on pc · 5 min ago · exit code 1".
+  failureDetail(job, now) {
+    const parts = [job.device ? this.t('JobOnDevice', this.state(job.state), job.device) : this.state(job.state)];
+    if (job.finished !== null) parts.push(this.ago(job.finished, now));
+    if (job.state === 'failed' && job.exitCode !== null) parts.push(this.exitText(job.exitCode));
+    return parts.join(separator);
+  }
+
+  // What an exit code says: 137 is a program stopped by force, as happens when memory runs out.
+  exitText(code) { return code === 137 ? this.t('ExitMemory') : this.t('ExitCode', code); }
+
+  // "done by 14:53", nothing when nobody can tell.
+  doneBy(finish, now) { return finish === null ? '' : this.t('DoneBy', this.moment(finish, now)); }
+
+  // Why a waiting job has not started. When no device fits it that comes first, with the reason once if it
+  // is the same everywhere, else per device.
+  queueReason({job, stuck}) {
+    if (!stuck) return this.waitsFor(job) || this.waitingReason(job) || this.state(job.state);
+    const reasons = countedFor(job).filter(e => e.reason || e.reasonCode).map(e => [e.device, this.reason(e.reasonCode, e.reason)]);
+    const same = new Set(reasons.map(([, text]) => text)).size === 1;
+    const why = reasons.length === 0 ? this.waitingReason(job) : same ? reasons[0][1] : reasons.map(r => r.join(': ')).join(', ');
+    return why ? this.t('Stuck_Because', why) : this.t('Stuck_NoReason');
+  }
+
+  // "by hand: vps · put first", nothing when the hub decides alone.
+  placementNote({placement}) {
+    return [placement?.device && this.t('Placed_ByHand', placement.device), placement?.first && this.t('Placed_First')].filter(Boolean).join(separator);
+  }
+
+  more(count) { return this.counted(count, 'OneMore', 'More'); }
+
+  // Assigning. An option is one of assignment() in control.js, null for "automatic".
+
+  automaticDetail({best}) { return best ? this.t('Assign_AutomaticDetail', best.device, this.minutesUp(best.finish)) : this.t('Assign_AutomaticNone'); }
+
+  // "free in 3 min · done in 5 min", or what keeps the job off the device. status is what the device does.
+  assignDetail({kind, estimate: e}, status) {
+    if (isBoundElsewhere(e)) return status;
+    if (kind === 'blocked' || kind === 'impossible') return this.reason(e.reasonCode, e.reason);
+    const first = kind === 'asleep' ? this.t('Assign_Asleep') : kind === 'free' ? this.t('Assign_Free')
+      : e.wait > 0 ? this.t('Assign_FreeIn', this.minutesUp(e.wait)) : this.t('Assign_Busy');
+    return e.finish === null ? first : first + separator + this.t('Assign_DoneIn', this.minutesUp(e.finish));
+  }
+
+  // What the button does with the chosen device.
+  assignButton(option, force) {
+    if (!option) return this.t('Assign_LetHub');
+    const key = {asleep: 'Assign_Wake', free: 'Assign_Start'}[option.kind] ?? (force && option.canForce ? 'Assign_Anyway' : 'Assign_Reserve');
+    return this.t(key, option.device);
+  }
+
+  // What the choice costs, before it is made.
+  assignHint(option, best, force, status) {
+    if (!option) return '';
+    const forced = force && option.canForce;
+    if (option.estimate?.reasonCode?.code === 'too_slow') return this.t('Assign_TooSlow', option.device);
+    if (option.kind === 'busy' && forced) return this.t('Assign_SlowsOthers', option.device);
+    if (option.kind === 'blocked') return this.t(forced ? 'Assign_StartsAnyway' : 'Assign_WaitsFor', option.device, this.assignDetail(option, status));
+    return option.later && best ? this.t('Assign_Later', this.minutesUp(option.later), best.device) : '';
+  }
+
+  // The exception a device computes through.
+
+  extensionName({until, tomorrow}) { return tomorrow ? this.t('Extend_Tomorrow', this.timeOfDay(until)) : this.timeOfDay(until); }
+
+  // What an exception does and what comes after it.
+  extendEffect(device, now) {
+    const then = {'after-job': 'Extend_ThenAfterJob', now: 'Extend_ThenPaused'}[(extensionOf(device, now)?.then ?? device.paused)] ?? 'Extend_ThenNormal';
+    return this.t('Extend_Meanwhile', device.name) + ' ' + this.t(then, device.name);
+  }
+
+  // "Exception until 01:00, set on mac", nothing without one.
+  extensionNote(device, now) {
+    const e = extensionOf(device, now);
+    return e?.by ? this.t('Extended_By', this.timeOfDay(e.until), e.by) : this.extensionShort(device, now);
+  }
+
+  extensionShort(device, now) { return this.untilText('Extended', device, now); }
+
+  // Beside the name of the device: "until 01:00".
+  extensionMark(device, now) { return this.untilText('Extended_Short', device, now); }
+
+  untilText(key, device, now) {
+    const e = extensionOf(device, now);
+    return e ? this.t(key, this.timeOfDay(e.until)) : '';
   }
 
   // Devices.
@@ -212,6 +378,18 @@ export class Format {
     return more === 0 ? name : more === 1 ? this.t('AndOneMore', name) : this.t('AndMore', name, more);
   }
 
+  // The same, and for a full device when it has room again.
+  deviceStatusWithRoom(device, jobs, now) {
+    const status = this.deviceStatus(device, jobs, now), full = device.busyUntil > now && device.running.length > 0;
+    return full ? status + separator + this.t('Device_RoomIn', this.minutesUp((device.busyUntil - now) / 1000)) : status;
+  }
+
+  // The busiest part of a device: "CPU 24 %" or "GPU 100 %".
+  loadLabel({cpu, gpu}) { return gpu > cpu ? this.t('Gpu', this.percent(gpu)) : this.t('Cpu', this.percent(cpu)); }
+
+  // Both parts, for the pointer.
+  loadDetail({cpu, gpu}) { return this.t('Cpu', this.percent(cpu)) + (gpu === null ? '' : separator + this.t('Gpu', this.percent(gpu))); }
+
   // What a device has and how much of it is in use now.
   deviceFigures({cpu, cores, sensors, memory, disk}) {
     const said = (...parts) => parts.filter(Boolean).join(separator);
@@ -219,7 +397,7 @@ export class Format {
     const list = [[this.t('Device_Processor'), this.percent(cpu), said(cores > 0 && this.t('Device_Cores', cores), measured('cpu_temp'))]];
     if ('gpu_percent' in sensors) list.push([this.t('Device_Graphics'), this.percent(sensors.gpu_percent), said(measured('gpu_temp'), measured('gpu_watts'))]);
     if (memory.total > 0) list.push([this.t('Device_MemoryFree'), this.bytes(memory.free), this.t('Device_Of', this.bytes(memory.total))]);
-    if (disk.free > 0) list.push([this.t('Device_DiskFree'), this.bytes(disk.free), disk.cache > 0 ? this.t('Device_Cache', this.bytes(disk.cache)) : '\u{a0}']);
+    if (disk.free > 0) list.push([this.t('Device_DiskFree'), this.bytes(disk.free), disk.cache > 0 ? this.t('Device_Cache', this.bytes(disk.cache)) : '']);
     return list;
   }
 
@@ -231,7 +409,7 @@ export class Format {
       [this.t('Device_Memory'), this.bytes(limits.memory)],
       [this.t('Device_Graphics'), this.t(limits.gpu ? 'Device_Yes' : 'Device_No')],
       [this.t('Device_LimitJobs'), this.jobCount(limits.jobs)],
-      [this.t('Nav_Projects'), projects.length ? projects.join(', ') : this.t('Device_AllProjects')],
+      [this.t('Device_Projects'), projects.length ? projects.join(', ') : this.t('Device_AllProjects')],
     ];
   }
 
@@ -240,12 +418,15 @@ export class Format {
     // A number stays together with its unit.
     const whole = text => text.replaceAll(' ', '\u{a0}');
     const found = influences.filter(i => Math.abs(i.effect) >= 0.01).sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect)).slice(0, 3)
-      .map(({sensor, effect, mean, spread}) => this.t(effect > 0 ? 'Device_Longer' : 'Device_Shorter', this.texts['Sensor_' + sensor] ?? sensor.replaceAll('_', ' '),
+      .map(({sensor, effect, mean, spread}) => this.t(effect > 0 ? 'Device_Longer' : 'Device_Shorter', this.sensorName(sensor),
         whole(this.measured(sensor, mean + spread)), whole(this.measured(sensor, mean)), whole(this.percent(100 * Math.abs(effect)))));
     // A device that takes one job at a time never has two side by side.
     if (limits.jobs !== 1 && runs > 0 && slowdown >= 0.05) found.unshift(this.t('Device_Beside', whole(this.percent(100 * slowdown))));
     return found.length ? found : [this.t('Device_NothingSlows', this.number(runs))];
   }
+
+  // A measured value in words; one this version does not know keeps the hub's name.
+  sensorName(sensor) { return this.texts['Sensor_' + sensor] ?? sensor.replaceAll('_', ' '); }
 
   // A measured value with the unit its name implies.
   measured(sensor, value) {
@@ -268,11 +449,16 @@ export class Format {
     return (span === 'week' ? this.barLabel(at, 'weekday') + ' ' : '') + this.timeOfDay(at) + ': ' + parts.join(separator);
   }
 
-  // Statistics.
+  // The history and the statistics.
+
+  // "21 to 40 of 147"; "of more than 1,000" while the hub has rows that were not asked for yet.
+  pageRange(page, size, rows, more) {
+    return this.t(more ? 'PageRangeMore' : 'PageRange', this.number((page - 1) * size + 1), this.number(Math.min(page * size, rows)), this.number(rows));
+  }
 
   range(days) { return days === null ? this.t('Span_All') : days === 1 ? this.t('Period_Today') : this.t('Span_Days', days); }
 
-  jobCount(count) { return count === 1 ? this.t('Stats_OneJob') : this.t('Stats_JobCount', this.number(count)); }
+  jobCount(count) { return this.counted(count, 'Stats_OneJob', 'Stats_JobCount'); }
 
   // "Compute time today", "… in the last 7 days" or "… since Dec 17, 2026".
   statisticsTitle({range, days, since}) {
@@ -296,7 +482,7 @@ export class Format {
       [this.t('Jobs'), this.number(m.count), m.count > 0 ? spread : none],
       [this.t('Kpi_Computed'), m.compute > 0 ? this.length(m.compute) : '–', m.count > 0 ? this.t('Stats_PerJob', this.length(m.compute / m.count)) : none],
       m.counted === 0 ? [this.t('Kpi_Succeeded'), '–', none]
-        : [this.t('Kpi_Succeeded'), this.percent(m.succeeded / m.counted * 100), m.failed ? this.t('Kpi_Failed', this.number(m.failed)) : this.t('Kpi_NoneFailed'), m.failed ? 'bad' : 'soft'],
+        : [this.t('Kpi_Succeeded'), this.percent(m.succeeded / m.counted * 100), m.failed ? this.t('Kpi_Failed', this.number(m.failed)) : this.t('Kpi_NoneFailed')],
     ];
     if (m.saved > 0) list.push([this.t('Kpi_Faster'), this.length(m.saved), this.t('Kpi_FasterDetail')]);
     return list;
@@ -311,15 +497,18 @@ export class Format {
   // Why a device takes no job, or a job has no device. A code this version does not know shows the hub's
   // own words.
   reason(reason, text) {
-    const plain = (text ?? '').trim(), words = plain.charAt(0).toLocaleUpperCase(this.locale) + plain.slice(1);
+    const plain = (text ?? '').trim(), words = this.capital(plain);
     if (!reason) return words;
     const args = {...reason.args ?? {}};
     if (reason.code === 'other') return this.reason(null, args.text ?? plain);
     if (reason.code === 'disk_low') for (const key of ['free', 'need']) args[key] = this.humanBytes(args[key]);
     const key = 'Code_' + reason.code;
     if (!(key in this.texts)) return words || reason.code;
-    return this.named(args.runs === '1' && key + '_one' in this.texts ? key + '_one' : key, args);
+    const said = this.named(args.runs === '1' && key + '_one' in this.texts ? key + '_one' : key, args);
+    return args.runs && args.passed === '0' ? this.named('Code_none_passed', {text: said}) : said;
   }
+
+  capital(text) { return text.charAt(0).toLocaleUpperCase(this.locale) + text.slice(1); }
 
   // A size the hub wrote as "4.0 GiB", in the number format of the browser.
   humanBytes(text) {
@@ -330,6 +519,8 @@ export class Format {
   // Why something did not work.
   problem(error) {
     if (error.code === 'stopped') return this.t('Web_Stopped');
+    // The hub's own refusals say what was wrong.
+    if (error.code === 'not_possible' && error.reason) return this.reason(error.reason, '');
     const key = problemKeys[error.code];
     return key ? this.t(key) : this.t('Web_Error', error.status || error.code || '?');
   }

@@ -1,47 +1,31 @@
-// The charts, drawn with plain elements in the colors of the devices.
+// The charts, drawn with plain elements.
 import {h} from './dom.js';
-import {deviceColor, dot, line} from './parts.js';
-import {isActive, isFailure} from './read.js';
+import {line} from './parts.js';
+import {markOfJob} from './model.js';
+import {isActive} from './read.js';
 import {separator} from './format.js';
 
-// Compute time per hour, day, week or month, one segment per device.
+// Compute time per hour, day, week or month. Which device had how much of it is said under the pointer.
 export function bars(app, {unit, bars, max}) {
-  const {f} = app;
-  if (max <= 0) return h('div', {class: 'chart empty'}, h('p', {class: 'soft'}, f.t('Kpi_NoJobs')));
-  const labels = bars.map(b => f.barLabel(b.start, unit));
+  const {f} = app, labels = bars.map(b => f.barLabel(b.start, unit));
   // Many bars have no room for a label each.
-  const every = unit === 'hour' ? 3 : unit === 'weekday' ? 1 : Math.ceil(bars.length / 12);
+  const every = unit === 'hour' ? 3 : unit === 'weekday' ? 1 : Math.floor((bars.length - 1) / 12) + 1;
   // The 30th would touch the 1st.
   const labeled = i => unit === 'day' ? bars.length <= 10 || labels[i] === '1' || labels[i] % 5 === 0 && labels[i] !== '30' : i % every === 0;
-  return h('div', {class: bars.length > 24 ? 'chart narrow' : 'chart'}, bars.map((bar, i) => {
+  return h('div', {class: bars.length > 24 ? 'chart narrow' : 'chart'}, max <= 0 && h('p', {class: 'soft', key: 'none'}, f.t('Kpi_NoJobs')), bars.map((bar, i) => {
     const tip = f.barSpan(bar.start, unit) + ': ' + bar.segments.map(s => s.device + ' ' + f.length(s.time)).join(separator);
-    return h('div', {class: bar.now ? 'bucket now' : 'bucket', 'data-tip': bar.segments.length ? tip : null},
-      h('div', {class: 'stack', role: 'img', 'aria-label': bar.segments.length ? tip : labels[i]},
-        bar.segments.map(s => h('i', {style: {height: s.time / max * 100 + '%', background: `var(--${deviceColor(app, s.device)})`}}))),
+    return h('div', {class: bar.now ? 'bucket now' : 'bucket', key: bar.start, 'data-tip': bar.total > 0 ? tip : null},
+      h('div', {class: 'stack', role: 'img', 'aria-label': bar.total > 0 ? tip : labels[i]}, bar.total > 0 && h('i', {style: {height: bar.total / max * 100 + '%'}})),
       h('span', null, labeled(i) && labels[i]));
   }));
 }
 
-export const legend = (app, {bars}) => h('div', {class: 'legend'}, [...new Set(bars.flatMap(b => b.segments.map(s => s.device)))]
-  .map(name => h('span', null, dot(deviceColor(app, name)), line(name, 'mono soft'))));
+// Graphics stand out from the rest, memory stays behind it.
+const curveColors = {cpu_percent: 'accent', cpu_temp: 'accent', gpu_percent: 'text', gpu_temp: 'text', memory: 'done'};
+const curveColor = ({name}) => `var(--${curveColors[name]})`;
 
-// The load of the last hour. Minutes without a sign of life stay empty.
-export function curve(points, color) {
-  const width = 56, height = 16;
-  let path = '', drawing = false;
-  points.forEach((value, i) => {
-    if (value !== null) {
-      const at = `${(i * width / (points.length - 1)).toFixed(1)} ${(1 + (height - 2) * (1 - value / 100)).toFixed(1)}`;
-      // A single reading shows as a short dash.
-      path += drawing ? 'L' + at : 'M' + at + 'h1.5M' + at;
-    }
-    drawing = value !== null;
-  });
-  return h('svg', {class: 'curve', viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true'}, h('path', {d: path, style: {stroke: `var(--${color})`}}));
-}
-
-const curveColors = {cpu_percent: 'blue', cpu_temp: 'blue', gpu_percent: 'purple', gpu_temp: 'purple', memory: 'teal'};
-export const curveLegend = (f, lines) => h('div', {class: 'legend'}, lines.map(l => h('span', null, dot('device-' + curveColors[l.name]), line(f.curveName(l.name), 'soft'))));
+export const curveLegend = (f, lines, title) => h('div', {class: 'legend'}, title && h('h3', null, title),
+  lines.map(l => h('span', null, h('i', {style: {background: curveColor(l)}}), f.curveName(l.name))));
 
 // Values of a device over time as lines between two marks. Where nothing was measured the lines have a gap.
 export function curvesOf(f, {span, start, end, step, ticks}, lines, marks, unit) {
@@ -56,30 +40,32 @@ export function curvesOf(f, {span, start, end, step, ticks}, lines, marks, unit)
     h('div', {class: 'marks'}, marks.map(m => h('span', {style: {bottom: up(m) + '%'}}, f.measured(unit, m)))),
     h('div', {class: 'area'},
       marks.map(m => h('hr', {style: {bottom: up(m) + '%'}})),
-      h('svg', {viewBox: `0 0 ${count} 100`, preserveAspectRatio: 'none', 'aria-hidden': 'true'}, lines.map(l => h('path', {d: path(l.points), style: {stroke: `var(--device-${curveColors[l.name]})`}}))),
+      h('svg', {viewBox: `0 0 ${count} 100`, preserveAspectRatio: 'none', 'aria-hidden': 'true'}, lines.map(l => h('path', {d: path(l.points), style: {stroke: curveColor(l)}}))),
       h('div', {class: 'steps'}, Array.from({length: count}, (_, i) => h('i', {'data-tip': f.curveTip(span, start + i * step, lines, i)})))),
-    h('div', {class: 'ticks'}, ticks.map(t => h('span', {style: {left: (t - start) / (end - start) * 100 + '%'}}, span === 'week' ? f.barLabel(t, 'weekday') : f.timeOfDay(t)))));
+    h('div', {class: 'ticks ' + span}, ticks.map(t => h('span', {style: {left: (t - start) / (end - start) * 100 + '%'}}, span === 'week' ? f.barLabel(t, 'weekday') : f.timeOfDay(t)))));
 }
 
-// A day: one row per device, one bar per job, and a line for now.
-export function day(app, model, open) {
+const rowHeight = 28, rowGap = 6, laneGap = 2, laneHeights = [0, 14, 7, 6];
+
+// A day: one row per device, one bar per job, jobs side by side above each other, and a line for now.
+export function day(app, model) {
   const {f} = app, span = model.end - model.start;
   const at = t => (t - model.start) / span * 100 + '%';
   return h('div', {class: 'day'},
-    h('div', {class: 'names'}, model.rows.map(r => line(r.device, 'mono soft'))),
-    h('div', {class: 'plot'},
-      model.rows.map(row => h('div', {class: 'lane', key: row.device}, row.bars.map(bar => {
-        const color = `var(--${isFailure(bar.job) ? 'failure' : deviceColor(app, row.device)})`;
-        const end = Math.max(bar.end, bar.start + span / 300);
-        const until = isActive(bar.job) ? f.state(bar.job.state) : f.timeOfDay(bar.end);
-        const tip = f.jobName(bar.job) + '\n' + f.timeOfDay(bar.start) + ' – ' + until + (isActive(bar.job) ? '' : separator + f.state(bar.job.state));
-        return [
-          bar.due !== null && bar.due > end && h('i', {class: 'due', key: 'due-' + bar.job.id, style: {left: at(end), width: (Math.min(bar.due, model.end) - end) / span * 100 + '%', background: color}}),
-          h('button', {type: 'button', key: bar.job.id, 'data-tip': tip, 'aria-label': tip, onclick: () => open(bar.job), style: {left: at(bar.start), width: (end - bar.start) / span * 100 + '%', background: color}}),
-        ];
-      }))),
-      model.now !== null && h('div', {class: 'now', key: 'now', style: {left: at(model.now)}}),
-      h('div', {class: 'ticks', key: 'ticks'}, model.ticks.map(t => h('span', {class: t === model.end ? 'last' : null, style: {left: at(t)}}, f.timeOfDay(t))))));
+    model.rows.map(row => [line(row.device, 'mono soft'), h('div', {class: 'track', key: row.device}, row.bars.map(bar => {
+      const {job, lane, lanes} = bar, height = laneHeights[lanes], active = isActive(job);
+      const place = {top: (rowHeight - lanes * height - (lanes - 1) * laneGap) / 2 + lane * (height + laneGap) + 'px', height: height + 'px'};
+      const end = Math.max(bar.end, bar.start + span / 400);
+      const tip = f.jobName(job) + '\n' + f.timeOfDay(bar.start) + ' – ' + (active ? '' : f.timeOfDay(bar.end) + separator) + f.state(job.state);
+      return [
+        // The rest of the forecast of a running job.
+        bar.due !== null && bar.due > end && h('i', {class: 'due', key: 'due ' + job.id, style: {...place, left: at(end), width: (Math.min(bar.due, model.end) - end) / span * 100 + '%'}}),
+        h('button', {type: 'button', key: job.id, class: job.state === 'cancelled' ? 'cancelled' : markOfJob(job), 'data-tip': tip, 'aria-label': tip, onclick: () => app.openLog(job), style: {...place, left: at(bar.start), width: (end - bar.start) / span * 100 + '%'}}),
+      ];
+    }))]),
+    h('div', {class: 'times'},
+      model.now !== null && h('div', {class: 'now', key: 'now', style: {left: at(model.now), height: model.rows.length * (rowHeight + rowGap) - rowGap + 'px'}}),
+      model.ticks.map(t => h('span', {style: {left: `clamp(var(--half), ${at(t)}, 100% - var(--half))`}}, f.timeOfDay(t)))));
 }
 
 // The label under the pointer, for everything with data-tip.

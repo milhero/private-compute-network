@@ -1,45 +1,72 @@
-// The statistics: how much the devices did today, in the last days or ever, over time and by device and
-// project.
+// The statistics: how much the devices did today, in the last days or ever, over time and by device, and
+// each project with how often it succeeds and where it runs fastest.
 import {h} from './dom.js';
-import {bars, legend} from './charts.js';
-import {card, deviceColor, failure, figures, line, pageOf, segments} from './parts.js';
-import {ranges, startOfDay, statistics} from './model.js';
+import {bars} from './charts.js';
+import {button, empty, failure, figures, heading, icon, jobRow, line, pageOf, section, segments} from './parts.js';
+import {projects, ranges, rangeStart, startOfDay, statistics} from './model.js';
 import {separator} from './format.js';
+
+const mostDevices = 8, mostJobs = 10_000;
 
 export function statisticsPage(app) {
   const {f, net, state, now} = app, {range} = state;
   const known = net.useNext('statistics', `statistics ${range} ${startOfDay(now)}`, async () => {
-    const [devices, projects] = await Promise.all(['device', 'project'].map(group => net.statsOf(range, group, now)));
-    return {range, devices, projects};
+    const [stats, jobs] = await Promise.all([net.statsOf(range, now), net.everyJob(rangeStart(range, now), mostJobs)]);
+    return {range, stats, jobs};
   });
-  const model = known.value && statistics({...known.value, members: net.members, now});
-  const title = f.t('Nav_Statistics');
-  return pageOf(title, segments(range, Object.entries(ranges).map(([name, days]) => [name, f.range(days)]), range => app.set({range}), title),
+  const title = f.t('Nav_Statistics'), model = known.value && statistics({...known.value, members: net.members, now});
+  return pageOf('statistics', heading(title), segments(range, Object.entries(ranges).map(([name, days]) => [name, f.range(days)]), range => app.set({range}), title),
     known.problem ? failure(app, known.problem) : model && [
       figures(f.statisticsFigures(model)),
-      card('', h('div', {class: 'title'}, h('h2', null, f.statisticsTitle(model)), line(f.busiest(model), 'soft'), legend(app, model.chart)), bars(app, model.chart)),
-      h('div', {class: 'columns even'},
-        card('', h('h2', null, f.t('Devices')), usage(app, model, model.devices, row => deviceColor(app, row.name), row => ({device: row.name}))),
-        card('', h('h2', null, f.t('Nav_Projects')), usage(app, model, model.projects, () => 'text-secondary', row => ({project: row.name})))),
+      section(f.statisticsTitle(model), h('span', {class: 'soft'}, f.busiest(model)), bars(app, model.chart)),
+      section(f.t('Stats_DeviceTime'), null, usage(app, model)),
+      section(f.t('Device_Projects'), null, projectTable(app, known.value)),
     ]);
 }
 
-const most = 8;
+const bar = share => h('i', {class: 'bar', style: {width: Math.max(0.5, share * 100) + '%'}});
 
-function usage(app, {range, days}, rows, color, filter) {
-  const {f} = app;
-  if (rows.length === 0) return h('p', {class: 'soft'}, f.t('Kpi_NoJobs'));
-  const shown = rows.slice(0, most).map(row => {
-    const content = [
-      h('span', {class: 'name'}, h('b', {class: 'mono'}, row.name), line(f.used(row, days), 'soft')),
-      h('span', null, row.jobs > 0 && f.jobCount(row.jobs) + separator + f.length(row.compute)),
-      h('div', {class: 'track'}, h('i', {style: {width: row.share * 100 + '%', background: `var(--${color(row)})`}})),
-      h('span', {class: 'soft'}, f.percent(row.share * 100)),
-    ];
+function usage(app, {range, days, devices}) {
+  const {f} = app, most = Math.max(...devices.map(d => d.share)), more = devices.length - mostDevices;
+  if (devices.length === 0) return empty(f.t('Kpi_NoJobs'));
+  return h('div', {class: 'usages'}, devices.slice(0, mostDevices).map(d => {
+    const said = d.jobs > 0 ? [f.length(d.compute), f.jobCount(d.jobs), f.percent(d.share * 100)].join(separator) : f.t('Stats_Unused');
+    const content = [line(d.name, d.jobs > 0 ? 'mono' : 'mono soft'), h('span', null, d.share > 0 && bar(d.share / most)), h('span', {class: 'soft', title: d.jobs > 0 ? f.used(d, days) || null : null}, said)];
     // Without a run there is nothing in the history to show.
-    if (row.jobs === 0) return h('div', {class: 'usage', key: row.name}, content);
-    return h('button', {type: 'button', class: 'usage', key: row.name, title: f.t('Stats_ShowRuns'), onclick: () => app.showRuns({...filter(row), range})}, content);
-  });
-  const more = rows.length - most;
-  return [shown, more > 0 && h('p', {class: 'soft'}, more === 1 ? f.t('OneMore') : f.t('More', more))];
+    return d.jobs === 0 ? h('div', {class: 'usage', key: d.name}, content)
+      : h('button', {type: 'button', class: 'usage row', key: d.name, title: f.t('Stats_ShowRuns'), onclick: () => app.showRuns({device: d.name, range})}, content);
+  }), more > 0 && h('p', {class: 'soft'}, f.more(more)));
+}
+
+function projectTable(app, {range, jobs}) {
+  const {f, state, now} = app, list = projects(jobs);
+  if (list.length === 0) return empty(f.t('Stats_ProjectsEmpty'));
+  const toggle = name => {
+    if (!state.projects.delete(name)) state.projects.add(name);
+    app.redraw();
+  };
+  return h('div', {class: 'projects'},
+    h('div', {class: 'head'}, h('span'), ['Column_Project', 'Stats_Runs', 'Stats_Success', 'Stats_Typical', 'Stats_Fastest', 'Stats_LastRun'].map(c => h('span', null, f.t(c)))),
+    list.map(p => {
+      const open = state.projects.has(p.project);
+      return h('div', {class: 'project', key: p.project},
+        h('button', {type: 'button', class: 'row', 'aria-expanded': String(open), onclick: () => toggle(p.project)},
+          icon('right'), line(p.project, 'mono strong'), line(f.number(p.count), 'soft'),
+          line(p.share === null ? '–' : f.percent(p.share * 100), 'soft', p.failed > 0 ? f.t('Kpi_Failed', f.number(p.failed)) : null),
+          line(p.typical === null ? '–' : f.length(p.typical), 'soft', p.compared), line(p.fastest ?? '–', p.fastest ? 'mono soft' : 'soft'), line(f.dateAndTime(p.last, now), 'soft')),
+        open && projectDetails(app, p, range));
+    }),
+    // More runs than are asked for: say that the figures come from the newest ones.
+    jobs.length >= mostJobs && h('p', {class: 'soft'}, f.t('Projects_Newest', f.number(mostJobs))));
+}
+
+// Under an open project: how long its most compared job takes on each device, and its last runs.
+function projectDetails(app, p, range) {
+  const {f, now} = app, longest = Math.max(...p.medians.map(m => m.time));
+  return h('div', {class: 'columns'},
+    h('div', null, h('h3', null, f.t('Projects_Median'), p.compared && h('span', {class: 'mono'}, p.compared)), p.medians.length === 0 && h('p', {class: 'soft'}, '–'),
+      p.medians.map(m => h('div', {class: 'median', key: m.device}, line(m.device, p.fastest === m.device ? 'mono strong' : 'mono'), h('span', null, bar(m.time / longest)), h('span', {class: 'soft'}, f.length(m.time))))),
+    h('div', null, h('h3', null, f.t('Projects_LastRuns')),
+      p.runs.map(job => jobRow(app, job, f.place(job), job.finished === null ? '' : f.dateAndTime(job.finished, now))),
+      button(f.t('Stats_ShowRuns'), () => app.showRuns({project: p.project, range}), 'quiet outdented')));
 }

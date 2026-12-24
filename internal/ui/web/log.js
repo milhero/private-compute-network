@@ -1,6 +1,6 @@
 // A job's log beside the page. A log that grows is followed; only the end of a very long one is kept.
 import {h} from './dom.js';
-import {button, details, icon, line} from './parts.js';
+import {details, iconButton, line} from './parts.js';
 import {isEnded, readJob} from './read.js';
 import {tidyLog} from './model.js';
 
@@ -9,7 +9,7 @@ const most = 200_000, drawEvery = 150;
 export class Log {
   // job is null when only its id is known, from the address.
   constructor(app, id, job) {
-    Object.assign(this, {app, id, job: job ?? readJob({id}), text: '', shown: '', live: !job || !isEnded(job), note: '', atEnd: true});
+    Object.assign(this, {app, id, job: job ?? readJob({id}), text: '', shown: '', live: !job || !isEnded(job), note: '', atEnd: true, copied: false});
     this.stop = new AbortController();
     if (!job) this.find();
     this.read();
@@ -46,13 +46,22 @@ export class Log {
     this.app.redraw();
   }
 
+  copy() {
+    const {app} = this, done = copied => { this.copied = copied; app.redraw(); };
+    navigator.clipboard.writeText(this.shown).then(() => {
+      done(true);
+      setTimeout(done, 2000, false);
+    }, () => {});
+  }
+
   view() {
     const {app} = this, {f} = app;
     this.job = app.net.jobs.find(j => j.id === this.id) ?? this.job;
     const note = this.note || (!this.live && this.shown === '' ? f.t('Log_Empty') : '');
-    return h('aside', {class: 'log', key: this.id, 'aria-label': f.t('Log_Title', this.job.title)},
-      h('header', null, line(f.t('Log_Title', this.job.title), 'strong', f.jobName(this.job)), this.live && h('span', {class: 'live'}, f.t('Log_Live')),
-        button(icon('close'), () => app.closeLog(), 'quiet', {'aria-label': f.t('Log_Close'), title: f.t('Log_Close')})),
+    return h('aside', {class: 'log', key: this.id, tabindex: '-1', 'aria-label': f.t('Log_Title', this.job.title), drawn: el => { if (!this.focused) el.focus(); this.focused = true; }},
+      h('header', null, h('h2', null, line(f.t('Log_Title', this.job.title), '', f.jobName(this.job))), this.live && h('span', {class: 'live'}, f.t('Log_Live')),
+        iconButton(this.copied ? 'check' : 'copy', f.t(this.copied ? 'Log_Copied' : 'Log_Copy'), () => this.copy(), {disabled: this.shown === ''}),
+        iconButton('close', f.t('Close'), () => app.closeLog())),
       details(app, this.job),
       h('pre', {tabindex: '0', class: note ? 'soft' : null,
         // It stays at the end while the reader is there, and keeps its place otherwise.

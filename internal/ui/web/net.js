@@ -8,10 +8,10 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const year = 365, mostYears = 20;
 
 export class Problem extends Error {
-  constructor(code, status = 0) {
+  // reason is what the hub gives as a code beside a refusal.
+  constructor(code, status = 0, reason = null) {
     super(code || String(status));
-    this.code = code;
-    this.status = status;
+    Object.assign(this, {code, status, reason});
   }
 }
 
@@ -44,7 +44,7 @@ export class Net {
     }
     if (answer.ok) return answer;
     const said = await answer.json().catch(() => ({}));
-    throw new Problem(said.code ?? '', answer.status);
+    throw new Problem(said.code ?? '', answer.status, said.reason);
   }
 
   async get(path) { return (await this.request('GET', path)).json(); }
@@ -130,7 +130,10 @@ export class Net {
     // An event carries a job without its outlook; the last one stands until the next list.
     if (before && !isEnded(job) && job.estimates.length === 0) {
       job.estimates = before.estimates;
-      if (job.state === 'queued' && !job.waiting) [job.waiting, job.waitingReason] = [before.waiting, before.waitingReason];
+      job.needs ??= before.needs;
+      // The end belongs to one start of the job.
+      if (job.started === before.started) [job.ends, job.endsLate] = [job.ends ?? before.ends, job.endsLate ?? before.endsLate];
+      if (job.state === 'queued' && !job.waiting) [job.waiting, job.waitingReason, job.waitingDevice] = [before.waiting, before.waitingReason, before.waitingDevice];
     }
     this.jobs = [job, ...this.jobs.filter(j => j.id !== job.id)].sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
     if (before && isEnded(job) && !isEnded(before)) this.outdated();
@@ -180,18 +183,18 @@ export class Net {
     return this.shown.get(place) ?? known;
   }
 
-  async stats({from, to, bucket, group}) {
-    return readStats(await this.get('/v1/stats?' + new URLSearchParams({from: new Date(from).toISOString(), to: new Date(to).toISOString(), bucket, tz: zone, group})));
+  async stats({from, to, bucket}) {
+    return readStats(await this.get('/v1/stats?' + new URLSearchParams({from: new Date(from).toISOString(), to: new Date(to).toISOString(), bucket, tz: zone, group: 'device'})));
   }
 
-  // What each device or project did in a range of days. Everything is asked for year by year, back to one
-  // without a job.
-  async statsOf(range, group, now) {
+  // What each device did in a range of days. Everything is asked for year by year, back to one without a
+  // job.
+  async statsOf(range, now) {
     const parts = [], days = ranges[range] ?? year;
     let to = startOfDay(now, 1);
     do {
       const from = startOfDay(to, -days);
-      parts.unshift(await this.stats({from, to, bucket: range === 'today' ? 'hour' : 'day', group}));
+      parts.unshift(await this.stats({from, to, bucket: range === 'today' ? 'hour' : 'day'}));
       to = from;
     } while (range === 'all' && parts[0].totals.length > 0 && parts.length < mostYears);
     return joined(parts);
