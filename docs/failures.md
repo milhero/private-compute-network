@@ -53,6 +53,16 @@ a PC switched on by hand later is never shut down as idle by the hub. Test:
 `TestPassForgetsWakeAfterSwitchOffByHand`. While someone uses the PC, it takes no jobs and running
 ones are throttled ([power.md](power.md)).
 
+## The device runs out of memory
+
+A job never gets more memory than its limit, but other programs on the device can use up the rest. With
+Docker, Linux then ends the job's programs first and leaves those of the person alone; the job fails, usually
+with exit code 137. Tests: `TestRunArgsAreLockedDown`,
+`TestServiceArgs`.
+
+On a Windows PC this can also stop WSL, and the agent with it. The scheduled task that keeps WSL running
+starts it again within 5 minutes, and the hub hands the job out again.
+
 ## A disk is almost full
 
 - **Device**: below `min_disk_free` (default 5G) it trims its cache, then deletes the images it fetched, and if that is not enough it

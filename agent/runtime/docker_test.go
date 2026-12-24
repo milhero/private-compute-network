@@ -27,7 +27,7 @@ func TestRunArgsAreLockedDown(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"--cap-drop ALL", "--security-opt no-new-privileges", "--label pcn.managed=true", "--label pcn.job=j-1",
-		"--network pcn-j-1", "--memory-swap 4294967296", "--pids-limit 4096", "--user 1000:1000", "--env-file /var/lib/pcn/jobs/j-1/env"} {
+		"--network pcn-j-1", "--memory-swap 4294967296", "--pids-limit 4096", "--oom-score-adj 1000", "--user 1000:1000", "--env-file /var/lib/pcn/jobs/j-1/env"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %s", want, joined)
 		}
@@ -57,7 +57,7 @@ func TestRunArgsAreLockedDown(t *testing.T) {
 func TestServiceArgs(t *testing.T) {
 	args := ServiceArgs(ServiceSpec{JobID: "j-1", Name: "db", Image: "mariadb:10.11", Network: "pcn-j-1", Tmpfs: []string{"/var/lib/mysql"}})
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"--network-alias db", "--label pcn.managed=true", "--tmpfs /var/lib/mysql:rw,noexec,nosuid,nodev", "--cap-drop ALL", "--cap-add CHOWN", "--cpus 1"} {
+	for _, want := range []string{"--network-alias db", "--label pcn.managed=true", "--tmpfs /var/lib/mysql:rw,noexec,nosuid,nodev", "--cap-drop ALL", "--cap-add CHOWN", "--oom-score-adj 1000", "--cpus 1"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %s", want, joined)
 		}

@@ -54,14 +54,18 @@ if ($Distro) {
         # The account as Windows names it; USERDOMAIN reads WORKGROUP in an SSH session.
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wsl.exe" -Argument "-d $Distro --exec sleep infinity"
-        $trigger = New-ScheduledTaskTrigger -AtStartup
-        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-            -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+        # The second trigger starts it again when WSL has stopped; while it runs, it does nothing.
+        $triggers = @(
+            (New-ScheduledTaskTrigger -AtStartup),
+            (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5))
+        )
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+            -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
         $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
-        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
+        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Settings $settings `
             -Principal $principal -Force | Out-Null
         if ((Get-ScheduledTask -TaskName $taskName).State -ne "Running") { Start-ScheduledTask -TaskName $taskName }
-        Write-Host "Task '$taskName' registered: starts $Distro at boot."
+        Write-Host "Task '$taskName' registered: starts $Distro at boot and keeps it running."
     }
 
     # 2b. The desktop app reads the agent's local API address and token from your Windows folder.
