@@ -1,0 +1,13 @@
+version: 1
+jobs:
+  test:
+    toolbox: node # the tests of pcn ui run its script in Node
+    run: |
+      curl -fsSL "https://go.dev/dl/$(sed -n 's/^toolchain //p' go.mod).linux-$(dpkg --print-architecture).tar.gz" | tar -xz -C /tmp
+      export PATH="/tmp/go/bin:$PATH"
+      go vet ./...
+      go test -timeout 5m -v ./... > test.log || { grep -v "^=== \|^ *--- PASS" test.log; exit 1; }
+      echo "passed $(grep -c "^ *--- PASS" test.log), skipped:"
+      grep -A1 "^ *--- SKIP" test.log || true
+    cache: [go]
+    resources: {cpus: 6, memory: 6G}
