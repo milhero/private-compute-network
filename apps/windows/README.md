@@ -127,6 +127,8 @@ cd apps\windows
 1. Runs the tests (`-SkipTests` leaves them out).
 2. Publishes `PCN.Tray` with `dotnet publish` as an unpackaged, self-contained
    app: a folder with `PCN.Tray.exe` and everything it needs.
+   `licenses\write.ps1` adds `THIRD_PARTY_LICENSES`, with the texts from the
+   NuGet packages. A package without one stops the build.
 3. With `-Install`: copies that folder to
    `%LOCALAPPDATA%\Programs\Private Compute Network`, adds a Start menu entry
    "Private Compute Network" and starts the app. A copy already running from

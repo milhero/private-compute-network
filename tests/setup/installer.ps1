@@ -22,6 +22,9 @@ Run $Installer
 Assert ("$(& "$bin\pcn.exe" --version)" -match 'pcn') 'pcn runs'
 Assert ("$(& "$bin\pcn-agent.exe" service install --dry-run)" -match 'pcn' -and (Test-Path "$bin\linux\pcn-agent")) 'the programs for Linux are there'
 Assert (Test-Path "$app\PCN.Tray.pri") 'the app is complete'
+$licenses = Get-Content "$app\THIRD_PARTY_LICENSES" -Raw
+Assert (-not ('Microsoft.NETCore.App.Runtime', 'Microsoft.WindowsAppSDK', 'H.NotifyIcon.WinUI' | Where-Object { $licenses -notmatch "(?m)^$_" })) 'it has the licenses of what it contains'
+Assert (Test-Path "$bin\THIRD_PARTY_LICENSES") 'so do the programs'
 Assert ((UserPath) -contains $bin) 'pcn is a command'
 Assert (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Private Compute Network.lnk") 'it is in the start menu'
 
