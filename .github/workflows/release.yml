@@ -15,6 +15,7 @@ on:
       - apps/macos/dmg/**
       - apps/windows/build.ps1
       - apps/windows/installer.iss
+      - apps/windows/licenses/**
       - tests/setup/**
       - .github/workflows/release.yml
   workflow_dispatch:

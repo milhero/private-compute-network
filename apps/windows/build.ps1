@@ -88,6 +88,7 @@ $exe = Join-Path $Output 'PCN.Tray.exe'
 if (-not (Test-Path $exe)) { throw "The build did not produce $exe." }
 # The app's strings and its compiled App.xaml live in this file; without it the app cannot start.
 if (-not (Test-Path (Join-Path $Output 'PCN.Tray.pri'))) { throw "The build left out PCN.Tray.pri." }
+& (Join-Path $root 'licenses\write.ps1') -App $Output
 Write-Host "    $exe"
 
 if (-not $Install) {
