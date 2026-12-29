@@ -70,6 +70,8 @@ de.InstallingLabel=Das dauert einen Moment.
 [CustomMessages]
 en.About=Installs the app and the command pcn for your Windows account.
 de.About=Installiert die App und den Befehl pcn für dein Windows-Konto.
+en.Licenses=By installing it you accept the <a id="licenses">licenses</a> of the software it contains.
+de.Licenses=Mit der Installation nimmst du die <a id="licenses">Lizenzen</a> der enthaltenen Software an.
 en.Done=Installed
 de.Done=Installiert
 en.Open=&Open app
@@ -89,6 +91,8 @@ de.DeleteLinux=Auch das Linux löschen, in dem die Jobs liefen, samt Zwischenspe
 Type: files; Name: "{app}\bin\*.old"
 
 [Files]
+; For the link on the first page. First, as Setup unpacks everything before it as well.
+Source: "{#App}\THIRD_PARTY_LICENSES"; Flags: dontcopy
 Source: "{#App}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Programs}\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -132,13 +136,30 @@ begin
   Line.SetBounds(Left, ScaleY(152), Width, ScaleY(48));
 end;
 
+procedure OpenLicenses(Sender: TObject; const Link: String; LinkType: TSysLinkType);
+var
+  Code: Integer;
+begin
+  ExtractTemporaryFile('THIRD_PARTY_LICENSES');
+  Exec('notepad.exe', '"' + ExpandConstant('{tmp}\THIRD_PARTY_LICENSES') + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 procedure InitializeWizard;
+var
+  Licenses: TNewLinkLabel;
 begin
   KnownHere := DirExists(ExpandConstant('{localappdata}\{#Name}'));
   WizardForm.ClientHeight := WizardForm.ClientHeight - ScaleY(50);
   Arrange(WizardForm.WelcomePage, WizardForm.WizardBitmapImage, WizardForm.WelcomeLabel1, WizardForm.WelcomeLabel2);
   WizardForm.WelcomeLabel1.Caption := '{#Name}';
   WizardForm.WelcomeLabel2.Caption := CustomMessage('About') + #13#10 + 'Version {#Version}';
+  Licenses := TNewLinkLabel.Create(WizardForm);
+  Licenses.Parent := WizardForm.WelcomePage;
+  Licenses.AutoSize := False;
+  Licenses.SetBounds(WizardForm.WelcomeLabel2.Left, ScaleY(204), WizardForm.WelcomeLabel2.Width, ScaleY(32));
+  Licenses.Caption := CustomMessage('Licenses');
+  Licenses.UseVisualStyle := HighContrastActive;
+  Licenses.OnLinkClick := @OpenLicenses;
   Arrange(WizardForm.FinishedPage, WizardForm.WizardBitmapImage2, WizardForm.FinishedHeadingLabel, WizardForm.FinishedLabel);
   WizardForm.PageNameLabel.Left := WizardForm.PageDescriptionLabel.Left;
   WizardForm.PageNameLabel.Width := WizardForm.PageDescriptionLabel.Width - ScaleX(40);

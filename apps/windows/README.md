@@ -156,7 +156,9 @@ ISCC /DVersion=1.2.3 /DArch=x64 /DApp=publish\win-x64 /DPrograms=..\..\dist\wind
 
 It installs for the current user, to the folder `build.ps1 -Install` uses, with
 the programs in `bin`, and adds that to the user's `PATH`. An update leaves
-running programs alone and starts the hub and the agent again.
+running programs alone and starts the hub and the agent again. The first page
+links to `THIRD_PARTY_LICENSES`: Microsoft wants the users of the Windows App
+SDK to accept its terms.
 `tests/setup/installer.ps1` tries installing, updating and removing on a
 throwaway PC.
 
