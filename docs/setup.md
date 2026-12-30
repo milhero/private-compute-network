@@ -13,6 +13,12 @@ where a job runs and issues the certificates).
 The first two bring the programs along and make them commands. *Set up…* opens a terminal with `pcn setup`,
 the next step below. A server or a computer that only sends jobs needs no app.
 
+The apps are not signed yet, so both systems warn before the first start. On a Mac, open the app once, then choose
+*Open Anyway* in System Settings, Privacy & Security. On Windows, choose *More info*, then *Run anyway*.
+`checksums.txt` of the [release](https://github.com/milhero/private-compute-network/releases/latest) has the
+SHA-256 of every file, and `gh attestation verify FILE --repo milhero/private-compute-network` shows that GitHub
+built it from this repository.
+
 The same again installs a newer version, and the hub and the agent on that computer start again with it.
 Update the computer with the hub first. `make build` puts programs of your own into `dist/<os>-<arch>/`;
 keep the three in one folder.
