@@ -15,10 +15,12 @@
    | `pcn_1.2.3_macos.tar.gz` | the programs without the app, for every Mac |
    | `checksums.txt` | SHA-256 of all of them; `install.sh` compares it |
 
-4. Write what is new below the table with the downloads, and publish. From then on `install.sh`, the links in [setup.md](setup.md) and HACS
+4. Wait for the workflow [toolboxes](../.github/workflows/toolboxes.yml) and make sure that anybody can pull its
+   images, see [below](#toolboxes): a job with `toolbox:` fails without them.
+5. Write what is new below the table with the downloads, and publish. From then on `install.sh`, the links in [setup.md](setup.md) and HACS
    offer the new version.
-5. Homebrew: `deploy/release/cask.sh 1.2.3 checksums.txt` prints the cask for the tap.
-6. winget: `komac update milhero.PrivateComputeNetwork --version 1.2.3 --urls URL URL` with the addresses of
+6. Homebrew: `deploy/release/cask.sh 1.2.3 checksums.txt` prints the cask for the tap.
+7. winget: `komac update milhero.PrivateComputeNetwork --version 1.2.3 --urls URL URL` with the addresses of
    both installers makes the pull request to `microsoft/winget-pkgs`.
 
 The names without a version stay the same from release to release, so that links to
@@ -27,7 +29,7 @@ The names without a version stay the same from release to release, so that links
 ## Signing
 
 Without these secrets of the repository the Mac programs are signed ad hoc, and other Macs refuse to open
-them. The jobs see them for tags only.
+them until somebody chooses *Open Anyway*, as the README and [setup.md](setup.md) say. The jobs see them for tags only.
 
 | Secret | |
 |---|---|
