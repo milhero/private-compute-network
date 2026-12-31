@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"io"
+	"net/netip"
 	"strconv"
 )
 
@@ -37,6 +38,13 @@ type Throttler interface {
 	// Throttle limits every container of a job to cpus at the lowest CPU weight, or restores
 	// their own limits when cpus is 0.
 	Throttle(ctx context.Context, jobID string, cpus float64) error
+}
+
+// Addresser is implemented by engines that give a job's services no names. The job then finds them
+// through a hosts file of its own.
+type Addresser interface {
+	// Address is where a running container answers in network.
+	Address(ctx context.Context, id, network string) (netip.Addr, error)
 }
 
 // Mount binds a host directory into a container.

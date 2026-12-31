@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -218,7 +221,8 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 	if err != nil {
 		return fail(fmt.Errorf("create network: %w", err))
 	}
-	if res.ServiceDigests, err = r.startServices(ctx, job, dir, netw.Name, status); err != nil {
+	var hosts map[string]netip.Addr
+	if res.ServiceDigests, hosts, err = r.startServices(ctx, job, dir, netw.Name, status); err != nil {
 		return fail(err)
 	}
 	// /tmp is a folder of the job on disk, not memory: programs that check free space there see
@@ -231,6 +235,14 @@ func (r *Runner) Run(ctx context.Context, j Job) (res Result) {
 		return fail(err)
 	}
 	mounts := []runtime.Mount{{Source: work, Target: WorkDir}, {Source: tmp, Target: "/tmp"}}
+	if len(hosts) > 0 {
+		self := runtime.ContainerName(runtime.JobRef{ID: job.ID, Project: spec.Project, Name: spec.Label()}, "")
+		path, err := writeHosts(dir, self, hosts)
+		if err != nil {
+			return fail(err)
+		}
+		mounts = append(mounts, runtime.Mount{Source: path, Target: "/etc/hosts", ReadOnly: true})
+	}
 	env := map[string]string{}
 	if spec.TimeZone != "" {
 		env["TZ"] = spec.TimeZone
@@ -504,10 +516,12 @@ func JobLimits(spec api.JobSpec) (cpus float64, memory api.Bytes) {
 	return cpus, spec.Resources.Memory + spec.ServiceMemory()
 }
 
-// startServices starts the services one after the other and returns the digests of their images.
-func (r *Runner) startServices(ctx context.Context, job api.Job, dir, network string, status func(string, ...any)) (map[string]string, error) {
+// startServices starts the services one after the other and returns the digests of their images and,
+// where the engine gives services no names, their addresses.
+func (r *Runner) startServices(ctx context.Context, job api.Job, dir, network string, status func(string, ...any)) (map[string]string, map[string]netip.Addr, error) {
 	spec := job.Spec
 	digests := map[string]string{}
+	hosts := map[string]netip.Addr{}
 	names := make([]string, 0, len(spec.Services))
 	for n := range spec.Services {
 		names = append(names, n)
@@ -517,14 +531,14 @@ func (r *Runner) startServices(ctx context.Context, job api.Job, dir, network st
 		svc := spec.Services[name]
 		imageID, digest, err := r.ensurePublic(ctx, svc.Image, status)
 		if err != nil {
-			return nil, fmt.Errorf("service %s: %w", name, err)
+			return nil, nil, fmt.Errorf("service %s: %w", name, err)
 		}
 		digests[name] = digest
 		envFile := ""
 		if len(svc.Env) > 0 {
 			envFile = filepath.Join(dir, "svc-"+name+".env")
 			if err := writeEnvFile(envFile, svc.Env); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		mem := int64(svc.Memory)
@@ -534,7 +548,12 @@ func (r *Runner) startServices(ctx context.Context, job api.Job, dir, network st
 		id, err := r.RT.StartService(ctx, runtime.ServiceSpec{JobID: job.ID, Project: spec.Project, Job: spec.Label(), Name: name, Image: imageID, Command: svc.Command,
 			EnvFile: envFile, Tmpfs: svc.Tmpfs, Memory: mem, CPUs: svc.CPUs, Preferred: job.Placement.Preferred(), Network: network, DNS: r.DNS})
 		if err != nil {
-			return nil, fmt.Errorf("service %s: %w", name, err)
+			return nil, nil, fmt.Errorf("service %s: %w", name, err)
+		}
+		if a, ok := r.RT.(runtime.Addresser); ok {
+			if hosts[name], err = a.Address(ctx, id, network); err != nil {
+				return nil, nil, fmt.Errorf("service %s: %w", name, err)
+			}
 		}
 		if svc.Ready == "" {
 			continue
@@ -547,23 +566,23 @@ func (r *Runner) startServices(ctx context.Context, job api.Job, dir, network st
 		for {
 			code, err := r.RT.Exec(ctx, id, []string{"sh", "-c", svc.Ready})
 			if err != nil {
-				return nil, fmt.Errorf("service %s: readiness check: %w", name, err)
+				return nil, nil, fmt.Errorf("service %s: readiness check: %w", name, err)
 			}
 			if code == 0 {
 				status("service %s ready after %s", name, time.Since(start).Round(100*time.Millisecond))
 				break
 			}
 			if time.Since(start) > timeout {
-				return nil, fmt.Errorf("service %s not ready after %s", name, timeout)
+				return nil, nil, fmt.Errorf("service %s not ready after %s", name, timeout)
 			}
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			case <-time.After(time.Second):
 			}
 		}
 	}
-	return digests, nil
+	return digests, hosts, nil
 }
 
 // cacheEnv points the usual tools at the mounted cache directory.
@@ -597,6 +616,22 @@ func cacheEnv(kind, dir string) map[string]string {
 		return map[string]string{"NUGET_PACKAGES": dir}
 	}
 	return nil
+}
+
+// writeHosts makes the hosts file of a job whose engine gives its services no names. The file is alone
+// in its folder: Apple container shares the whole folder of a mounted file with the virtual machine.
+func writeHosts(dir, self string, services map[string]netip.Addr) (string, error) {
+	var b strings.Builder
+	b.WriteString("127.0.0.1 localhost\n127.0.1.1 " + self + "\n")
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		b.WriteString(services[name].String() + " " + name + "\n")
+	}
+	folder := filepath.Join(dir, "hosts")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(folder, "hosts")
+	return path, os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 // writeUserFiles writes passwd and group files with root, nobody and the job user ("uid:gid").

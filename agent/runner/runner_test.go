@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -258,6 +259,76 @@ func TestServiceReadiness(t *testing.T) {
 	res = r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: io.Discard})
 	if res.State != api.JobFailed || !strings.Contains(res.Error, "not ready") || fake.Leftovers() != 0 {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// addressed is an engine that gives services no names, as Apple container does.
+type addressed struct {
+	*runtime.Fake
+	err error
+}
+
+func (a addressed) Address(ctx context.Context, id, network string) (netip.Addr, error) {
+	if strings.HasSuffix(id, "-svc-cache") {
+		return netip.MustParseAddr("10.214.0.2"), a.err
+	}
+	return netip.MustParseAddr("10.214.0.3"), a.err
+}
+
+func TestServicesWithoutNamesAreInTheHostsFile(t *testing.T) {
+	r, fake := newRunner(t)
+	var hosts, name string
+	var beside []os.DirEntry
+	fake.RunFunc = func(ctx context.Context, s runtime.RunSpec, out io.Writer) (int, error) {
+		hosts, beside = "", nil
+		name = runtime.ContainerName(runtime.JobRef{ID: s.JobID, Project: s.Project, Name: s.Job}, "")
+		for _, m := range s.Mounts {
+			if m.Target != "/etc/hosts" {
+				continue
+			}
+			if !m.ReadOnly {
+				t.Error("hosts mounted writable")
+			}
+			b, _ := os.ReadFile(m.Source)
+			hosts = string(b)
+			beside, _ = os.ReadDir(filepath.Dir(m.Source))
+		}
+		return 0, nil
+	}
+	services := map[string]api.Service{"db": {Image: "mariadb:10.11"}, "cache": {Image: "redis:8"}}
+	run := func(id string, services map[string]api.Service) Result {
+		l := lease(id)
+		l.Job.Spec.Services = services
+		return r.Run(context.Background(), Job{Lease: l, Snapshot: archive(t, nil), Logs: io.Discard})
+	}
+
+	// Docker names the services itself, so the container keeps its own file.
+	if res := run("j-docker", services); res.State != api.JobSucceeded || hosts != "" {
+		t.Fatalf("%+v hosts:\n%s", res, hosts)
+	}
+
+	r.RT = addressed{Fake: fake}
+	if res := run("j-apple", services); res.State != api.JobSucceeded {
+		t.Fatalf("%+v", res)
+	}
+	want := "127.0.0.1 localhost\n127.0.1.1 " + name + "\n10.214.0.2 cache\n10.214.0.3 db\n"
+	if hosts != want {
+		t.Errorf("hosts:\n%s\nwant:\n%s", hosts, want)
+	}
+	// Apple container shares the whole folder of a mounted file, so secrets must not be beside it.
+	if len(beside) != 1 {
+		t.Errorf("beside the hosts file: %v", beside)
+	}
+	if res := run("j-none", nil); res.State != api.JobSucceeded || hosts != "" {
+		t.Errorf("%+v hosts without a service:\n%s", res, hosts)
+	}
+
+	r.RT = addressed{Fake: fake, err: errors.New("no address")}
+	if res := run("j-lost", services); res.State != api.JobFailed || !strings.Contains(res.Error, "service cache: no address") {
+		t.Errorf("%+v", res)
+	}
+	if fake.Leftovers() != 0 {
+		t.Error("containers left behind")
 	}
 }
 
