@@ -25,7 +25,7 @@ The smallest network is two computers. One of them runs the hub next to its agen
 ```
 
 - The hub has a name on the local network, `pcn-<id>.local`, and the devices look it up over multicast DNS each time they connect. So it may move to another address, or another Wi-Fi.
-- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#2-adding-devices)). Certificates renew automatically and can be revoked.
+- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#2-adding-devices)). A certificate is valid for 90 days, a device replaces it once it is a week old, and it can be revoked.
 
 A hub on a machine that is always on, and a rented server as one more device, look like this:
 

@@ -53,7 +53,7 @@ func (a *App) setupCmd() *cobra.Command {
 needed for that: the hub, the agent that runs jobs, and the certificates.`,
 		Args: upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if id, err := a.identity(); err == nil {
+			if id, err := a.identity(); err == nil && id.Joined() {
 				return fmt.Errorf("this computer is already in a network, as %q", id.Name)
 			}
 			s.Code = first(args)

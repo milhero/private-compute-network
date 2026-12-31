@@ -23,6 +23,7 @@ import (
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/attest"
 	"github.com/milhero/private-compute-network/internal/client"
+	"github.com/milhero/private-compute-network/internal/config"
 	"github.com/milhero/private-compute-network/internal/fsutil"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/prompt"
@@ -215,6 +216,13 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 		return a.runLocal(ctx, p, specs, snapPath, info, o, logOut, nil)
 	}
 	c, err := a.client()
+	if errors.As(err, new(*config.ExpiredError)) {
+		if !o.Wait || o.NoFallback || o.Offload {
+			return nil, &exitError{code: ExitPCNError, err: err}
+		}
+		fmt.Fprintf(a.Err, "pcn: %v\npcn: running locally\n", err)
+		return a.runLocal(ctx, p, specs, snapPath, info, o, logOut, nil)
+	}
 	if err != nil {
 		return nil, err
 	}

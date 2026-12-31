@@ -71,7 +71,7 @@ func enrollCmd() *cobra.Command {
 				return err
 			}
 			id := config.Identity{Dir: p.Config, Role: "agent"}
-			if id.Exists() {
+			if id.Joined() {
 				return fmt.Errorf("already enrolled (%s exists); remove it first to enroll again", id.CertPath())
 			}
 			if err := d.prepare(cmd.Context(), os.Stdout, p); err != nil {
@@ -125,7 +125,7 @@ func joinCmd() *cobra.Command {
 				return err
 			}
 			id := config.Identity{Dir: p.Config, Role: "agent"}
-			if id.Exists() {
+			if id.Joined() {
 				return fmt.Errorf("this device is already in a network (%s exists); remove that file first to join another", id.CertPath())
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)

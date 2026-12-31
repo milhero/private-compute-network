@@ -27,7 +27,7 @@ func (a *App) enrollCmd() *cobra.Command {
 		Short: "Join the hub with a one-time code from 'pcn-hub code'",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := config.Identity{Dir: a.Paths.Config, Role: "client"}
-			if id.Exists() {
+			if id.Joined() {
 				return fmt.Errorf("already enrolled (%s exists)", id.CertPath())
 			}
 			e := prompt.Enrollment{Hub: hub, Name: name, Code: code, CA: ca}
@@ -456,12 +456,12 @@ func (a *App) doctorCmd() *cobra.Command {
 						}
 						status = fmt.Sprintf("%s (%s) for %s", id.Name, strings.Join(roles, ", "), id.Hub)
 						status += fmt.Sprintf(", certificate valid until %s", cert.NotAfter.Local().Format(time.DateOnly))
-						if pki.NeedsRenewal(cert, time.Now()) {
+						if time.Until(cert.NotAfter) < pki.RenewBefore {
 							status += " (renewal due)"
 						}
 					}
 				}
-				report("identity", status, true)
+				report("identity", status, id.Joined())
 				if c, err := a.connect(id); err != nil {
 					report("hub", err.Error(), false)
 				} else if h, err := c.Health(ctx); err != nil {

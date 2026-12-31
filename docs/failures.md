@@ -46,6 +46,14 @@ refused, because the job's lease moved on. Tests: `TestLostAgentIsReplacedAndLat
 From the hub's side the same as a power cut. After waking up, the agent learns with the next
 heartbeat that the job went elsewhere, stops its container and cleans up.
 
+## A device was away for months
+
+A certificate is valid for 90 days, and a device replaces it once it is a week old. One that does not
+reach the hub for about twelve weeks is let in no more. `pcn` then says since when and what to do: `pcn
+remove NAME` and `pcn invite` on a computer that manages devices, `pcn setup CODE` on this one. When no such
+computer is left, `pcn-hub revoke NAME` and `pcn-hub invite` do the same where the hub runs. Until then
+`pcn run --wait` runs jobs on the machine itself. Test: `TestAnExpiredCertificate`.
+
 ## The PC is switched off by hand
 
 Like a power cut for the job. If the hub had woken the PC, it forgets that once the PC is gone, so

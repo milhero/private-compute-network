@@ -90,7 +90,7 @@ func (a *App) joinCmd() *cobra.Command {
 		Short: "Join a network with a code from pcn invite",
 		Args:  upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if id, err := a.identity(); err == nil {
+			if id, err := a.identity(); err == nil && id.Joined() {
 				return fmt.Errorf("this computer is already in a network, as %q", id.Name)
 			}
 			j.Code = first(args)

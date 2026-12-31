@@ -99,11 +99,15 @@ func printNames(out io.Writer, ok bool, err error) {
 // awaitNetwork returns once this device is in a network, so that the service can run before that.
 func awaitNetwork(ctx context.Context, out io.Writer, dir string, every time.Duration) error {
 	id := config.Identity{Dir: dir, Role: "agent"}
-	if id.Exists() {
+	if id.Joined() {
 		return nil
 	}
-	fmt.Fprintln(out, "this device is in no network yet; waiting for: pcn setup")
-	for !id.Exists() {
+	if err := id.Expired(); err != nil {
+		fmt.Fprintln(out, err)
+	} else {
+		fmt.Fprintln(out, "this device is in no network yet; waiting for: pcn setup")
+	}
+	for !id.Joined() {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
