@@ -726,7 +726,7 @@ func (a *Agent) whileUnreachable(ctx context.Context, log *slog.Logger, what str
 // renew replaces the certificate with a new key well before it expires.
 func (a *Agent) renew(ctx context.Context) { a.renewCert(ctx, false) }
 
-// renewCert replaces the certificate with a new key when it expires soon, or at once with force.
+// renewCert replaces the certificate with a new key when that is due, or at once with force.
 func (a *Agent) renewCert(ctx context.Context, force bool) {
 	a.renewMu.Lock()
 	defer a.renewMu.Unlock()
@@ -746,6 +746,9 @@ func (a *Agent) renewCert(ctx context.Context, force bool) {
 	}
 	resp, err := a.Client.Renew(ctx, csrPEM)
 	if err != nil {
+		if gone := a.ID.Expired(); gone != nil {
+			err = gone
+		}
 		a.Log.Warn("certificate renewal failed", "err", err)
 		return
 	}

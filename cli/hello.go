@@ -59,6 +59,9 @@ func (a *App) hello(ctx context.Context, device string, local bool) error {
 			return err
 		}
 	}
+	if err := hasGit(); err != nil {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "pcn-hello-*")
 	if err != nil {
 		return err

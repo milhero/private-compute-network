@@ -23,6 +23,9 @@ const (
 // connect opens the hub with this device's certificate. An agent renews its own; that of a device
 // that only sends jobs has nobody but the commands somebody runs.
 func (a *App) connect(id config.Identity) (*client.Client, error) {
+	if err := id.Expired(); err != nil {
+		return nil, err
+	}
 	c, err := client.New(id)
 	if err != nil {
 		// Another pcn process may be replacing key and certificate right now.

@@ -38,6 +38,34 @@ func (i Identity) Exists() bool {
 	return err == nil
 }
 
+// ExpiredError says that a device was away until its certificate ran out. The hub no longer lets it in,
+// and only a new invitation brings it back.
+type ExpiredError struct {
+	Name  string
+	Since time.Time
+}
+
+func (e *ExpiredError) Error() string {
+	return fmt.Sprintf("the certificate of %s ran out on %s. To let it in again, on a computer that manages devices: pcn remove %s, then pcn invite. Then here: pcn setup CODE",
+		e.Name, e.Since.Local().Format(time.DateOnly), e.Name)
+}
+
+// Expired returns an ExpiredError once the certificate has run out.
+func (i Identity) Expired() error {
+	b, err := os.ReadFile(i.CertPath())
+	if err != nil {
+		return nil
+	}
+	c, err := pki.ParseCert(b)
+	if err != nil || time.Now().Before(c.NotAfter) {
+		return nil
+	}
+	return &ExpiredError{Name: c.Subject.CommonName, Since: c.NotAfter}
+}
+
+// Joined reports whether this device is in a network, with a certificate that still counts.
+func (i Identity) Joined() bool { return i.Exists() && i.Expired() == nil }
+
 // Roles reads the roles from the certificate.
 func (i Identity) Roles() ([]api.Role, error) {
 	b, err := os.ReadFile(i.CertPath())
@@ -70,8 +98,9 @@ func (i Identity) SaveEnrollment(keyPEM []byte, resp api.EnrollResponse) error {
 // certificate when it also carries the client role.
 func ClientIdentity(dir string) (Identity, error) {
 	c := Identity{Dir: dir, Role: "client"}
-	if c.Exists() {
-		return c, loadYAML(filepath.Join(dir, "client.yml"), &c)
+	load := func() (Identity, error) { return c, loadYAML(filepath.Join(dir, "client.yml"), &c) }
+	if c.Joined() {
+		return load()
 	}
 	a := Identity{Dir: dir, Role: "agent"}
 	if a.Exists() {
@@ -84,6 +113,9 @@ func ClientIdentity(dir string) (Identity, error) {
 			a.Hub, a.Name = ac.Hub, ac.Name
 			return a, nil
 		}
+	}
+	if c.Exists() { // expired, which the caller says better
+		return load()
 	}
 	return Identity{}, errors.New("this device is in no network yet; make a code with pcn invite on one that is, then run pcn setup here")
 }

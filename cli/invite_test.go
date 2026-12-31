@@ -97,6 +97,65 @@ func TestCommandsRenewTheCertificate(t *testing.T) {
 	}
 }
 
+// A device that was off until its certificate ran out says so, goes on by itself where it can, and comes
+// back with a new invitation.
+func TestAnExpiredCertificate(t *testing.T) {
+	h := testhub.New(t)
+	app, _ := secondComputer(t, h, "darwin", "send", "--name", "air")
+	id, err := app.identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, csr, err := pki.NewKeyAndCSR(id.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _, _, err := h.Server.CA.Issue(csr, id.Name, []api.Role{api.RoleClient}, -time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := id.SaveEnrollment(key, api.EnrollResponse{CertPEM: string(cert), CAPEM: string(h.Server.CA.CertPEM)}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"the certificate of air ran out on ", "pcn remove air", "pcn invite", "pcn setup CODE"}
+	says := func(what, text string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s lacks %q: %s", what, w, text)
+			}
+		}
+	}
+	if code := app.call("devices"); code == 0 {
+		t.Error("devices worked")
+	}
+	says("devices", app.err.String())
+	app.Out = app.out
+	app.out.Reset()
+	app.call("doctor")
+	says("doctor", app.out.String())
+
+	app.Dir = gitRepo(t)
+	app.err.Reset()
+	if code := app.call("run", "test", "--wait"); code != 0 || !strings.Contains(app.err.String(), "running locally") {
+		t.Fatalf("%d %s", code, app.err)
+	}
+	says("run --wait", app.err.String())
+	for _, args := range [][]string{{"run", "test"}, {"run", "test", "--wait", "--no-fallback"}} {
+		if code := app.call(args...); code != ExitPCNError {
+			t.Errorf("%v: %d", args, code)
+		}
+		says(strings.Join(args, " "), app.err.String())
+	}
+
+	// The old certificate does not stand in the way of a new one.
+	for _, command := range []string{"setup", "join"} {
+		if code := app.call(command, "K7QM-2FXD-9PLA-WX3B", "--hub", closedPort(t)); code == 0 || strings.Contains(app.err.String(), "already in a network") {
+			t.Errorf("%s: %d %s", command, code, app.err)
+		}
+	}
+}
+
 // pcn-hub grant takes effect with the next command, not with the next renewal in some weeks.
 func TestGrantedAdminMayInviteAtOnce(t *testing.T) {
 	h := testhub.New(t)

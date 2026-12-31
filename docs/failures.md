@@ -4,6 +4,20 @@ What pcn does when a part goes away, and which test shows it. Timings: a device 
 30 s after its last heartbeat (every 10 s); its jobs move to another device after 45 s. A job is
 started at most 3 times, then it ends as `lost`.
 
+## What a message means
+
+`pcn doctor` on the computer in question shows most of this at once, `pcn-agent check` what concerns
+running jobs.
+
+| Message | What helps |
+|---|---|
+| `git is missing on this computer` | the command in the same message. The computer that sends jobs needs git, one that only runs them does not |
+| `no hub answered on this network`, `hub unreachable` | The hub has to run and both computers have to be in the same network. On a Mac, allow `pcn-hub` and `pcn-agent` in System Settings, Privacy & Security, Local Network. On Windows with the hub, make the network a private one in Settings, Network & internet. A guest network often keeps its devices apart; `--hub https://ADDRESS:7443` goes past the search |
+| `isolation not verified`, `no` under ISOLATED in `pcn devices` | The device has not proved that jobs reach nothing at home, so it takes only jobs with `network: none`. `pcn-agent check` says what the test found; `pcn-agent service install` puts the firewall rules back |
+| `Apple container is not running` | `container system start` |
+| `the certificate of NAME ran out` | see [A device was away for months](#a-device-was-away-for-months) |
+| `the job does not get FOLDER` | That folder is a git repository of its own, such as a submodule. A job that needs it can fetch it itself |
+
 ## The hub is gone
 
 - **Devices** keep running their jobs. Logs are held (up to 16 MB per job, a marked gap beyond)
@@ -45,6 +59,14 @@ refused, because the job's lease moved on. Tests: `TestLostAgentIsReplacedAndLat
 
 From the hub's side the same as a power cut. After waking up, the agent learns with the next
 heartbeat that the job went elsewhere, stops its container and cleans up.
+
+## A device was away for months
+
+A certificate is valid for 90 days, and a device replaces it once it is a week old. One that does not
+reach the hub for about twelve weeks is let in no more. `pcn` then says since when and what to do: `pcn
+remove NAME` and `pcn invite` on a computer that manages devices, `pcn setup CODE` on this one. When no such
+computer is left, `pcn-hub revoke NAME` and `pcn-hub invite` do the same where the hub runs. Until then
+`pcn run --wait` runs jobs on the machine itself. Test: `TestAnExpiredCertificate`.
 
 ## The PC is switched off by hand
 

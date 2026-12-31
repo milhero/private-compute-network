@@ -7,6 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -72,6 +75,27 @@ func TestCreateWorkingTree(t *testing.T) {
 	}
 }
 
+func TestCreateNamesWhatItLeavesOut(t *testing.T) {
+	repo, lib := t.TempDir(), t.TempDir()
+	for _, dir := range []string{repo, lib} {
+		run(t, dir, "git", "init", "-q")
+		write(t, filepath.Join(dir, "a.txt"), "a")
+		run(t, dir, "git", "add", ".")
+		run(t, dir, "git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "init")
+	}
+	run(t, repo, "git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib")
+	write(t, filepath.Join(repo, "other", "b.txt"), "b")
+	run(t, filepath.Join(repo, "other"), "git", "init", "-q")
+
+	info, err := Create(repo, io.Discard, DefaultMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"other", "vendor/lib"}; !slices.Equal(slices.Sorted(slices.Values(info.Nested)), want) {
+		t.Errorf("left out %q, want %q", info.Nested, want)
+	}
+}
+
 func evil(t *testing.T, entries ...*tar.Header) *bytes.Buffer {
 	var buf bytes.Buffer
 	zw, _ := zstd.NewWriter(&buf)
@@ -85,6 +109,33 @@ func evil(t *testing.T, entries ...*tar.Header) *bytes.Buffer {
 	tw.Close()
 	zw.Close()
 	return &buf
+}
+
+func TestRootTellsAMissingGitFromAMissingRepository(t *testing.T) {
+	if _, err := Root(t.TempDir()); err == nil || !strings.Contains(err.Error(), "not inside a git repository") {
+		t.Errorf("no repository: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the rest needs a shell script as git")
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if _, err := Root(t.TempDir()); err == nil || !strings.Contains(err.Error(), "git is missing") {
+		t.Errorf("no git: %v", err)
+	}
+	// A Mac without Apple's developer tools has a git that only says so.
+	stub := "#!/bin/sh\necho 'xcode-select: note: No developer tools were found' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Root(t.TempDir()); err == nil || !strings.Contains(err.Error(), "git is missing") {
+		t.Errorf("git without the tools: %v", err)
+	}
+	for system, want := range map[string]string{"darwin": "xcode-select --install", "windows": "winget install Git.Git", "linux": "package git"} {
+		if got := getGit(system); !strings.Contains(got, want) {
+			t.Errorf("%s: %s", system, got)
+		}
+	}
 }
 
 func TestExtractRejectsEscapes(t *testing.T) {

@@ -60,13 +60,21 @@ func TestIssueRejectsNameMismatch(t *testing.T) {
 }
 
 func TestNeedsRenewal(t *testing.T) {
-	c := &x509.Certificate{NotAfter: time.Now().Add(29 * 24 * time.Hour)}
-	if !NeedsRenewal(c, time.Now()) {
-		t.Fatal("29 days left should renew")
-	}
-	c.NotAfter = time.Now().Add(31 * 24 * time.Hour)
-	if NeedsRenewal(c, time.Now()) {
-		t.Fatal("31 days left should not renew")
+	const day = 24 * time.Hour
+	now := time.Now()
+	for _, x := range []struct {
+		age, left time.Duration
+		want      bool
+	}{
+		{0, 90 * day, false},
+		{6 * day, 84 * day, false},
+		{8 * day, 82 * day, true}, // so a device that is then off for weeks still gets back in
+		{0, 29 * day, true},
+	} {
+		c := &x509.Certificate{NotBefore: now.Add(-x.age), NotAfter: now.Add(x.left)}
+		if got := NeedsRenewal(c, now); got != x.want {
+			t.Errorf("%s old, %s left: %v", x.age, x.left, got)
+		}
 	}
 }
 

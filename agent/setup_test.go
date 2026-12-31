@@ -19,6 +19,7 @@ import (
 	"github.com/milhero/private-compute-network/agent/runtime"
 	"github.com/milhero/private-compute-network/api"
 	"github.com/milhero/private-compute-network/internal/config"
+	"github.com/milhero/private-compute-network/internal/pki"
 )
 
 // atHome is a device whose resolver is the router. Jobs reach only the resolvers in reachable.
@@ -78,6 +79,38 @@ func TestAgentWaitsForItsNetwork(t *testing.T) {
 	}
 	if err := <-joined; err != nil {
 		t.Fatal(err)
+	}
+
+	// A certificate that ran out lets nobody in, so the agent waits for the next one.
+	ca, err := pki.NewCA("test", pki.CAValidity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := func(ttl time.Duration) {
+		t.Helper()
+		key, csr, err := pki.NewKeyAndCSR("pc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _, _, err := ca.Issue(csr, "pc", []api.Role{api.RoleAgent}, ttl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := id.SaveEnrollment(key, api.EnrollResponse{CertPEM: string(cert), CAPEM: string(ca.CertPEM)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issue(-time.Second)
+	var said strings.Builder
+	go func() { joined <- awaitNetwork(ctx, &said, dir, 5*time.Millisecond) }()
+	select {
+	case err := <-joined:
+		t.Fatalf("did not wait for a new certificate: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	issue(time.Hour)
+	if err := <-joined; err != nil || !strings.Contains(said.String(), "pcn setup CODE") {
+		t.Fatalf("%v %q", err, said.String())
 	}
 
 	stopped, stop := context.WithCancel(context.Background())

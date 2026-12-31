@@ -101,6 +101,12 @@ if ! command -v container >/dev/null; then
 	echo "Apple container is not installed; get the signed installer from https://github.com/apple/container/releases" >&2
 	exit 1
 fi
+# The agent reads the addresses of containers from it, in the form that 1.6 and later print.
+found="$(container --version 2>/dev/null | sed -nE 's/.*[^0-9]([0-9]+\.[0-9]+)\.[0-9]+.*/\1/p' | head -1)"
+if [[ -n "$found" ]] && (( ${found%.*} < 1 || (${found%.*} == 1 && ${found#*.} < 6) )); then
+	echo "Apple container 1.6 or later is needed (found $found); get it from https://github.com/apple/container/releases" >&2
+	exit 1
+fi
 if ! container system status >/dev/null 2>&1; then
 	echo "Apple container is not running; start it with: container system start" >&2
 	exit 1

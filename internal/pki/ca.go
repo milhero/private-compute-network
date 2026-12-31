@@ -29,6 +29,9 @@ const (
 	ServerValidity = 2 * 365 * 24 * time.Hour
 	CAValidity     = 10 * 365 * 24 * time.Hour
 	RenewBefore    = 30 * 24 * time.Hour
+	// RenewAfter is the age at which a device replaces its certificate, so that one that is then off
+	// for weeks still has most of the validity left.
+	RenewAfter = 7 * 24 * time.Hour
 )
 
 const rolePrefix = "pcn:role:"
@@ -274,9 +277,10 @@ func RolesFromCert(c *x509.Certificate) []api.Role {
 	return roles
 }
 
-// NeedsRenewal reports whether a certificate expires within RenewBefore.
+// NeedsRenewal reports whether a device should replace its certificate: it is older than RenewAfter or
+// expires within RenewBefore.
 func NeedsRenewal(c *x509.Certificate, now time.Time) bool {
-	return c.NotAfter.Sub(now) < RenewBefore
+	return now.Sub(c.NotBefore) > RenewAfter || c.NotAfter.Sub(now) < RenewBefore
 }
 
 // SerialString formats a serial number the same way everywhere.

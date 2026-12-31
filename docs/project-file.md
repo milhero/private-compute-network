@@ -32,6 +32,7 @@ jobs:
       gpu: false
     network: internet        # internet | none                              [internet]
     locality: anywhere       # anywhere | home (no vps or away) | vps-only  [anywhere]
+    arch: [amd64]            # only on devices with this processor, see below  [amd64 and arm64]
     cache: [pnpm]            # npm, pnpm, yarn, bun, pip, uv, go, cargo, maven, gradle, nuget, playwright
     time_zone: Europe/Berlin # local time in the job               [the zone of the machine running pcn run]
     env:
@@ -56,7 +57,8 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
 
 ## What a job sees
 
-- `/work`: the project as it was packed. Writes stay inside the job.
+- `/work`: the project as it was packed: what git tracks and new files it does not ignore. Submodules and
+  other repositories inside the project stay out, and `pcn run` names them. Writes stay inside the job.
 - `/cache/<kind>`: the dependency cache of this project on this device, shared between runs. The
   usual variables point at it (`npm_config_store_dir`, `PIP_CACHE_DIR`, `GOMODCACHE`, ...).
 - `/run/secrets/<NAME>`: each secret as a file. Single-line secrets are also in the environment as
@@ -68,14 +70,14 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
   (Windows), the job runs in UTC. `TZ` in `env` wins over both.
 - On Linux devices the job runs as an unprivileged user named `job`, with the agent's uid;
   `/etc/passwd` and `/etc/group` hold `job` and the system accounts of a Debian image (`root`,
-  `daemon`, `www-data`, `nobody`, ...), so scripts can name them. On a Mac it runs as root inside its own
-  virtual machine.
+  `daemon`, `www-data`, `nobody`, ...), so scripts can name them. On a Mac every job has a small Linux
+  virtual machine of its own and is the user root in there, so a script must not depend on who it runs as.
 - `CI=true`, `PCN=1`, `PCN_JOB_ID`, `PCN_PROJECT`, `PCN_JOB`, `PCN_ATTEMPT` (1, or more when
   the job starts again because its device was lost); for a job split into parts also `PCN_SHARD` (1 to N) and `PCN_SHARDS` (N).
 - `PCN_CPUS`: the whole cores the job may use. Programs that count the cores themselves see those of
   the device and start too many workers; `vitest run --maxWorkers=$PCN_CPUS` starts as many as fit.
 
-The job runs as an unprivileged user without any capabilities and cannot reach the device, the home
+The job has no capabilities, on a Mac not even as root, and cannot reach the device, the home
 network, private address ranges or other jobs. With `network: none` it cannot reach anything. Helper
 services share the job's private network and nothing else. They may start as root, as database images
 do, but keep only the capabilities needed to set up their data directory and switch users (CHOWN,
@@ -97,8 +99,8 @@ jobs:
 ```
 
 Each device pulls the image itself. `run` starts with bash where the image has it and with `sh -e`
-otherwise. The job runs as the same unprivileged user as in a toolbox, so `apt-get install` does not
-work in it: choose an image that has what the job needs. `pip install` puts its programs into
+otherwise. The job runs as the same user as in a toolbox and without capabilities, so do not count on
+`apt-get install` in it: choose an image that has what the job needs. `pip install` puts its programs into
 `~/.local/bin`, which is on the `PATH`.
 
 Images come from public registries only: by default Docker Hub, ghcr.io, quay.io, mcr.microsoft.com,
@@ -152,6 +154,27 @@ jobs:
     outputs:
       artifacts: [out/film.mp4]
 ```
+
+## Building for another computer
+
+A Mac runs jobs on arm64, most PCs and servers on amd64. Tests rarely care, but a program, a container image or
+`node_modules` with native parts only starts on the kind of processor it was built on. `arch` keeps a job on
+the devices that have it:
+
+```yaml
+jobs:
+  build:
+    toolbox: node
+    run: |
+      npm ci
+      npm run build
+    arch: [amd64]            # the server this goes to
+    outputs:
+      artifacts: [dist]
+```
+
+Without a device of that kind the job waits, and `pcn run` says so. The key `target_arch` is accepted and has no
+effect.
 
 ## Splitting a job into parts
 

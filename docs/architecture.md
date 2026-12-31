@@ -25,7 +25,7 @@ The smallest network is two computers. One of them runs the hub next to its agen
 ```
 
 - The hub has a name on the local network, `pcn-<id>.local`, and the devices look it up over multicast DNS each time they connect. So it may move to another address, or another Wi-Fi.
-- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#2-adding-devices)). Certificates renew automatically and can be revoked.
+- All API traffic uses mutual TLS. The hub runs its own small CA; devices join with a one-time, short-lived code and receive a certificate that carries their roles. A person lets each one in by typing the number it shows, which is made from its key ([setup.md](setup.md#2-adding-devices)). A certificate is valid for 90 days, a device replaces it once it is a week old, and it can be revoked.
 
 A hub on a machine that is always on, and a rented server as one more device, look like this:
 
@@ -226,7 +226,7 @@ For a security review, these are the promises to break:
 - It reaches no other job, none of its services and files, and nothing of it is left when it ends.
 - A certificate allows what its roles say, and nobody gets one without a person who lets them in.
 - A server on the tunnel, taken over completely, reaches the hub's API and nothing else at home.
-- A secret does not show up in a log, a result, a cache or another job.
+- pcn puts a secret into no log, result or cache, and gives it to no job that does not name it.
 - A result that somebody changed after the hub signed it does not pass `pcn verify`.
 
 Running devices can be compared with this repository through `nft list ruleset`, on a Mac `sudo pfctl -a com.apple/pcn -sr`, and

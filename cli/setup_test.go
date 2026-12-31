@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -27,6 +28,7 @@ type bench struct {
 	config string
 	ran    []string
 	agent  api.EnrollResponse
+	fails  string // the first two words of a command that does not work
 }
 
 func newComputer(t *testing.T, h *testhub.Hub, system string) (*testApp, *bench) {
@@ -46,6 +48,9 @@ func (c *bench) exec(ctx context.Context, in io.Reader, out io.Writer, args ...s
 	flag := func(name string) string { return args[slices.Index(args, name)+1] }
 	if args[0] == "sudo" {
 		args = args[1:]
+	}
+	if args[0]+" "+args[1] == c.fails {
+		return errors.New("exit status 1")
 	}
 	switch args[0] + " " + args[1] {
 	case "pcn-hub init", "pcn-hub service", "pcn-agent service":
@@ -158,6 +163,58 @@ func TestSetupOnWindows(t *testing.T) {
 	_, laptop := secondComputer(t, testhub.New(t), "windows", "both", "--name", "laptop")
 	if want := []api.Role{api.RoleAgent, api.RoleClient}; !slices.Equal(laptop.agent.Roles, want) {
 		t.Errorf("the agent of the second one may do %v", laptop.agent.Roles)
+	}
+}
+
+// Without git a computer sends nothing, so setup says it before it changes anything and while an
+// invitation is still good. One that only runs jobs does without.
+func TestSetupNeedsGitToSend(t *testing.T) {
+	h := testhub.New(t)
+	first := newApp(t, t.TempDir())
+	if err := config.SaveClient(h.Enroll(t, first.Paths.Config, "mac", h.URL, api.RoleClient, api.RoleAdmin)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := first.client()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := c.Invite(t.Context(), api.InvitationRequest{Roles: []api.Role{api.RoleClient}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := hasGit
+	hasGit = func() error { return errors.New("git is missing") }
+	t.Cleanup(func() { hasGit = was })
+
+	app, pc := newComputer(t, h, "linux")
+	for _, args := range [][]string{{"setup", "--new", "--for", "both", "--name", "pc"}, {"setup", inv.Code, "--hub", h.URL}} {
+		if code := app.call(args...); code == 0 || !strings.Contains(app.err.String(), "git is missing. Then go on with: pcn setup") || len(pc.ran) > 0 {
+			t.Errorf("%v: %d %s %q", args, code, app.err, pc.ran)
+		}
+	}
+	if inv, err = c.Invitation(t.Context(), inv.ID); err != nil || inv.State != api.InvitationOpen {
+		t.Errorf("%+v %v", inv, err)
+	}
+	if code := app.call("setup", "--new", "--for", "run", "--name", "pc"); code != 0 {
+		t.Errorf("a computer that only runs jobs: %s", app.err)
+	}
+}
+
+// The usual reason is that Docker or Apple container is missing, which the agent's installer says itself.
+func TestSetupSaysHowToGoOnWithoutARuntime(t *testing.T) {
+	h := testhub.New(t)
+	app, pc := newComputer(t, h, "linux")
+	pc.fails = "pcn-agent service"
+	if code := app.call("setup", "--new", "--for", "both", "--name", "pc"); code == 0 {
+		t.Fatal("setup went on without the agent")
+	}
+	for _, want := range []string{"cannot run jobs yet", "go on with: pcn setup\n", "only send jobs: pcn setup --new --for send"} {
+		if !strings.Contains(app.err.String(), want) {
+			t.Errorf("lacks %q: %s", want, app.err)
+		}
+	}
+	if len(pc.ran) != 1 {
+		t.Errorf("went on: %q", pc.ran)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/milhero/private-compute-network/api"
+	"github.com/milhero/private-compute-network/internal/pki"
 )
 
 func TestAgentRoundTrip(t *testing.T) {
@@ -70,6 +71,53 @@ func TestClientIdentityMissing(t *testing.T) {
 	if _, err := ClientIdentity(t.TempDir()); err == nil || !strings.Contains(err.Error(), "pcn setup") {
 		t.Fatalf("err %v", err)
 	}
+}
+
+// A computer that once only sent jobs and came back to run them, too, has both files.
+func TestExpiredIdentityGivesWay(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.NewCA("test", pki.CAValidity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(role string, ttl time.Duration, roles ...api.Role) {
+		t.Helper()
+		key, csr, err := pki.NewKeyAndCSR("air")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _, _, err := ca.Issue(csr, "air", roles, ttl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := Identity{Dir: dir, Role: role, Hub: "https://hub:7443", Name: "air"}
+		if err := id.SaveEnrollment(key, api.EnrollResponse{CertPEM: string(cert), CAPEM: string(ca.CertPEM)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := SaveClient(Identity{Dir: dir, Hub: "https://hub:7443", Name: "air"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := AgentDefaults()
+	cfg.Hub, cfg.Name = "https://hub:7443", "air"
+	if err := SaveAgent(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	uses := func(role string, expired bool) {
+		t.Helper()
+		id, err := ClientIdentity(dir)
+		if err != nil || id.Role != role || (id.Expired() != nil) != expired || id.Joined() == expired {
+			t.Errorf("%+v %v, expired: %v", id, err, id.Expired())
+		}
+	}
+	save("client", time.Hour, api.RoleClient)
+	uses("client", false)
+	save("client", -time.Second, api.RoleClient)
+	uses("client", true)
+	save("agent", time.Hour, api.RoleAgent) // it may not send jobs
+	uses("client", true)
+	save("agent", time.Hour, api.RoleAgent, api.RoleClient)
+	uses("agent", false)
 }
 
 func TestAgentRuntimeAndDNS(t *testing.T) {

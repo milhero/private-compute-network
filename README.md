@@ -40,8 +40,11 @@ to open.
    `pcn run test --wait`.
 
 A computer that runs jobs needs Docker on Linux, WSL on Windows (`pcn setup` installs it) or
-[Apple container](https://github.com/apple/container) on a Mac with Apple silicon and macOS 26. One that only
-sends them needs nothing.
+[Apple container](https://github.com/apple/container) on a Mac with Apple silicon and macOS 26. One that sends
+them needs Git, and nothing else.
+
+Jobs run in Linux containers, on a Mac and on Windows too. What needs Xcode, Visual Studio or PowerShell cannot
+be a job.
 
 To look around first, `pcn demo` opens the pages above with a network that is made up.
 
@@ -81,7 +84,8 @@ jobs:
   jobs.
 - **Leaves you your computer.** A laptop takes no jobs on battery and a PC none while a game runs. Each stays
   within the limits you set, and a click pauses it.
-- **Goes on without the network.** Away from home, `pcn run --wait` runs the job on the machine you are on.
+- **Goes on without the network.** Away from home, `pcn run --wait` runs the job on the machine you are on, if
+  that has Docker or Apple container.
 - **Wakes a PC** that sleeps, and shuts it down again if nobody uses it.
 - **Signs results**, so that a server can check what it deploys.
 

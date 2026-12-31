@@ -25,6 +25,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/prompt"
+	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
 // setup sets a computer up with the help of the other two programs.
@@ -36,8 +37,11 @@ type setup struct {
 	root    bool
 }
 
-// The kind of computer this is and whether root runs pcn; tests replace them.
-var thisSystem, thisArch, asRoot = runtime.GOOS, runtime.GOARCH, os.Geteuid() == 0
+// The kind of computer this is, whether root runs pcn and whether git is there; tests replace them.
+var (
+	thisSystem, thisArch, asRoot = runtime.GOOS, runtime.GOARCH, os.Geteuid() == 0
+	hasGit                       = snapshot.HasGit
+)
 
 func (a *App) setupCmd() *cobra.Command {
 	s := setup{App: a, system: thisSystem, root: asRoot}
@@ -49,7 +53,7 @@ func (a *App) setupCmd() *cobra.Command {
 needed for that: the hub, the agent that runs jobs, and the certificates.`,
 		Args: upTo(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if id, err := a.identity(); err == nil {
+			if id, err := a.identity(); err == nil && id.Joined() {
 				return fmt.Errorf("this computer is already in a network, as %q", id.Name)
 			}
 			s.Code = first(args)
@@ -87,12 +91,17 @@ func (s *setup) start(ctx context.Context) error {
 		return err
 	}
 	runs, sends := s.purpose != invite.Send, s.purpose != invite.Run
+	if sends {
+		if err := s.needsGit("pcn setup"); err != nil {
+			return err
+		}
+	}
 	s.Split = runs && sends && !s.shared()
 	if err := s.AskName(ctx, s.Prompt); err != nil {
 		return err
 	}
 	if runs {
-		if err := s.installAgent(ctx); err != nil {
+		if err := s.installAgent(ctx, "pcn setup", "pcn setup --new --for send"); err != nil {
 			return err
 		}
 	}
@@ -197,6 +206,17 @@ func (s *setup) cannotRun() string {
 	return ""
 }
 
+// needsGit stops before anything is set up when this computer could not send a job afterwards.
+func (s *setup) needsGit(again string) error {
+	if err := hasGit(); err != nil {
+		return fmt.Errorf("%w. Then go on with: %s", err, again)
+	}
+	return nil
+}
+
+// again is the command that takes up the same invitation once more.
+func (s *setup) again() string { return "pcn setup " + s.Code + " --hub " + s.Hub }
+
 // join answers an invitation. What this computer is for was said where it was made.
 func (s *setup) join(ctx context.Context) error {
 	roles, err := s.Look(ctx, s.Prompt)
@@ -208,13 +228,18 @@ func (s *setup) join(ctx context.Context) error {
 	if !runs && !sends {
 		return errors.New("this code is for Home Assistant; type it there")
 	}
+	if sends {
+		if err := s.needsGit(s.again()); err != nil {
+			return err
+		}
+	}
 	if !runs {
 		return s.joinToSend(ctx, s.Joining)
 	}
 	if why := s.cannotRun(); why != "" {
 		return errors.New("this code is for a computer that runs jobs, but " + why + ". For a computer that only sends them: pcn invite --for send")
 	}
-	if err := s.installAgent(ctx); err != nil {
+	if err := s.installAgent(ctx, s.again(), "pcn invite --for send on the other computer"); err != nil {
 		return err
 	}
 	if !sends || s.shared() {
@@ -272,11 +297,14 @@ func (s *setup) shared() bool { return s.system == "darwin" }
 // may do what the user may, which the app needs to show all jobs and to manage devices.
 func (s *setup) desktop() bool { return s.system == "windows" }
 
-func (s *setup) installAgent(ctx context.Context) error {
+func (s *setup) installAgent(ctx context.Context, again, sendOnly string) error {
 	if name := s.askAgent(ctx); name != "" {
 		return fmt.Errorf("this computer runs jobs of a network already, as %q. To let it send some too, make a code with: pcn invite --for send", name)
 	}
-	return s.agent(ctx, nil, "service", "install")
+	if err := s.agent(ctx, nil, "service", "install"); err != nil {
+		return fmt.Errorf("%w\nThis computer cannot run jobs yet; the lines above say why. Afterwards go on with: %s\nIf it shall only send jobs: %s", err, again, sendOnly)
+	}
+	return nil
 }
 
 // joinCode is what pcn-hub code --json prints.
