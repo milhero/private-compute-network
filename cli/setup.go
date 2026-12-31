@@ -101,7 +101,7 @@ func (s *setup) start(ctx context.Context) error {
 		return err
 	}
 	if runs {
-		if err := s.installAgent(ctx); err != nil {
+		if err := s.installAgent(ctx, "pcn setup", "pcn setup --new --for send"); err != nil {
 			return err
 		}
 	}
@@ -214,6 +214,9 @@ func (s *setup) needsGit(again string) error {
 	return nil
 }
 
+// again is the command that takes up the same invitation once more.
+func (s *setup) again() string { return "pcn setup " + s.Code + " --hub " + s.Hub }
+
 // join answers an invitation. What this computer is for was said where it was made.
 func (s *setup) join(ctx context.Context) error {
 	roles, err := s.Look(ctx, s.Prompt)
@@ -226,7 +229,7 @@ func (s *setup) join(ctx context.Context) error {
 		return errors.New("this code is for Home Assistant; type it there")
 	}
 	if sends {
-		if err := s.needsGit("pcn setup " + s.Code); err != nil {
+		if err := s.needsGit(s.again()); err != nil {
 			return err
 		}
 	}
@@ -236,7 +239,7 @@ func (s *setup) join(ctx context.Context) error {
 	if why := s.cannotRun(); why != "" {
 		return errors.New("this code is for a computer that runs jobs, but " + why + ". For a computer that only sends them: pcn invite --for send")
 	}
-	if err := s.installAgent(ctx); err != nil {
+	if err := s.installAgent(ctx, s.again(), "pcn invite --for send on the other computer"); err != nil {
 		return err
 	}
 	if !sends || s.shared() {
@@ -294,11 +297,14 @@ func (s *setup) shared() bool { return s.system == "darwin" }
 // may do what the user may, which the app needs to show all jobs and to manage devices.
 func (s *setup) desktop() bool { return s.system == "windows" }
 
-func (s *setup) installAgent(ctx context.Context) error {
+func (s *setup) installAgent(ctx context.Context, again, sendOnly string) error {
 	if name := s.askAgent(ctx); name != "" {
 		return fmt.Errorf("this computer runs jobs of a network already, as %q. To let it send some too, make a code with: pcn invite --for send", name)
 	}
-	return s.agent(ctx, nil, "service", "install")
+	if err := s.agent(ctx, nil, "service", "install"); err != nil {
+		return fmt.Errorf("%w\nThis computer cannot run jobs yet; the lines above say why. Afterwards go on with: %s\nIf it shall only send jobs: %s", err, again, sendOnly)
+	}
+	return nil
 }
 
 // joinCode is what pcn-hub code --json prints.
