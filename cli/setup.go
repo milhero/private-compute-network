@@ -25,6 +25,7 @@ import (
 	"github.com/milhero/private-compute-network/internal/paths"
 	"github.com/milhero/private-compute-network/internal/pki"
 	"github.com/milhero/private-compute-network/internal/prompt"
+	"github.com/milhero/private-compute-network/internal/snapshot"
 )
 
 // setup sets a computer up with the help of the other two programs.
@@ -36,8 +37,11 @@ type setup struct {
 	root    bool
 }
 
-// The kind of computer this is and whether root runs pcn; tests replace them.
-var thisSystem, thisArch, asRoot = runtime.GOOS, runtime.GOARCH, os.Geteuid() == 0
+// The kind of computer this is, whether root runs pcn and whether git is there; tests replace them.
+var (
+	thisSystem, thisArch, asRoot = runtime.GOOS, runtime.GOARCH, os.Geteuid() == 0
+	hasGit                       = snapshot.HasGit
+)
 
 func (a *App) setupCmd() *cobra.Command {
 	s := setup{App: a, system: thisSystem, root: asRoot}
@@ -87,6 +91,11 @@ func (s *setup) start(ctx context.Context) error {
 		return err
 	}
 	runs, sends := s.purpose != invite.Send, s.purpose != invite.Run
+	if sends {
+		if err := s.needsGit("pcn setup"); err != nil {
+			return err
+		}
+	}
 	s.Split = runs && sends && !s.shared()
 	if err := s.AskName(ctx, s.Prompt); err != nil {
 		return err
@@ -197,6 +206,14 @@ func (s *setup) cannotRun() string {
 	return ""
 }
 
+// needsGit stops before anything is set up when this computer could not send a job afterwards.
+func (s *setup) needsGit(again string) error {
+	if err := hasGit(); err != nil {
+		return fmt.Errorf("%w. Then go on with: %s", err, again)
+	}
+	return nil
+}
+
 // join answers an invitation. What this computer is for was said where it was made.
 func (s *setup) join(ctx context.Context) error {
 	roles, err := s.Look(ctx, s.Prompt)
@@ -207,6 +224,11 @@ func (s *setup) join(ctx context.Context) error {
 	sends := slices.Contains(roles, api.RoleClient) || slices.Contains(roles, api.RoleSubmit)
 	if !runs && !sends {
 		return errors.New("this code is for Home Assistant; type it there")
+	}
+	if sends {
+		if err := s.needsGit("pcn setup " + s.Code); err != nil {
+			return err
+		}
 	}
 	if !runs {
 		return s.joinToSend(ctx, s.Joining)

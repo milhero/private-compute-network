@@ -40,8 +40,8 @@ to open.
    `pcn run test --wait`.
 
 A computer that runs jobs needs Docker on Linux, WSL on Windows (`pcn setup` installs it) or
-[Apple container](https://github.com/apple/container) on a Mac with Apple silicon and macOS 26. One that only
-sends them needs nothing.
+[Apple container](https://github.com/apple/container) on a Mac with Apple silicon and macOS 26. One that sends
+them needs Git, and nothing else.
 
 To look around first, `pcn demo` opens the pages above with a network that is made up.
 

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
@@ -91,6 +92,9 @@ func NotIgnored(root string, paths []string) []string {
 func Root(dir string) (string, error) {
 	out, err := git(dir, "rev-parse", "--show-toplevel")
 	if err != nil {
+		if missing := HasGit(); missing != nil {
+			return "", missing
+		}
 		return "", fmt.Errorf("%s is not inside a git repository", dir)
 	}
 	return filepath.FromSlash(strings.TrimSpace(string(out))), nil // git writes C:/Users on Windows
@@ -488,6 +492,25 @@ func ResolveCommit(dir, rev string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// HasGit reports a missing git, and how to get it. It also catches the git of a Mac without Apple's
+// developer tools, a program that only says that they are missing.
+func HasGit() error {
+	if exec.Command("git", "--version").Run() == nil {
+		return nil
+	}
+	return errors.New("pcn packs a project with git, and git is missing on this computer. " + getGit(runtime.GOOS))
+}
+
+func getGit(system string) string {
+	switch system {
+	case "darwin":
+		return "Get it with: xcode-select --install"
+	case "windows":
+		return "Get it with: winget install Git.Git, then open a new terminal"
+	}
+	return "Install the package git"
 }
 
 func git(dir string, args ...string) ([]byte, error) {

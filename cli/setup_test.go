@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -158,6 +159,40 @@ func TestSetupOnWindows(t *testing.T) {
 	_, laptop := secondComputer(t, testhub.New(t), "windows", "both", "--name", "laptop")
 	if want := []api.Role{api.RoleAgent, api.RoleClient}; !slices.Equal(laptop.agent.Roles, want) {
 		t.Errorf("the agent of the second one may do %v", laptop.agent.Roles)
+	}
+}
+
+// Without git a computer sends nothing, so setup says it before it changes anything and while an
+// invitation is still good. One that only runs jobs does without.
+func TestSetupNeedsGitToSend(t *testing.T) {
+	h := testhub.New(t)
+	first := newApp(t, t.TempDir())
+	if err := config.SaveClient(h.Enroll(t, first.Paths.Config, "mac", h.URL, api.RoleClient, api.RoleAdmin)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := first.client()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := c.Invite(t.Context(), api.InvitationRequest{Roles: []api.Role{api.RoleClient}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := hasGit
+	hasGit = func() error { return errors.New("git is missing") }
+	t.Cleanup(func() { hasGit = was })
+
+	app, pc := newComputer(t, h, "linux")
+	for _, args := range [][]string{{"setup", "--new", "--for", "both", "--name", "pc"}, {"setup", inv.Code, "--hub", h.URL}} {
+		if code := app.call(args...); code == 0 || !strings.Contains(app.err.String(), "git is missing. Then go on with: pcn setup") || len(pc.ran) > 0 {
+			t.Errorf("%v: %d %s %q", args, code, app.err, pc.ran)
+		}
+	}
+	if inv, err = c.Invitation(t.Context(), inv.ID); err != nil || inv.State != api.InvitationOpen {
+		t.Errorf("%+v %v", inv, err)
+	}
+	if code := app.call("setup", "--new", "--for", "run", "--name", "pc"); code != 0 {
+		t.Errorf("a computer that only runs jobs: %s", app.err)
 	}
 }
 

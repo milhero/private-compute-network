@@ -40,9 +40,9 @@ What has to be there before:
 
 | | to run jobs | to send them |
 |---|---|---|
-| Mac | Apple silicon, macOS 26 or later, [Apple container](https://github.com/apple/container/releases) started once with `container system start`; after a restart the agent starts it by itself | any Mac |
-| Linux | Docker and nftables, systemd | any |
-| Windows | Windows 11 with [WSL](https://learn.microsoft.com/windows/wsl/install) 2.4.4 or later; `pcn setup` installs it if it is missing | any |
+| Mac | Apple silicon, macOS 26 or later, [Apple container](https://github.com/apple/container/releases) started once with `container system start`; after a restart the agent starts it by itself | any Mac with Git (`xcode-select --install`) |
+| Linux | Docker and nftables, systemd | Git |
+| Windows | Windows 11 with [WSL](https://learn.microsoft.com/windows/wsl/install) 2.4.4 or later; `pcn setup` installs it if it is missing | [Git](https://git-scm.com/downloads/win) |
 
 The hub starts by itself from then on. What the systems ask on the way:
 

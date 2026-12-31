@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -85,6 +87,33 @@ func evil(t *testing.T, entries ...*tar.Header) *bytes.Buffer {
 	tw.Close()
 	zw.Close()
 	return &buf
+}
+
+func TestRootTellsAMissingGitFromAMissingRepository(t *testing.T) {
+	if _, err := Root(t.TempDir()); err == nil || !strings.Contains(err.Error(), "not inside a git repository") {
+		t.Errorf("no repository: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the rest needs a shell script as git")
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if _, err := Root(t.TempDir()); err == nil || !strings.Contains(err.Error(), "git is missing") {
+		t.Errorf("no git: %v", err)
+	}
+	// A Mac without Apple's developer tools has a git that only says so.
+	stub := "#!/bin/sh\necho 'xcode-select: note: No developer tools were found' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Root(t.TempDir()); err == nil || !strings.Contains(err.Error(), "git is missing") {
+		t.Errorf("git without the tools: %v", err)
+	}
+	for system, want := range map[string]string{"darwin": "xcode-select --install", "windows": "winget install Git.Git", "linux": "package git"} {
+		if got := getGit(system); !strings.Contains(got, want) {
+			t.Errorf("%s: %s", system, got)
+		}
+	}
 }
 
 func TestExtractRejectsEscapes(t *testing.T) {
