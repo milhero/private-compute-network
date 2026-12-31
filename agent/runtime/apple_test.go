@@ -50,10 +50,40 @@ func TestAppleRunArgs(t *testing.T) {
 
 func TestAppleServiceArgs(t *testing.T) {
 	joined := strings.Join(AppleServiceArgs(ServiceSpec{JobID: "j-1", Name: "db", Image: "mariadb:11", Network: "pcn-j-1", Memory: 1 << 30}), " ")
-	for _, want := range []string{"--detach", "--network pcn-j-1,alias=db", "--label pcn.managed=true", "--memory 1024M"} {
+	for _, want := range []string{"--detach", "--network pcn-j-1 ", "--label pcn.managed=true", "--memory 1024M"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %s", want, joined)
 		}
+	}
+	// The tool turns down an alias without a dot, so a service called db would never start.
+	if strings.Contains(joined, "alias=") {
+		t.Errorf("alias in %s", joined)
+	}
+}
+
+func TestAppleAddress(t *testing.T) {
+	out := `[{"id":"pcn-j-1-svc-db","status":{"state":"running","networks":[
+		{"network":"default","hostname":"pcn-j-1-svc-db","ipv4Address":"192.168.64.3/24","ipv4Gateway":"192.168.64.1"},
+		{"network":"pcn-j-1","hostname":"pcn-j-1-svc-db","ipv4Address":"10.214.0.2/24","ipv4Gateway":"10.214.0.1"}]}}]`
+	var asked []string
+	a := &Apple{CLI: func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+		asked = args
+		_, err := io.WriteString(stdout, out)
+		return err
+	}}
+	ip, err := a.Address(context.Background(), "pcn-j-1-svc-db", "pcn-j-1")
+	if err != nil || ip.String() != "10.214.0.2" {
+		t.Fatalf("%v %v", ip, err)
+	}
+	if strings.Join(asked, " ") != "inspect pcn-j-1-svc-db" {
+		t.Errorf("asked %v", asked)
+	}
+	if _, err := a.Address(context.Background(), "pcn-j-1-svc-db", "pcn-j-2"); err == nil {
+		t.Error("an address in a network the container is not in")
+	}
+	out = `[]`
+	if _, err := a.Address(context.Background(), "pcn-j-1-svc-db", "pcn-j-1"); err == nil {
+		t.Error("an address of a container that is gone")
 	}
 }
 

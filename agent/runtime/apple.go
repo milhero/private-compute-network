@@ -272,7 +272,7 @@ func appleCPUs(c float64) string {
 // AppleServiceArgs builds the arguments for a helper service.
 func AppleServiceArgs(s ServiceSpec) []string {
 	args := []string{"run", "--detach", "--name", s.container(),
-		"--network", s.Network + ",alias=" + s.Name, "--cap-drop", "NET_RAW", "--cpus", appleCPUs(max(s.CPUs, 1))}
+		"--network", s.Network, "--cap-drop", "NET_RAW", "--cpus", appleCPUs(max(s.CPUs, 1))}
 	args = append(args, labels(s.JobID)...)
 	if s.Memory > 0 {
 		args = append(args, "--memory", appleMemory(s.Memory))
@@ -298,6 +298,40 @@ func (a *Apple) StartService(ctx context.Context, s ServiceSpec) (string, error)
 		return "", err
 	}
 	return s.container(), nil
+}
+
+// Address reads the address the tool gave a container. The tool's own names are no way to a service:
+// an alias needs at least two parts, must be unique among all containers of the Mac, and is answered
+// by the Mac itself, which the isolation keeps from the job.
+func (a *Apple) Address(ctx context.Context, id, network string) (netip.Addr, error) {
+	out, err := a.out(ctx, "inspect", id)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	var found []struct {
+		Status struct {
+			Networks []struct {
+				Network     string `json:"network"`
+				IPv4Address string `json:"ipv4Address"`
+			} `json:"networks"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(out), &found); err != nil {
+		return netip.Addr{}, fmt.Errorf("container inspect %s: %w", id, err)
+	}
+	for _, c := range found {
+		for _, n := range c.Status.Networks {
+			if n.Network != network {
+				continue
+			}
+			p, err := netip.ParsePrefix(n.IPv4Address)
+			if err != nil {
+				return netip.Addr{}, fmt.Errorf("container inspect %s: %w", id, err)
+			}
+			return p.Addr(), nil
+		}
+	}
+	return netip.Addr{}, fmt.Errorf("container %s has no address in %s", id, network)
 }
 
 func (a *Apple) Exec(ctx context.Context, id string, cmd []string) (int, error) {
