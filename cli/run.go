@@ -211,6 +211,9 @@ func (a *App) run(ctx context.Context, o runOptions) ([]api.Job, error) {
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
+	if len(info.Nested) > 0 {
+		fmt.Fprintf(a.Err, "pcn: the job does not get %s: only the files of this repository are packed, not those of one inside it\n", strings.Join(info.Nested, ", "))
+	}
 
 	if o.Local {
 		return a.runLocal(ctx, p, specs, snapPath, info, o, logOut, nil)

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -71,6 +72,27 @@ func TestCreateWorkingTree(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dest, absent)); err == nil {
 			t.Errorf("%s should not be in the snapshot", absent)
 		}
+	}
+}
+
+func TestCreateNamesWhatItLeavesOut(t *testing.T) {
+	repo, lib := t.TempDir(), t.TempDir()
+	for _, dir := range []string{repo, lib} {
+		run(t, dir, "git", "init", "-q")
+		write(t, filepath.Join(dir, "a.txt"), "a")
+		run(t, dir, "git", "add", ".")
+		run(t, dir, "git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "init")
+	}
+	run(t, repo, "git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib")
+	write(t, filepath.Join(repo, "other", "b.txt"), "b")
+	run(t, filepath.Join(repo, "other"), "git", "init", "-q")
+
+	info, err := Create(repo, io.Discard, DefaultMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"other", "vendor/lib"}; !slices.Equal(slices.Sorted(slices.Values(info.Nested)), want) {
+		t.Errorf("left out %q, want %q", info.Nested, want)
 	}
 }
 

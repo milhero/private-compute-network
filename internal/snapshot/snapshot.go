@@ -70,6 +70,9 @@ type Info struct {
 	// Tree stands for the files and nothing else: equal for two snapshots with the same files, also
 	// when their times or the commit differ.
 	Tree string
+	// Nested are the folders with a repository of their own, git submodules above all. git lists them as
+	// one entry, and their files are not in the snapshot.
+	Nested []string
 }
 
 // NotIgnored returns those of the paths below root that git would pick up: files a job writes there are
@@ -162,7 +165,7 @@ func CreateWith(root string, w io.Writer, maxBytes int64, attach []Attachment) (
 		names = append(names, name)
 	}
 	var t tree
-	n, size, err := pack(root, names, w, maxBytes, false, extra, &t)
+	n, size, err := pack(root, names, w, maxBytes, false, extra, &t, &info.Nested)
 	info.Files, info.Bytes, info.Tree = n, size, t.sum()
 	return info, err
 }
@@ -210,13 +213,13 @@ func Pack(root string, paths []string, w io.Writer, maxBytes int64) (missing []s
 			return missing, err
 		}
 	}
-	_, _, err = pack(realRoot, names, w, maxBytes, true, nil, nil)
+	_, _, err = pack(realRoot, names, w, maxBytes, true, nil, nil, nil)
 	return missing, err
 }
 
 // pack writes names below root and adds them to t if that is set; a name in extra is read from the path
-// it maps to instead.
-func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool, extra map[string]string, t *tree) (files int, total int64, err error) {
+// it maps to instead. Names that are folders are left out and end up in nested if that is set.
+func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool, extra map[string]string, t *tree, nested *[]string) (files int, total int64, err error) {
 	zw, err := zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.SpeedDefault))
 	if err != nil {
 		return 0, 0, err
@@ -251,6 +254,9 @@ func pack(root string, names []string, w io.Writer, maxBytes int64, strict bool,
 			hdr.Linkname = filepath.ToSlash(target)
 			hdr.Mode = 0o777
 		default:
+			if fi.IsDir() && nested != nil {
+				*nested = append(*nested, strings.TrimSuffix(name, "/"))
+			}
 			continue // directories come implicitly; submodules and special files are skipped
 		}
 		total += hdr.Size

@@ -56,7 +56,8 @@ Unknown keys are rejected, so a typo fails loudly instead of being ignored.
 
 ## What a job sees
 
-- `/work`: the project as it was packed. Writes stay inside the job.
+- `/work`: the project as it was packed: what git tracks and new files it does not ignore. Submodules and
+  other repositories inside the project stay out, and `pcn run` names them. Writes stay inside the job.
 - `/cache/<kind>`: the dependency cache of this project on this device, shared between runs. The
   usual variables point at it (`npm_config_store_dir`, `PIP_CACHE_DIR`, `GOMODCACHE`, ...).
 - `/run/secrets/<NAME>`: each secret as a file. Single-line secrets are also in the environment as
