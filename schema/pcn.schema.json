@@ -153,7 +153,7 @@
           "default": "anywhere"
         },
         "arch": {
-          "description": "Only on devices with one of these architectures.",
+          "description": "Only on devices with one of these processors, for example [amd64] for what a server will run.",
           "type": "array",
           "items": {
             "type": "string",
@@ -164,7 +164,7 @@
           }
         },
         "target_arch": {
-          "description": "Architecture the result is for.",
+          "description": "Accepted, without effect. arch chooses the devices.",
           "type": "string",
           "enum": [
             "amd64",
