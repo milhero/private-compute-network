@@ -3,12 +3,14 @@ name: home-assistant
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - custom_components/**
       - tests/homeassistant/**
       - internal/join/testdata/**
       - hacs.json
       - .github/workflows/home-assistant.yml
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 
 permissions:
