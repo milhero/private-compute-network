@@ -198,7 +198,7 @@ func TestHookMovesASuiteOffTheServer(t *testing.T) {
 	}
 	h := hookNetwork(t, 4*time.Minute, 12*time.Minute)
 	app := newApp(t, hookRepo(t))
-	if err := config.SaveClient(h.Enroll(t, app.Paths.Config, "vps-cli", h.URL, api.RoleSubmit)); err != nil {
+	if err := config.SaveClient(h.EnrollGrant(t, app.Paths.Config, "vps-cli", h.URL, store.Grant{Roles: []api.Role{api.RoleSubmit}, Projects: []string{"demo"}})); err != nil {
 		t.Fatal(err)
 	}
 	why := app.redirect(context.Background(), bash("PreToolUse", app.Dir, "npm test", 0), time.Now())

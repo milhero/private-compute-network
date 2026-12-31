@@ -400,6 +400,13 @@ func TestSubmitRoleAndObserverSeeOnlyWhatTheyMay(t *testing.T) {
 	if st := do(t, vps, "POST", e.ts.URL+"/v1/jobs", api.SubmitRequest{Spec: spec(), SnapshotBlob: own}, nil); st != 403 {
 		t.Fatalf("submit other project: %d", st)
 	}
+	for project, want := range map[string]int{"wp": 200, spec().Project: 403} {
+		sp := spec()
+		sp.Project = project
+		if st := do(t, vps, "POST", e.ts.URL+"/v1/estimate", api.EstimateRequest{Spec: sp}, nil); st != want {
+			t.Errorf("submitter asks how long jobs of %s take: %d", project, st)
+		}
+	}
 	other := spec()
 	other.Env = map[string]string{"MODE": "x"}
 	var theirs api.Job

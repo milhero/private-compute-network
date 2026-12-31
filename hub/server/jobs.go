@@ -403,6 +403,10 @@ func (s *Server) estimate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, api.ErrCodeBadRequest, err.Error())
 		return
 	}
+	// How long the jobs of a project take is part of what others do not see.
+	if id := identity(r); !id.operates() && !id.Has(api.RoleObserver) && !s.maySubmit(w, id, req.Spec.Project) {
+		return
+	}
 	est, err := s.Sched.Estimate(req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, api.ErrCodeInternal, err.Error())
