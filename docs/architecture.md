@@ -226,7 +226,7 @@ For a security review, these are the promises to break:
 - It reaches no other job, none of its services and files, and nothing of it is left when it ends.
 - A certificate allows what its roles say, and nobody gets one without a person who lets them in.
 - A server on the tunnel, taken over completely, reaches the hub's API and nothing else at home.
-- A secret does not show up in a log, a result, a cache or another job.
+- pcn puts a secret into no log, result or cache, and gives it to no job that does not name it.
 - A result that somebody changed after the hub signed it does not pass `pcn verify`.
 
 Running devices can be compared with this repository through `nft list ruleset`, on a Mac `sudo pfctl -a com.apple/pcn -sr`, and
